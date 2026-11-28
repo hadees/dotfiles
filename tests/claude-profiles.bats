@@ -735,6 +735,43 @@ make_overlay_cfg() {
   [ "$output" = "apply" ]
 }
 
+@test "dotfiles: a Claude settings file the app rewrote is applied with --force, naming the keys it overwrites" {
+  make_chezmoi_stub
+  # this stub answers `cat` with the source's rendering of the file
+  cat > "$BATS_TEST_TMPDIR/bin/chezmoi" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/chezmoi.log"
+[ "$1" = cat ] && { cat "$BATS_TEST_TMPDIR/want.json"; exit 0; }
+exit 0
+STUB
+  mkdir -p "$HOME/.claude-x"
+  f="$HOME/.claude-x/settings.json"
+  printf '{"model": "y"}\n' > "$BATS_TEST_TMPDIR/want.json"
+  printf '{"extra": true, "model": "x"}\n' > "$f"
+  run zsh -c "source '$DOTFUNCTIONS'; dotfiles"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"dotfiles: ~/.claude-x/settings.json: overwriting what Claude Code changed: extra model"* ]]
+  grep -qx "apply --force $f" "$BATS_TEST_TMPDIR/chezmoi.log"
+  # only the order differs: forced, and nothing is named
+  printf '{"b": 1, "a": 2}\n' > "$BATS_TEST_TMPDIR/want.json"
+  printf '{"a": 2, "b": 1}\n' > "$f"
+  : > "$BATS_TEST_TMPDIR/chezmoi.log"
+  run zsh -c "source '$DOTFUNCTIONS'; dotfiles"
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  grep -qx "apply --force $f" "$BATS_TEST_TMPDIR/chezmoi.log"
+  # with options (a dry run, a target) nothing is forced
+  : > "$BATS_TEST_TMPDIR/chezmoi.log"
+  run zsh -c "source '$DOTFUNCTIONS'; dotfiles --dry-run"
+  [ "$status" -eq 0 ]
+  ! grep -q -- --force "$BATS_TEST_TMPDIR/chezmoi.log" || false
+  # identical: left to the plain apply
+  cp "$BATS_TEST_TMPDIR/want.json" "$f"
+  : > "$BATS_TEST_TMPDIR/chezmoi.log"
+  run zsh -c "source '$DOTFUNCTIONS'; dotfiles"
+  [ "$status" -eq 0 ]
+  ! grep -q -- --force "$BATS_TEST_TMPDIR/chezmoi.log" || false
+}
+
 # --- claude-as: explicit per-account launcher ------------------------------
 #
 # `claude-as <profile> [args...]` pins one invocation to a named profile,
