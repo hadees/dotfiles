@@ -209,13 +209,14 @@ function dotfiles() {
 	# sourcing this file has on (Claude Code's Bash tool sets
 	# NO_BARE_GLOB_QUAL, making `(N)` literal and NOMATCH fatal).
 	emulate -L zsh;
-	dotfiles_claude_settings;
+	# only a plain run: with options (--dry-run, a target) nothing is forced
+	(( $# )) || dotfiles_claude_settings;
 	chezmoi apply "$@" || return;
 	local cfg src;
 	for cfg in ~/.config/chezmoi/*.toml(N); do
 		[[ ${cfg:t} == chezmoi.toml ]] && continue;
 		src="$(chezmoi --config "$cfg" source-path 2>/dev/null)" && [[ -d $src ]] || continue;
-		dotfiles_claude_settings --config "$cfg";
+		(( $# )) || dotfiles_claude_settings --config "$cfg";
 		chezmoi --config "$cfg" apply "$@" || return;
 	done;
 	# Finicky caches its bundled config keyed on ~/.finicky.ts's mtime, so an
@@ -248,7 +249,7 @@ function dotfiles_claude_settings() {
 	for f in ~/.claude*/settings.json(N.); do
 		want="$(chezmoi "$@" cat "$f" 2>/dev/null)" || continue;
 		[[ $want == "$(<$f)" ]] && continue;
-		keys="$(print -r -- "$want" | python3 -c '
+		keys="$(print -r -- "$want" | python3 -I -c '
 import json, sys
 want = json.load(sys.stdin)
 try:
@@ -256,7 +257,7 @@ try:
 except Exception:
     have = {}
 print(" ".join(sorted(k for k in set(want) | set(have) if want.get(k) != have.get(k))))
-' "$f" 2>/dev/null)";
+' "$f" 2>/dev/null)" || keys="(could not compare them)";
 		[[ -n $keys ]] && print -r -- "dotfiles: ${f/#$HOME/~}: overwriting what Claude Code changed: $keys" >&2;
 		chezmoi "$@" apply --force "$f" || print -r -- "dotfiles: ${f/#$HOME/~}: could not apply" >&2;
 	done;

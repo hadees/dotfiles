@@ -759,6 +759,11 @@ STUB
   run zsh -c "source '$DOTFUNCTIONS'; dotfiles"
   [ "$status" -eq 0 ] && [ -z "$output" ]
   grep -qx "apply --force $f" "$BATS_TEST_TMPDIR/chezmoi.log"
+  # with options (a dry run, a target) nothing is forced
+  : > "$BATS_TEST_TMPDIR/chezmoi.log"
+  run zsh -c "source '$DOTFUNCTIONS'; dotfiles --dry-run"
+  [ "$status" -eq 0 ]
+  ! grep -q -- --force "$BATS_TEST_TMPDIR/chezmoi.log" || false
   # identical: left to the plain apply
   cp "$BATS_TEST_TMPDIR/want.json" "$f"
   : > "$BATS_TEST_TMPDIR/chezmoi.log"
