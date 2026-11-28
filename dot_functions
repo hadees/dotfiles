@@ -209,11 +209,13 @@ function dotfiles() {
 	# sourcing this file has on (Claude Code's Bash tool sets
 	# NO_BARE_GLOB_QUAL, making `(N)` literal and NOMATCH fatal).
 	emulate -L zsh;
+	dotfiles_claude_settings;
 	chezmoi apply "$@" || return;
 	local cfg src;
 	for cfg in ~/.config/chezmoi/*.toml(N); do
 		[[ ${cfg:t} == chezmoi.toml ]] && continue;
 		src="$(chezmoi --config "$cfg" source-path 2>/dev/null)" && [[ -d $src ]] || continue;
+		dotfiles_claude_settings --config "$cfg";
 		chezmoi --config "$cfg" apply "$@" || return;
 	done;
 	# Finicky caches its bundled config keyed on ~/.finicky.ts's mtime, so an
@@ -232,6 +234,32 @@ function dotfiles() {
 	# where source changes wait, it arms the compose that runs when iTerm2 quits.
 	(( $+commands[iterm2-prefs] )) && iterm2-prefs compose --auto;
 	return 0;
+}
+
+# Claude Code rewrites a profile's settings.json itself (/model, a new
+# toggle, its own key order), and chezmoi then asks before overwriting it,
+# which fails with no terminal. The source wins: for each ~/.claude*/settings.json
+# the given chezmoi config manages and that differs from its target, name the
+# top-level keys being overwritten (none when only the order changed) and
+# apply that one file with --force. A key worth keeping goes into the source.
+function dotfiles_claude_settings() {
+	emulate -L zsh;
+	local f want keys;
+	for f in ~/.claude*/settings.json(N.); do
+		want="$(chezmoi "$@" cat "$f" 2>/dev/null)" || continue;
+		[[ $want == "$(<$f)" ]] && continue;
+		keys="$(print -r -- "$want" | python3 -c '
+import json, sys
+want = json.load(sys.stdin)
+try:
+    have = json.load(open(sys.argv[1]))
+except Exception:
+    have = {}
+print(" ".join(sorted(k for k in set(want) | set(have) if want.get(k) != have.get(k))))
+' "$f" 2>/dev/null)";
+		[[ -n $keys ]] && print -r -- "dotfiles: ${f/#$HOME/~}: overwriting what Claude Code changed: $keys" >&2;
+		chezmoi "$@" apply --force "$f" || print -r -- "dotfiles: ${f/#$HOME/~}: could not apply" >&2;
+	done;
 }
 
 # Resolve the GitHub account implied by the cwd's origin remote, from the
