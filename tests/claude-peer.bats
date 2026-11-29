@@ -708,7 +708,8 @@ no_wait_files() { [ -z "$(ls "$REPO/.git/claude-peer.wait" 2>/dev/null)" ]; }
   restored_pane
   until_ok 'grep -q "Return if this tab is proj" "$BATS_TEST_TMPDIR/pane-alpha.out"'
   [ "$(sed -n 1p "$BATS_TEST_TMPDIR/pane-alpha.out")" = "Alpha: no workgroup entry was recorded for this pane; it would serve proj." ]
-  [ "$(sed -n 2p "$BATS_TEST_TMPDIR/pane-alpha.out")" = "Return if this tab is proj's, q for a shell." ]
+  [ "$(sed -n 2p "$BATS_TEST_TMPDIR/pane-alpha.out")" = "This tab's Lead cannot be seen (this pane has no iTerm2 session id)." ]
+  [ "$(sed -n 3p "$BATS_TEST_TMPDIR/pane-alpha.out")" = "Return if this tab is proj's, q for a shell." ]
   no_wait_files
   run sh "$BIN" start alpha
   [ "$status" -eq 4 ]
@@ -1063,6 +1064,14 @@ tab_on() {
 
 # tab_restored_pane: pane alpha with no entry record, past the restore question, waiting
 tab_restored_pane() {
+  tab_rpane
+  until_ok 'grep -q "Return if this tab is proj" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  press alpha ''
+  until_ok "[ -s '$REPO/.git/claude-peer.wait/alpha.$LAST_PANE' ]"
+}
+
+# tab_rpane: pane alpha at the restore check, nothing typed, its terminal held open
+tab_rpane() {
   local tty=$BATS_TEST_TMPDIR/tty-alpha
   mkfifo "$tty"
   ( cd "$REPO" && export CLAUDE_PEER_TTY="$tty" &&
@@ -1070,10 +1079,10 @@ tab_restored_pane() {
   LAST_PANE=$!
   PANES="$PANES $LAST_PANE"
   hold_tty alpha
-  until_ok 'grep -q "Return if this tab is proj" "$BATS_TEST_TMPDIR/pane-alpha.out"'
-  press alpha ''
-  until_ok "[ -s '$REPO/.git/claude-peer.wait/alpha.$LAST_PANE' ]"
 }
+
+# tab_meas: the lines of the measurement file
+tab_meas() { cat "$XDG_STATE_HOME/claude-peer/tab-lead.restored" 2>/dev/null || true; }
 
 # tab_log: the notes of the pane's log, tab lead ones only
 tab_log() { grep -F "tab lead: " "$REPO/.git/claude-peer.log" 2>/dev/null || true; }
@@ -1200,6 +1209,126 @@ tab_log() { grep -F "tab lead: " "$REPO/.git/claude-peer.log" 2>/dev/null || tru
   until_ok '[ "$(shell_runs)" -eq 2 ]'
   [ "$(tab_log | wc -l | tr -d ' ')" -eq 1 ]
   [[ "$(tab_log)" == *"tab lead: unverified (no session on the Lead pane's terminal)" ]]
+}
+
+@test "restore check: a Lead in the pane's repository makes a waiting pane with no question, and the measurement says live=set" {
+  tab_on restored
+  tl_world
+  tl_lead "$REPO"
+  tab_rpane
+  until_ok "[ -s '$REPO/.git/claude-peer.wait/alpha.$LAST_PANE' ]"
+  no grep -q "no workgroup entry was recorded" "$BATS_TEST_TMPDIR/pane-alpha.out"
+  [ "$(tab_meas | wc -l | tr -d ' ')" -eq 1 ]
+  [[ "$(tab_meas)" == *$'\tlive=set\tstored=none' ]]
+}
+
+@test "restore check: a Lead in another repository prints the three lines, Return prints them again, nothing waits until the record moves" {
+  tab_on restored
+  tl_world
+  tl_lead "$OTHER"
+  tab_rpane
+  until_ok '[ "$(pane_count alpha "this pane starts nothing here.")" -eq 1 ]'
+  [ "$(sed -n 1p "$BATS_TEST_TMPDIR/pane-alpha.out")" = "Alpha: no workgroup entry was recorded for this pane; it would serve proj." ]
+  [ "$(sed -n 2p "$BATS_TEST_TMPDIR/pane-alpha.out")" = "This tab's Lead is in other ($OTHER): this pane starts nothing here." ]
+  [ "$(sed -n 3p "$BATS_TEST_TMPDIR/pane-alpha.out")" = "Return checks again, q for a shell." ]
+  no_wait_files
+  press alpha ''
+  until_ok '[ "$(pane_count alpha "this pane starts nothing here.")" -eq 2 ]'
+  no_wait_files
+  run sh "$BIN" start alpha
+  [ "$status" -eq 4 ]
+  tl_record "$TL_P" "$REPO" interactive
+  press alpha ''
+  until_ok "[ -s '$REPO/.git/claude-peer.wait/alpha.$LAST_PANE' ]"
+  [ "$(pane_count alpha "this pane starts nothing here.")" -eq 2 ]
+  [ "$(shell_runs)" -eq 0 ]
+}
+
+@test "restore check: no Lead running prints its two lines and Return makes a waiting pane" {
+  tab_on restored
+  tl_world
+  it2_row "$TL_PANE" parentSession.id "$TL_LEAD"
+  it2_row "$TL_LEAD" tty /dev/ttys900
+  tl_proc ttys900 zsh zsh
+  tab_rpane
+  until_ok 'grep -q "Return if this tab is proj" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  [ "$(sed -n 2p "$BATS_TEST_TMPDIR/pane-alpha.out")" = "No Lead is running in this tab." ]
+  [ "$(sed -n 3p "$BATS_TEST_TMPDIR/pane-alpha.out")" = "Return if this tab is proj's, q for a shell." ]
+  no_wait_files
+  press alpha ''
+  until_ok "[ -s '$REPO/.git/claude-peer.wait/alpha.$LAST_PANE' ]"
+  [ "$(pane_count alpha "no workgroup entry")" -eq 1 ]
+}
+
+@test "restore check: with start auto and no it2, Return at the prompt starts one session with no second question, and the next start asks" {
+  git config --global claude-peer.start auto
+  tab_on restored
+  FAKE_SHELL_SLEEP=1 tab_rpane
+  until_ok 'grep -q "Return if this tab is proj" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  until_ok "[ -s '$REPO/.git/claude-peer.wait/alpha.$LAST_PANE' ]"
+  [ "$(pane_count alpha "Return starts it in proj, anything else does not: ")" -eq 0 ]
+  press alpha ''
+  until_ok '[ "$(pane_count alpha "Return starts it in proj, anything else does not: ")" -eq 1 ]'
+  [ "$(shell_runs)" -eq 1 ]
+}
+
+@test "restore check: the measurement is one line per restored pane: found, gone, none" {
+  tab_on restored
+  tl_world
+  mkdir -p "$XDG_STATE_HOME/claude-peer/tab-lead"
+  printf '%s\n' "$TL_LEAD" >"$XDG_STATE_HOME/claude-peer/tab-lead/$TL_PANE"
+  it2_row "$TL_LEAD" tty /dev/ttys900
+  tab_rpane
+  until_ok 'grep -q "Return if this tab is proj" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  press alpha x
+  until_ok '[ "$(pane_count alpha "Return if this tab is proj")" -eq 2 ]'
+  press alpha ''
+  until_ok "[ -s '$REPO/.git/claude-peer.wait/alpha.$LAST_PANE' ]"
+  [ "$(tab_meas | wc -l | tr -d ' ')" -eq 1 ]
+  [[ "$(tab_meas)" == *$'\tlive=unset\tstored=found' ]]
+  kill "$LAST_PANE"
+  rm -f "$XDG_STATE_HOME/claude-peer/tab-lead.restored" "$BATS_TEST_TMPDIR/tty-alpha" "$BATS_TEST_TMPDIR/pane-alpha.out"
+  : >"$IT2_TABLE"; it2_row "$TL_LEAD" tty FAIL
+  tab_rpane
+  until_ok 'grep -q "Return if this tab is proj" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  [[ "$(tab_meas)" == *$'\tlive=unset\tstored=gone' ]]
+  kill "$LAST_PANE"
+  rm -f "$XDG_STATE_HOME/claude-peer/tab-lead.restored" "$XDG_STATE_HOME/claude-peer/tab-lead/$TL_PANE" "$BATS_TEST_TMPDIR/tty-alpha" "$BATS_TEST_TMPDIR/pane-alpha.out"
+  tab_rpane
+  until_ok 'grep -q "Return if this tab is proj" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  [[ "$(tab_meas)" == *$'\tlive=unset\tstored=none' ]]
+}
+
+@test "restore check: a pane a recorded entry opened stores its link to the Lead pane" {
+  tab_on
+  tl_world
+  tl_lead "$REPO"
+  pane alpha
+  until_ok '[ "$(cat "$XDG_STATE_HOME/claude-peer/tab-lead/$TL_PANE" 2>/dev/null)" = "$TL_LEAD" ]'
+}
+
+@test "restore check: the prune keeps an old link whose session iTerm2 knows, removes one it does not, and leaves both with no it2" {
+  tab_on
+  tl_world
+  tl_lead "$REPO"
+  d=$XDG_STATE_HOME/claude-peer/tab-lead
+  mkdir -p "$d"
+  keep=cccccccc-cccc-cccc-cccc-cccccccccccc gone=dddddddd-dddd-dddd-dddd-dddddddddddd
+  printf '%s\n' "$TL_LEAD" >"$d/$keep"; printf '%s\n' "$TL_LEAD" >"$d/$gone"
+  touch -t 202001010000 "$d/$keep" "$d/$gone"
+  it2_row "$gone" id FAIL
+  pane alpha
+  until_ok '[ ! -e "$d/$gone" ]'
+  [ -z "$(find "$d/$keep" -mtime +1)" ]
+  # no it2: nothing is removed
+  printf '%s\n' "$TL_LEAD" >"$d/$gone"; touch -t 202001010000 "$d/$gone"
+  CLAUDE_PEER_IT2=/nonexistent
+  export CLAUDE_PEER_IT2
+  eval "$(sed -n '/^look_ok() {/,/^}/p;/^tl_it2() {/,/^}/p;/^tab_prune() {/,/^}/p' "$BIN")"
+  tab_prune
+  [ -e "$d/$gone" ]
 }
 
 @test "tab lead: a restored pane that cannot see its Lead asks before each start; Return starts, anything else does not" {

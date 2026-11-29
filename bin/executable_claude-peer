@@ -906,6 +906,38 @@ tab_gate() {
   return 0
 }
 
+# One line per restored pane in ${XDG_STATE_HOME:-~/.local/state}/claude-peer/tab-lead.restored:
+# did iTerm2 still link this pane to its Lead pane (live), and does the Lead pane id stored
+# before this restore still name a session (stored). No directory, repository or session id.
+# Reads the tabl_* of the call just made; every failure is silent.
+tab_measure() {
+  case $tabl_link in
+    live) tm_live=set;;
+    *) case $tabl_why in "nothing links"*) tm_live=unset;; *) tm_live=unknown;; esac;;
+  esac
+  if [ -z "$tabl_stored" ]; then
+    tm_st=none
+  else
+    tm_rc=0; tl_it2 session get-var --session "$tabl_stored" tty >/dev/null || tm_rc=$?
+    case $tm_rc in 0) tm_st=found;; 124|125) tm_st=unknown;; *) tm_st=gone;; esac
+  fi
+  tm_f=${XDG_STATE_HOME:-$HOME/.local/state}/claude-peer/tab-lead.restored
+  { mkdir -p "${tm_f%/*}" && printf '%s\tlive=%s\tstored=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$tm_live" "$tm_st" >>"$tm_f"; } 2>/dev/null || :
+}
+
+# Store files not touched for 30 days (at most 20 a pass): one whose session iTerm2 still
+# knows is kept with a fresh time, one it does not know is removed; no answer, no it2 or an
+# odd name leaves it. Called only after a live link resolved, which proves iTerm2 answers.
+tab_prune() {
+  find "${XDG_STATE_HOME:-$HOME/.local/state}/claude-peer/tab-lead" -type f -mtime +30 2>/dev/null | head -n 20 |
+    while read -r tp_f; do
+      look_ok "${tp_f##*/}" || continue
+      tp_rc=0; tl_it2 session get-var --session "${tp_f##*/}" id >/dev/null || tp_rc=$?
+      case $tp_rc in 0) touch "$tp_f";; 124|125) ;; *) rm -f "$tp_f";; esac
+    done
+  return 0
+}
+
 # mode(fresh|continue|resume) slot(or -) prompt claude-args...: take a slot, run one
 # session in it, return. Never exits: a refusal is printed and the pane waits on.
 # The caller sets PG_CTX (a context path), PG_CTXNAME, PG_BY (who started it) and
@@ -2056,17 +2088,35 @@ pane_entered() {
   return $pe_ok
 }
 
-# A restored pane writes no wait file, so `start` finds no pane here; Return
-# carries on as a pane, q, Ctrl-C or the end of input leaves a shell.
+# A restored pane writes no wait file, so `start` finds no pane here. A Lead seen in this
+# pane's repository ends the question; otherwise Return checks again (a Lead seen in another
+# repository is refused every time), q, Ctrl-C or the end of input leaves a shell.
 pane_restored() {
   trap pane_shell INT
+  settle
+  pr_ret= pr_meas=
   while :; do
-    printf '%s: no workgroup entry was recorded for this pane; it would serve %s.\nReturn if this tab is %s'"'"'s, q for a shell.\n' "$label" "$rname" "$rname"
-    IFS= read -r pr_l 2>/dev/null <"${CLAUDE_PEER_TTY:-/dev/tty}" || pane_shell
-    case $pr_l in
-      '') break;;
-      q) pane_shell;;
-    esac
+    tab_lead "$pn_sid" "$LEADER"
+    [ -n "$pr_meas" ] || { tab_measure; pr_meas=1; }
+    [ "$tabl_verdict" != same ] || break
+    if [ -n "$pr_ret" ] && [ "$tabl_verdict" != differ ]; then pn_vouch=1; break; fi
+    pr_ret=
+    while [ -z "$pr_ret" ]; do
+      printf '%s: no workgroup entry was recorded for this pane; it would serve %s.\n' "$label" "$rname"
+      case $tabl_verdict in
+        differ)
+          printf 'This tab'"'"'s Lead is in %s (%s): this pane starts nothing here.\nReturn checks again, q for a shell.\n' "$(rname_of "${tabl_lroot:-$tabl_dir}")" "$tabl_dir";;
+        nolead)
+          printf 'No Lead is running in this tab.\nReturn if this tab is %s'"'"'s, q for a shell.\n' "$rname";;
+        *)
+          printf 'This tab'"'"'s Lead cannot be seen (%s).\nReturn if this tab is %s'"'"'s, q for a shell.\n' "$tabl_why" "$rname";;
+      esac
+      IFS= read -r pr_l 2>/dev/null <"${CLAUDE_PEER_TTY:-/dev/tty}" || pane_shell
+      case $pr_l in
+        '') pr_ret=1;;
+        q) pane_shell;;
+      esac
+    done
   done
   trap - INT
 }
@@ -2100,6 +2150,11 @@ pane() {
   trap 'exit 143' TERM
   trap 'exit 129' HUP
   trap pane_cleanup EXIT
+  # a pane a recorded entry opened stores its link to the Lead pane, after the settle, in
+  # the background (pane_cleanup kills it with the pane's other jobs)
+  if [ -n "$pn_tab" ] && [ "$pn_class" = entered ]; then
+    ( trap - EXIT; settle; tab_lead "$pn_sid" "$LEADER"; [ "$tabl_link" != live ] || tab_prune ) </dev/null >/dev/null 2>&1 &
+  fi
   pn_pick=$(git config --get claude-peer.picker 2>/dev/null)
   case $pn_pick in
     fzf|list|off) ;;
@@ -2134,6 +2189,7 @@ pane() {
     PG_BY=pane
     pane_go fresh - '' "$@"
   fi
+  pn_vouch=   # the Return at the restore prompt covers the auto start and no other
   pn_show=1 pn_state=picker
   while :; do
     pane_reap "$pn_wd"
