@@ -60,6 +60,11 @@ there is a definition that needs a stub; a fragment placed there would be a bogu
 agent. `tests/claude-agents.bats` renders each definition through its stub once
 per file and lints the rendered text, so a seat whose body is a fragment is
 checked as deployed, and it fails (not skips) when chezmoi is missing.
+It renders with `chezmoi cat` of the deployed path, never `execute-template`:
+that command's data-only read walks into dot-directories, so a worktree's own
+`.chezmoitemplates` under `.claude/worktrees` or `.worktrees` is loaded after
+the root's and replaces it (`apply`, `diff` and `cat` skip them). A test in the
+same file pins it.
 `tests/claude-agents.bats` discovers the stub directories rather than listing
 them, and pins the shared copy's existence, because a hardcoded list is what
 hid an overlay profile having no `agents` directory at all. Each profile's `CLAUDE.md` is
