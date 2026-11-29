@@ -182,8 +182,7 @@ pane of the repository, and `-` and `-` for a pane opened before the file existe
 repository the pane prints one line and leaves a plain shell. `git config
 claude-peer.start auto` (read in the starting directory; the public repo sets it
 nowhere) makes a pane settle `CLAUDE_PEER_SETTLE` seconds (default 2, 0
-disables), start one fresh session, then wait like any other. A pane iTerm2 restored asks first, and every
-pane checks its tab's Lead before a start (`claude-peer-restore.md`).
+disables), start one fresh session, then wait like any other. A pane iTerm2 restored asks first (`claude-peer-restore.md`).
 
 The wait is a trapped signal, not a poll. The pane blocks in `wait` on a
 background reader of one line from `${CLAUDE_PEER_TTY:-/dev/tty}` (a long

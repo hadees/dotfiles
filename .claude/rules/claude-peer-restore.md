@@ -45,7 +45,7 @@ crash, and a workgroup entered from Shell > Workgroups rather than by `claude`
 (the operator's wording, 2026-11-15). The pane then reads one line from
 `${CLAUDE_PEER_TTY:-/dev/tty}`. It writes no wait file and
 no `.term` sidecar meanwhile, so `claude-peer start` finds no waiting pane and
-exits 4 as it does for none. Return goes on as a normal pane; `q`, Ctrl-C or end
+exits 4 as it does for none. `q`, Ctrl-C or end
 of input is `pane_shell`, the plain shell `q` leaves today; anything else asks
 again. Return re-checks the tab's Lead: a `same` verdict makes a normal pane, `nolead`
 and `unknown` make one too (and cover that pane's auto start, nothing else), and a
@@ -133,7 +133,7 @@ per state, so `log show` does not fill, and nobody is woken.
 
 **The store.** When the live link resolves, the pane writes the Lead pane's session id to
 `${XDG_STATE_HOME:-~/.local/state}/claude-peer/tab-lead/<pane session id>`, and every
-call with a valid id sets the file's time to now. A pane opened by a recorded entry
+call with a valid id sets an existing file's time to now. A pane opened by a recorded entry
 stores its link at start in a background job after `CLAUDE_PEER_SETTLE` seconds. The
 prune runs after a call that ended with a live link, looks at files not modified for 30
 days, at most 20 a pass, and keeps one whose session `it2 session get-var --session
@@ -165,9 +165,6 @@ A Lead under a profile directory `profile_dirs` does not list reads as `unknown`
 process looks like a Claude (`ucomm` exactly `claude`, only digits and dots, or an
 argument-list base name `claude`; `claude-codex` is none) and as `nolead` when it does
 not. A Lead's registry `cwd` is where it was launched and does not follow a `cd`.
-
-Tests: `tests/claude-peer.bats` ("tab lead: ...", and "restore check: ..." for the
-pane-start prompt).
 
 ## A pane whose terminal is gone ends
 
