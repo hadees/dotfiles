@@ -74,20 +74,47 @@ has_heading() {
 # frontmatter and one `template` call. The lint rules therefore read what the
 # stub renders, once per file, into a sandbox HOME. A missing chezmoi fails the
 # file here rather than silently skipping every body check.
+#
+# The render is `chezmoi cat` of the deployed path, not `execute-template`: the
+# latter reads the source for template data only, and that pass walks into
+# dot-directories, so every worktree's own `.chezmoitemplates` under
+# `.claude/worktrees` or `.worktrees` is loaded after the root's and replaces
+# it. `cat`, like `apply`, skips dot-directories and reads the root's alone.
+# plan-gpt is ignored unless claude-codex is installed in the sandbox HOME, so
+# an empty file stands in for it.
 setup_file() {
   command -v chezmoi > /dev/null 2>&1 || { echo "chezmoi is required: the lint reads the rendered definitions"; return 1; }
   local home="$BATS_FILE_TMPDIR/home" src="$BATS_TEST_DIRNAME/.." t
   export RENDERED="$BATS_FILE_TMPDIR/rendered"
-  mkdir -p "$home" "$RENDERED"
+  mkdir -p "$home/.cargo/bin" "$RENDERED"
+  : > "$home/.cargo/bin/claude-codex"
   chez() {
     HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
     XDG_STATE_HOME="$home/.local/state" XDG_CACHE_HOME="$home/.cache" chezmoi "$@"
   }
   chez init --source "$src" --promptString machineClass=linux > /dev/null || return 1
   for t in "$TEMPLATES"/*.md; do
-    chez execute-template --source "$src" < "$src/dot_claude/agents/$(basename "$t").tmpl" \
-      > "$RENDERED/$(basename "$t")" || return 1
+    chez cat --source "$src" "$home/.claude/agents/$(basename "$t")" > "$RENDERED/$(basename "$t")" || return 1
   done
+}
+
+@test "a worktree's own .chezmoitemplates under a dot-directory does not replace the root's" {
+  # Worktrees live in <repo>/.claude/worktrees, each a full copy of the source.
+  # The render in setup_file must read the root's templates whatever sits there.
+  local home="$BATS_TEST_TMPDIR/home" src="$BATS_TEST_TMPDIR/src" d
+  mkdir -p "$home/.config/chezmoi" "$src/dot_claude/agents"
+  printf '[data]\n    machineClass = "linux"\n' > "$home/.config/chezmoi/chezmoi.toml"
+  cp -R "$ROOT/.chezmoitemplates" "$src/"
+  cp "$ROOT/dot_claude/agents/plan-fable.md.tmpl" "$src/dot_claude/agents/"
+  for d in .claude/worktrees/x .worktrees/y; do
+    mkdir -p "$src/$d/.chezmoitemplates/claude-agents"
+    echo STALE > "$src/$d/.chezmoitemplates/claude-agents/plan-fable.md"
+  done
+  HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
+  XDG_STATE_HOME="$home/.local/state" XDG_CACHE_HOME="$home/.cache" \
+    chezmoi cat --source "$src" "$home/.claude/agents/plan-fable.md" > "$BATS_TEST_TMPDIR/out.md"
+  ! grep -q STALE "$BATS_TEST_TMPDIR/out.md" || { echo "a nested copy replaced the root's template"; false; }
+  cmp "$BATS_TEST_TMPDIR/out.md" "$RENDERED/plan-fable.md"
 }
 
 # Every definition the lint rules apply to: the shared definitions as rendered
