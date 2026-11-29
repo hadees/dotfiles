@@ -1051,6 +1051,225 @@ tl_is() {
   [ "$status" -eq 2 ]
 }
 
+# Every start checks the tab's Lead (`tab_gate`). The pane is TL_PANE's session in $REPO.
+
+# tab_on [restored]: the check on, a session id for the pane, an entry record unless the
+# pane is to be restored. No stubs: a test that wants them calls tl_world first.
+tab_on() {
+  check_on
+  export ITERM_SESSION_ID=w0t0p0:$TL_PANE
+  [ "${1-}" = restored ] || enter_record 5
+}
+
+# tab_restored_pane: pane alpha with no entry record, past the restore question, waiting
+tab_restored_pane() {
+  local tty=$BATS_TEST_TMPDIR/tty-alpha
+  mkfifo "$tty"
+  ( cd "$REPO" && export CLAUDE_PEER_TTY="$tty" &&
+    exec sh "$BIN" run --as alpha --wait >"$BATS_TEST_TMPDIR/pane-alpha.out" 2>&1 3>&- ) &
+  LAST_PANE=$!
+  PANES="$PANES $LAST_PANE"
+  hold_tty alpha
+  until_ok 'grep -q "Return if this tab is proj" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  press alpha ''
+  until_ok "[ -s '$REPO/.git/claude-peer.wait/alpha.$LAST_PANE' ]"
+}
+
+# tab_log: the notes of the pane's log, tab lead ones only
+tab_log() { grep -F "tab lead: " "$REPO/.git/claude-peer.log" 2>/dev/null || true; }
+
+@test "tab lead: a Lead in the pane's repository starts, with no note" {
+  tab_on
+  tl_world
+  tl_lead "$REPO"
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok 'grep -q "pwd=$REPO/.claude/worktrees/alpha args=.*claude-peer proj-alpha\$" "$FAKE_SHELL_LOG"'
+  [ -z "$(tab_log)" ]
+  [ ! -e "$REPO/.git/claude-peer.wait/alpha.$LAST_PANE.refused" ]
+}
+
+@test "tab lead: a Lead in another repository refuses naming both, starts nothing, and start says why" {
+  tab_on
+  tl_world
+  tl_lead "$OTHER"
+  pane alpha
+  press alpha ''
+  want="Alpha: this tab's Lead is in other ($OTHER), and this pane was opened for proj ($REPO): nothing started."
+  until_ok 'grep -qxF -- "$want" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  until_ok 'grep -qxF -- "Alpha: this pane starts nothing until its tab'"'"'s Lead is in proj." "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  [ "$(shell_runs)" -eq 0 ]
+  [ -z "$(find "$REPO/.git" -name 'claude-peer.claim' -o -name 'claude-peer.lock')" ]
+  [ ! -e "$REPO/.claude/worktrees" ]
+  no grep -q "$(printf '\tend\t')" "$REPO/.git/claude-peer.log"
+  [ -z "$(sh "$BIN" slots)" ]
+  [ "$(sed -n 1p "$REPO/.git/claude-peer.wait/alpha.$LAST_PANE.refused")" = "this tab's Lead is in other, this pane was opened for proj" ]
+  [ "$(sed -n 2p "$REPO/.git/claude-peer.wait/alpha.$LAST_PANE.refused")" = "$REPO" ]
+  run --separate-stderr sh "$BIN" start alpha
+  [ "$status" -eq 4 ]
+  [[ "$stderr" == *"alpha: its pane (pid $LAST_PANE, opened for $REPO) refuses: this tab's Lead is in other, this pane was opened for proj"*"no pane is waiting in this repository"* ]]
+  [ "$(tab_log | wc -l | tr -d ' ')" -eq 1 ]
+  [[ "$(tab_log)" == *"tab lead: refused: this tab's Lead is in other, this pane was opened for proj" ]]
+}
+
+@test "tab lead: a second Return refuses again with one note, and the next one starts once the Lead is right" {
+  tab_on
+  tl_world
+  tl_lead "$OTHER"
+  FAKE_SHELL_SLEEP=1 pane alpha
+  hold_tty alpha
+  press alpha ''
+  until_ok '[ "$(pane_count alpha "nothing started.")" -eq 1 ]'
+  press alpha ''
+  until_ok '[ "$(pane_count alpha "nothing started.")" -eq 2 ]'
+  [ "$(tab_log | wc -l | tr -d ' ')" -eq 1 ]
+  tl_record "$TL_P" "$REPO" interactive
+  press alpha ''
+  until_ok 'grep -q "pwd=$REPO/.claude/worktrees/alpha args=.*claude-peer proj-alpha\$" "$FAKE_SHELL_LOG"'
+  [ ! -e "$REPO/.git/claude-peer.wait/alpha.$LAST_PANE.refused" ]
+  until_ok '[ "$(sh "$BIN" slots | cut -f2)" = waiting ]'
+  [ "$(pane_count alpha "nothing started.")" -eq 2 ]
+}
+
+@test "tab lead: a start request to a waiting pane whose Lead has moved is refused at once, hand-off or not" {
+  tab_on
+  tl_world
+  tl_lead "$REPO"
+  pane alpha
+  tl_record "$TL_P" "$OTHER" interactive
+  SECONDS=0
+  CLAUDE_PEER_START_WAIT=30 run --separate-stderr sh "$BIN" start alpha
+  [ "$status" -eq 4 ]
+  [[ "$stderr" == *"alpha: its pane (pid $LAST_PANE) refused: this tab's Lead is in other, this pane was opened for proj"* ]]
+  [ "$SECONDS" -lt $((15 * ${TESTS_WAIT_SCALE:-1})) ]
+  [ "$(shell_runs)" -eq 0 ]
+  [ -z "$(sh "$BIN" slots)" ]
+  # back in the right repository, a Return serves again and a hand-off request is refused alike
+  tl_record "$TL_P" "$REPO" interactive
+  hold_tty alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  until_ok '[ "$(sh "$BIN" slots | cut -f2)" = waiting ]'
+  tl_record "$TL_P" "$OTHER" interactive
+  SECONDS=0
+  CLAUDE_PEER_START_WAIT=30 CLAUDE_PID=4242 run --separate-stderr sh "$BIN" start alpha --handoff do it
+  [ "$status" -eq 4 ]
+  [[ "$stderr" == *"refused: this tab's Lead is in other"* ]]
+  [ "$SECONDS" -lt $((15 * ${TESTS_WAIT_SCALE:-1})) ]
+  [ "$(shell_runs)" -eq 1 ]
+  no grep -q "$(printf '\tgone\t')" "$REPO/.git/claude-peer.log"
+}
+
+@test "tab lead: the refusal comes before the cap message" {
+  tab_on
+  tl_world
+  tl_lead "$OTHER"
+  fake_ideas_sessions aa bb
+  pane alpha
+  press alpha ''
+  until_ok 'grep -qF "nothing started." "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  no grep -q "conversations are open" "$BATS_TEST_TMPDIR/pane-alpha.out"
+}
+
+@test "tab lead: a pane opened by an entry starts when its Lead cannot be seen, and notes it once over two starts" {
+  tab_on
+  FAKE_SHELL_SLEEP=1 pane alpha
+  hold_tty alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  until_ok '[ "$(sh "$BIN" slots | cut -f2)" = waiting ]'
+  run sh "$BIN" start alpha
+  [ "$status" -eq 0 ]
+  until_ok '[ "$(shell_runs)" -eq 2 ]'
+  [ "$(tab_log | wc -l | tr -d ' ')" -eq 1 ]
+  [[ "$(tab_log)" == *"$(printf '\tAlpha\tnote\ttab lead: unverified (it2 is missing)')" ]]
+}
+
+@test "tab lead: a pane opened by an entry with no Claude on its Lead's terminal starts, with one note" {
+  tab_on
+  tl_world
+  it2_row "$TL_PANE" parentSession.id "$TL_LEAD"
+  it2_row "$TL_LEAD" tty /dev/ttys900
+  tl_proc ttys900 zsh '-zsh'
+  FAKE_SHELL_SLEEP=1 pane alpha
+  hold_tty alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  until_ok '[ "$(sh "$BIN" slots | cut -f2)" = waiting ]'
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 2 ]'
+  [ "$(tab_log | wc -l | tr -d ' ')" -eq 1 ]
+  [[ "$(tab_log)" == *"tab lead: unverified (no session on the Lead pane's terminal)" ]]
+}
+
+@test "tab lead: a restored pane that cannot see its Lead asks before each start; Return starts, anything else does not" {
+  tab_on restored
+  FAKE_SHELL_SLEEP=1 tab_restored_pane
+  press alpha ''
+  until_ok '[ "$(pane_count alpha "Return starts it in proj, anything else does not: ")" -eq 1 ]'
+  grep -qxF "Alpha: this tab's Lead cannot be seen (it2 is missing); this pane would start in proj." "$BATS_TEST_TMPDIR/pane-alpha.out"
+  press alpha x
+  until_ok '[ "$(sh "$BIN" slots | cut -f2)" = waiting ]'
+  [ "$(shell_runs)" -eq 0 ]
+  press alpha ''
+  until_ok '[ "$(pane_count alpha "Return starts it in proj, anything else does not: ")" -eq 2 ]'
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  until_ok '[ "$(sh "$BIN" slots | cut -f2)" = waiting ]'
+  [[ "$(tab_log)" == *"tab lead: unverified (it2 is missing), started on Return" ]]
+  [ "$(tab_log | wc -l | tr -d ' ')" -eq 1 ]
+}
+
+@test "tab lead: a start request to that pane is refused, nothing starts, and a later Return still asks and starts" {
+  tab_on restored
+  FAKE_SHELL_SLEEP=1 tab_restored_pane
+  run --separate-stderr sh "$BIN" start alpha
+  [ "$status" -eq 4 ]
+  [[ "$stderr" == *"refused: this tab's Lead cannot be seen (it2 is missing)"* ]]
+  [ "$(shell_runs)" -eq 0 ]
+  [ -z "$(sh "$BIN" slots)" ]
+  grep -qxF "Alpha: this tab's Lead cannot be seen (it2 is missing): a start request was refused." "$BATS_TEST_TMPDIR/pane-alpha.out"
+  run --separate-stderr sh "$BIN" start alpha
+  [ "$status" -eq 4 ]
+  [[ "$stderr" == *"refuses: this tab's Lead cannot be seen (it2 is missing)"*"no pane is waiting"* ]]
+  press alpha ''
+  until_ok '[ "$(pane_count alpha "Return starts it in proj, anything else does not: ")" -eq 1 ]'
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  until_ok '[ "$(sh "$BIN" slots | cut -f2)" = waiting ]'
+  [ ! -e "$REPO/.git/claude-peer.wait/alpha.$LAST_PANE.refused" ]
+}
+
+@test "tab lead: an overlay pane is checked against its leader's repository, not the overlay" {
+  overlay_stub
+  OV1=$(overlay_repo ov1)
+  overlay_cfg fake1.toml "$OV1"
+  tab_on
+  tl_world
+  tl_lead "$REPO"
+  FAKE_SHELL_SLEEP=1 opane fake1 "$OV1"
+  hold_tty fake1
+  press fake1 ''
+  until_ok 'grep -q "pwd=$OV1/.claude/worktrees/overlay args=.*claude-peer ov1-overlay\$" "$FAKE_SHELL_LOG"'
+  until_ok '[ "$(sh "$BIN" overlays | cut -f3)" = waiting ]'
+  tl_record "$TL_P" "$OTHER" interactive
+  press fake1 ''
+  until_ok 'grep -qF "this pane starts nothing until its tab" "$BATS_TEST_TMPDIR/pane-fake1.out"'
+  grep -qxF "Fake1: this tab's Lead is in other ($OTHER), and this pane was opened for proj ($REPO): nothing started." "$BATS_TEST_TMPDIR/pane-fake1.out"
+  [ -z "$(grep -F "Fake1: this" "$BATS_TEST_TMPDIR/pane-fake1.out" | grep ov1)" ]
+  [ "$(shell_runs)" -eq 1 ]
+}
+
+@test "tab lead: with the check off nothing asks iTerm2" {
+  tl_world
+  tl_lead "$OTHER"
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  [ ! -s "$IT2_LOG" ]
+  [ -z "$(tab_log)" ]
+}
+
 @test "start: wakes the pane; the prompt arrives as one final argument" {
   FAKE_SHELL_SLEEP=2 FAKE_SHELL_LAST="$BATS_TEST_TMPDIR/last" pane alpha
   run sh "$BIN" start alpha fix the thing
