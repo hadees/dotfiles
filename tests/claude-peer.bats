@@ -39,6 +39,8 @@ setup() {
   git config --global claude-peer.picker off
   # the restored-pane tests turn it on; the rest open panes no workgroup entry made
   git config --global claude-peer.restore-check false
+  # the tab-lead tests plant an it2 here; with none planted it is missing, never the real one
+  export CLAUDE_PEER_IT2="$BATS_TEST_TMPDIR/bin/it2"
   cat >"$BATS_TEST_TMPDIR/bin/fakeshell" <<'STUB'
 #!/bin/sh
 # FAKE_SHELL_RAW=<file>: one line per argument, as it arrived, newlines as |
@@ -765,6 +767,288 @@ no_wait_files() { [ -z "$(ls "$REPO/.git/claude-peer.wait" 2>/dev/null)" ]; }
   pane alpha
   no grep -q "no workgroup entry was recorded" "$BATS_TEST_TMPDIR/pane-alpha.out"
   [ "$(ls "$d" | wc -l)" -eq 2 ]
+}
+
+# --- the Lead of a pane's tab -----------------------------------------------------
+# `tab-lead` asks iTerm2 (an it2 stub answering from $IT2_TABLE) for the pane's
+# parentSession.id and that session's tty, lists the terminal's processes (a ps stub
+# answering `-t <tty>` from $PS_TABLE) and reads the registry record of the Claude on it.
+
+TL_PANE=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+TL_LEAD=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb
+
+# tl_world: the stubs, empty tables, a registry under CLAUDE_CONFIG_DIR and the repository other
+tl_world() {
+  export IT2_TABLE="$BATS_TEST_TMPDIR/it2.table" IT2_LOG="$BATS_TEST_TMPDIR/it2.log" IT2_PID="$BATS_TEST_TMPDIR/it2.pid"
+  export PS_TABLE="$BATS_TEST_TMPDIR/ps.table" CLAUDE_CONFIG_DIR="$BATS_TEST_TMPDIR/cfg"
+  : >"$IT2_TABLE"; : >"$PS_TABLE"
+  mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+  cat >"$BATS_TEST_TMPDIR/bin/it2" <<'STUB'
+#!/bin/sh
+# session get-var --session <id> <var>, from $IT2_TABLE: <session> TAB <var> TAB <value|UNSET|FAIL|HANG>
+echo "$*" >>"$IT2_LOG"
+echo $$ >"$IT2_PID"
+[ "$1 $2" = "session get-var" ] || exit 97
+row=$(awk -F'\t' -v s="$4" -v v="$5" '$1 == s && $2 == v { print $3; exit }' "$IT2_TABLE")
+case $row in
+  FAIL) exit 1;;
+  HANG) exec sleep 600;;
+  UNSET|'') echo "Variable '$5' not set";;
+  *) printf '"%s"\n' "$(printf '%s' "$row" | sed 's,/,\\/,g')";;
+esac
+STUB
+  cat >"$BATS_TEST_TMPDIR/bin/ps" <<'STUB'
+#!/bin/sh
+# -t <tty> -o pid=,ucomm=|pid=,args= from $PS_TABLE: <tty> TAB <pid> TAB <ucomm> TAB <args>; the rest is ps
+if [ "${1-}" = -t ]; then
+  col=3; [ "$4" = pid=,args= ] && col=4
+  awk -F'\t' -v t="$2" -v c="$col" '$1 == t { print $2 " " $c }' "$PS_TABLE"
+  exit 0
+fi
+for p in /bin/ps /usr/bin/ps; do [ -x "$p" ] && exec "$p" "$@"; done
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/it2" "$BATS_TEST_TMPDIR/bin/ps"
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  OTHER="$BATS_TEST_TMPDIR/other"
+  mkdir -p "$OTHER"
+  git -C "$OTHER" init -q
+  git -C "$OTHER" commit -qm 'initial commit' --allow-empty
+  OTHER=$(cd "$OTHER" && pwd -P)
+}
+
+# it2_row <session> <var> <value|UNSET|FAIL|HANG>
+it2_row() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >>"$IT2_TABLE"; }
+
+# tl_proc <tty> <ucomm> <args> [<cwd> [<kind>]]: a live process on <tty> in the ps table, and
+# with <cwd> its registry record; its pid is TL_P
+tl_proc() {
+  sleep 600 3>&- &
+  TL_P=$!
+  PANES="$PANES $TL_P"
+  printf '%s\t%s\t%s\t%s\n' "$1" "$TL_P" "$2" "$3" >>"$PS_TABLE"
+  [ -z "${4-}" ] || tl_record "$TL_P" "$4" "${5-interactive}"
+}
+
+tl_record() { printf '{"pid":%s,"cwd":"%s","kind":"%s"}\n' "$1" "$2" "$3" >"$CLAUDE_CONFIG_DIR/sessions/$1.json"; }
+
+# tl_lead <dir>: this pane's Lead pane runs claude on ttys900, launched in <dir>
+tl_lead() {
+  it2_row "$TL_PANE" parentSession.id "$TL_LEAD"
+  it2_row "$TL_LEAD" tty /dev/ttys900
+  tl_proc ttys900 claude claude "$1"
+}
+
+# tl_run [<dir>]: the verb for the pane TL_PANE; the rows are read with tl_get
+tl_run() { run sh "$BIN" tab-lead --session "$TL_PANE" "${1-$REPO}"; }
+tl_get() { printf '%s\n' "$output" | awk -F'\t' -v k="$1" '$1 == k { print $2 }'; }
+
+# tl_is <verdict> [<why>]: the last tl_run ended so
+tl_is() {
+  [ "$status" -eq 0 ]
+  [ "$(tl_get verdict)" = "$1" ]
+  [ "$(tl_get why)" = "${2:--}" ]
+}
+
+@test "tab lead: a Lead in this repository is same, with the eleven rows in order" {
+  tl_world
+  tl_lead "$REPO"
+  tl_run
+  tl_is same
+  [ "$(printf '%s\n' "$output" | cut -f1 | tr '\n' ' ')" = "pane-session pane-repo link lead-session stored-lead lead-tty lead-pid lead-dir lead-repo verdict why " ]
+  [ "$(tl_get pane-session)" = "$TL_PANE" ]
+  [ "$(tl_get pane-repo)" = "$REPO" ]
+  [ "$(tl_get link)" = live ]
+  [ "$(tl_get lead-session)" = "$TL_LEAD" ]
+  [ "$(tl_get stored-lead)" = - ]
+  [ "$(tl_get lead-tty)" = /dev/ttys900 ]
+  [ "$(tl_get lead-pid)" = "$TL_P" ]
+  [ "$(tl_get lead-dir)" = "$REPO" ]
+  [ "$(tl_get lead-repo)" = "$REPO" ]
+}
+
+@test "tab lead: a Lead in another repository is differ and both roots are in the rows" {
+  tl_world
+  tl_lead "$OTHER"
+  tl_run
+  tl_is differ
+  [ "$(tl_get pane-repo)" = "$REPO" ]
+  [ "$(tl_get lead-dir)" = "$OTHER" ]
+  [ "$(tl_get lead-repo)" = "$OTHER" ]
+}
+
+@test "tab lead: a Lead in a linked worktree or a subdirectory of the repository is same" {
+  tl_world
+  tl_lead "$REPO"
+  git worktree add -q -b linked "$BATS_TEST_TMPDIR/linked"
+  mkdir -p "$REPO/sub"
+  tl_record "$TL_P" "$(cd "$BATS_TEST_TMPDIR/linked" && pwd -P)" interactive
+  tl_run
+  tl_is same
+  [ "$(tl_get lead-repo)" = "$REPO" ]
+  tl_record "$TL_P" "$REPO/sub" interactive
+  tl_run
+  tl_is same
+  # and a pane in the linked worktree reads a Lead in the main checkout as the same one
+  tl_record "$TL_P" "$REPO" interactive
+  tl_run "$BATS_TEST_TMPDIR/linked"
+  tl_is same
+}
+
+@test "tab lead: a Lead in no repository is unknown, never differ" {
+  tl_world
+  mkdir "$BATS_TEST_TMPDIR/norepo"
+  tl_lead "$BATS_TEST_TMPDIR/norepo"
+  tl_run
+  tl_is unknown "the Lead's repository cannot be resolved"
+  tl_run "$BATS_TEST_TMPDIR/norepo"
+  tl_is unknown "this pane's repository cannot be resolved"
+}
+
+@test "tab lead: no session on the Lead pane's terminal is nolead; a record that is not interactive is ignored" {
+  tl_world
+  it2_row "$TL_PANE" parentSession.id "$TL_LEAD"
+  it2_row "$TL_LEAD" tty /dev/ttys900
+  tl_proc ttys900 zsh '-zsh'
+  tl_run
+  tl_is nolead
+  tl_proc ttys900 node 'node worker.js' "$OTHER" headless
+  tl_run
+  tl_is nolead
+}
+
+@test "tab lead: a claude named for its version is unknown without a record and the Lead with one" {
+  tl_world
+  it2_row "$TL_PANE" parentSession.id "$TL_LEAD"
+  it2_row "$TL_LEAD" tty /dev/ttys900
+  tl_proc ttys900 2.1.332 /opt/claude/versions/2.1.332
+  tl_run
+  tl_is unknown "a claude no registry lists is on the Lead pane's terminal"
+  tl_record "$TL_P" "$OTHER" interactive
+  tl_run
+  tl_is differ
+  [ "$(tl_get lead-pid)" = "$TL_P" ]
+}
+
+@test "tab lead: a claude-codex process alone is nolead" {
+  tl_world
+  it2_row "$TL_PANE" parentSession.id "$TL_LEAD"
+  it2_row "$TL_LEAD" tty /dev/ttys900
+  tl_proc ttys900 claude-codex 'claude-codex --serve'
+  tl_run
+  tl_is nolead
+}
+
+@test "tab lead: each reason a pane cannot see its Lead is named" {
+  tl_world
+  # no session id
+  run sh "$BIN" tab-lead --session FIXTURE "$REPO"
+  tl_is unknown "this pane has no iTerm2 session id"
+  [ "$(tl_get pane-session)" = - ]
+  # no it2
+  CLAUDE_PEER_IT2="$BATS_TEST_TMPDIR/none" tl_run
+  tl_is unknown "it2 is missing"
+  # iTerm2 does not know the pane, then fails, then answers with no session id
+  tl_run
+  tl_is unknown "nothing links this pane to a Lead pane"
+  [ "$(tl_get link)" = none ]
+  it2_row "$TL_PANE" parentSession.id FAIL
+  tl_run
+  tl_is unknown "iTerm2 did not answer"
+  : >"$IT2_TABLE"
+  it2_row "$TL_PANE" parentSession.id "not an id"
+  tl_run
+  tl_is unknown "iTerm2 did not answer"
+  # the Lead pane has no terminal, or a terminal that is no path
+  : >"$IT2_TABLE"
+  it2_row "$TL_PANE" parentSession.id "$TL_LEAD"
+  tl_run
+  tl_is unknown "the Lead pane has no terminal"
+  it2_row "$TL_LEAD" tty 'ttys900'
+  tl_run
+  tl_is unknown "iTerm2 did not answer"
+  : >"$IT2_TABLE"
+  it2_row "$TL_PANE" parentSession.id "$TL_LEAD"
+  it2_row "$TL_LEAD" tty '/dev/ttys900;x'
+  tl_run
+  tl_is unknown "iTerm2 did not answer"
+  # a terminal that lists nothing
+  : >"$IT2_TABLE"
+  it2_row "$TL_PANE" parentSession.id "$TL_LEAD"
+  it2_row "$TL_LEAD" tty /dev/ttys901
+  tl_run
+  tl_is unknown "the Lead pane's terminal lists no process"
+}
+
+@test "tab lead: a Lead whose directory is gone, a peer's, or two repositories on the terminal is unknown" {
+  tl_world
+  tl_lead "$BATS_TEST_TMPDIR/gone"
+  tl_run
+  tl_is unknown "the Lead's directory cannot be read"
+  tl_record "$TL_P" "$REPO" interactive
+  echo "$TL_P" >"$REPO/.git/claude-peer.claim"
+  tl_run
+  tl_is unknown "the session on the Lead pane's terminal is a peer"
+  rm "$REPO/.git/claude-peer.claim"
+  tl_run
+  tl_is same
+  tl_proc ttys900 claude claude "$OTHER"
+  tl_run
+  tl_is unknown "sessions of more than one repository are on the Lead pane's terminal"
+}
+
+@test "tab lead: the store holds the Lead's id after a live link; an old file is kept fresh and shown as stored-lead" {
+  tl_world
+  tl_lead "$REPO"
+  st="$XDG_STATE_HOME/claude-peer/tab-lead/$TL_PANE"
+  tl_run
+  [ "$(cat "$st")" = "$TL_LEAD" ]
+  # a later call that finds no link shows the old one and refreshes the file
+  echo "cccccccc-cccc-cccc-cccc-cccccccccccc" >"$st"
+  touch -t 202001010000 "$st"
+  : >"$IT2_TABLE"
+  tl_run
+  tl_is unknown "nothing links this pane to a Lead pane"
+  [ "$(tl_get stored-lead)" = cccccccc-cccc-cccc-cccc-cccccccccccc ]
+  [ -z "$(find "$st" -mmin +1)" ]
+  [ "$(cat "$st")" = cccccccc-cccc-cccc-cccc-cccccccccccc ]
+}
+
+@test "tab lead: only session get-var is sent, at most twice" {
+  tl_world
+  tl_lead "$OTHER"
+  tl_run
+  tl_is differ
+  [ "$(grep -c . "$IT2_LOG")" -eq 2 ]
+  [ "$(grep -c '^session get-var ' "$IT2_LOG")" -eq 2 ]
+  : >"$IT2_LOG"
+  run sh "$BIN" tab-lead --session FIXTURE "$REPO"
+  [ ! -s "$IT2_LOG" ]
+}
+
+@test "tab lead: an instant it2 returns at once whatever the wait" {
+  tl_world
+  tl_lead "$REPO"
+  SECONDS=0
+  CLAUDE_PEER_IT2_WAIT=30 tl_run
+  tl_is same
+  [ "$SECONDS" -lt $((10 * ${TESTS_WAIT_SCALE:-1})) ]
+}
+
+@test "tab lead: an it2 that hangs is killed at the wait and the pane reads iTerm2 did not answer" {
+  tl_world
+  it2_row "$TL_PANE" parentSession.id HANG
+  CLAUDE_PEER_IT2_WAIT=1 tl_run
+  tl_is unknown "iTerm2 did not answer"
+  until_ok '! kill -0 "$(cat "$IT2_PID")" 2>/dev/null'
+}
+
+@test "tab lead: a usage error exits 2" {
+  run sh "$BIN" tab-lead --bogus
+  [ "$status" -eq 2 ]
+  run sh "$BIN" tab-lead --session
+  [ "$status" -eq 2 ]
+  run sh "$BIN" tab-lead a b
+  [ "$status" -eq 2 ]
 }
 
 @test "start: wakes the pane; the prompt arrives as one final argument" {

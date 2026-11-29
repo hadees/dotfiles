@@ -114,6 +114,17 @@
 #   panes [<dir>]            slot<TAB>running|waiting<TAB>pid<TAB>leader<TAB>
 #                            worktree<TAB>iTerm2 session id<TAB>suite per pane
 #                            (- and - when the pane recorded none)
+#   tab-lead [--session <iTerm2 session id>] [<dir>]
+#                            key<TAB>value rows (- when empty) saying which Claude
+#                            session is in the Lead pane of the tab the pane
+#                            --session (default: $ITERM_SESSION_ID's) is in, and
+#                            whether it is in the repository of <dir> (default
+#                            $PWD): pane-session, pane-repo, link, lead-session,
+#                            stored-lead, lead-tty, lead-pid, lead-dir, lead-repo,
+#                            verdict (same, differ, nolead or unknown), why. Sends
+#                            iTerm2 `it2 session get-var` only (CLAUDE_PEER_IT2
+#                            names the it2, CLAUDE_PEER_IT2_WAIT its seconds, 5);
+#                            exit 0 whenever it ran, 2 on usage
 #   hermes [--wait] [-- hermes args...]
 #                            the Hermes peer: wait CLAUDE_PEER_SETTLE (--wait:
 #                            for Return, in hermes_peer), then an interactive
@@ -4644,6 +4655,211 @@ cmd_look() {
   return 0
 }
 
+# --- the Lead of a pane's tab ----------------------------------------------------------
+# Which Claude session is in the Lead pane of this pane's tab, and is it in this pane's
+# repository. A live peer's iTerm2 session has the Lead pane's session as its
+# parentSession; that session's tty names the terminal the Lead's Claude runs on, and
+# the registry record of that Claude says where it was launched. Only `it2 session
+# get-var` is ever sent, the rule pane-sight keeps too.
+
+# dir -> its physical git common directory; two directories are one repository exactly
+# when these are equal. Status 1 and no output when there is none.
+repo_id() {
+  ri_c=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  [ -n "$ri_c" ] && ri_c=$(cd "$ri_c" 2>/dev/null && pwd -P) || return 1
+  printf '%s\n' "$ri_c"
+}
+
+# it2 <args>: its stdout and status. 124 is the time limit (CLAUDE_PEER_IT2_WAIT whole
+# seconds, default 5), 125 is no it2. A watchdog kills it at the limit; the output goes
+# through a file and every descriptor of the watchdog is on /dev/null, so nothing
+# waits for the limit once it2 has answered.
+tl_it2() {
+  ti_bin=${CLAUDE_PEER_IT2-}
+  if [ -z "$ti_bin" ]; then
+    for ti_f in "$HOME/.config/iterm2/it2" /Applications/iTerm.app/Contents/Resources/utilities/it2; do
+      [ -x "$ti_f" ] && { ti_bin=$ti_f; break; }
+    done
+  fi
+  [ -n "$ti_bin" ] && [ -x "$ti_bin" ] || return 125
+  case ${CLAUDE_PEER_IT2_WAIT-} in ''|*[!0-9]*|0) ti_w=5;; *) ti_w=$CLAUDE_PEER_IT2_WAIT;; esac
+  ti_o=$(mktemp -d "${TMPDIR:-/tmp}/claude-peer-it2.XXXXXX") || return 125
+  (
+    # the shim's cookie clause: a cookie older than iTerm2's socket is stale, never exported
+    if [ -z "${IT2_SUITE-}" ] && [ -z "${ITERM2_COOKIE-}" ]; then
+      ti_ck=$HOME/.local/state/iterm2/api-cookie
+      if [ -r "$ti_ck" ] && [ "$ti_ck" -nt "$HOME/Library/Application Support/iTerm2/private/socket" ]; then
+        read -r ti_c ti_k <"$ti_ck"
+        [ -z "$ti_k" ] || { ITERM2_COOKIE=$ti_c ITERM2_KEY=$ti_k; export ITERM2_COOKIE ITERM2_KEY; }
+      fi
+    fi
+    "$ti_bin" "$@" </dev/null >"$ti_o/out" 2>/dev/null &
+    ti_p=$!
+    ( ti_s=
+      trap 'kill "$ti_s" 2>/dev/null; exit 0' TERM
+      sleep "$ti_w" </dev/null >/dev/null 2>&1 &
+      ti_s=$!
+      wait "$ti_s" && { : >"$ti_o/late"; kill "$ti_p" 2>/dev/null; }
+    ) </dev/null >/dev/null 2>&1 &
+    ti_d=$!
+    wait "$ti_p"; ti_rc=$?
+    kill "$ti_d" 2>/dev/null
+    [ ! -e "$ti_o/late" ] || ti_rc=124
+    cat "$ti_o/out" 2>/dev/null
+    exit "$ti_rc"
+  ) 2>/dev/null
+  ti_rc=$?
+  rm -rf "$ti_o"
+  return "$ti_rc"
+}
+
+# session id, variable -> the variable's value in tl_val. Status 0 a value, 1 not set,
+# 2 no usable answer (a failure, the time limit, an output of no known shape), 3 no it2.
+tl_get() {
+  tl_val=
+  tl_out=$(tl_it2 session get-var --session "$1" "$2"); tl_rc=$?
+  case $tl_rc in 0) ;; 125) return 3;; *) return 2;; esac
+  case $tl_out in
+    "Variable '"*"' not set") return 1;;
+    \"*\") tl_val=$(printf '%s' "$tl_out" | sed 's/^"//; s/"$//; s,\\/,/,g'); return 0;;
+  esac
+  return 2
+}
+
+# pane session id, pane dir -> always 0, and tabl_*: sid, root (display), stored (the
+# Lead pane's id from the store before this call), link (live|none), lsid, tty, pid,
+# dir and lroot (the Lead's), verdict (same|differ|nolead|unknown), why (when unknown).
+# The store, ${XDG_STATE_HOME:-~/.local/state}/claude-peer/tab-lead/<pane session id>,
+# holds one line: the Lead pane's id, written each time the live link resolves.
+tab_lead() {
+  tabl_sid= tabl_root= tabl_stored= tabl_link=none tabl_lsid= tabl_tty= tabl_pid=
+  tabl_dir= tabl_lroot= tabl_verdict=unknown tabl_why=
+  tl_store=
+  if look_ok "$1"; then
+    tabl_sid=$1
+    tl_store=${XDG_STATE_HOME:-$HOME/.local/state}/claude-peer/tab-lead/$1
+    if [ -f "$tl_store" ]; then
+      tabl_stored=$(sed -n 1p "$tl_store" 2>/dev/null)
+      look_ok "$tabl_stored" || tabl_stored=
+      touch "$tl_store" 2>/dev/null
+    fi
+  fi
+  tabl_root=$(root_of "$2") || tabl_root=$(repo_id "$2") || tabl_root=
+  tl_mine=$(repo_id "$2") || { tabl_why="this pane's repository cannot be resolved"; return 0; }
+  [ -n "$tabl_sid" ] || { tabl_why="this pane has no iTerm2 session id"; return 0; }
+
+  tl_get "$tabl_sid" parentSession.id
+  case $? in
+    0) look_ok "$tl_val" || { tabl_why="iTerm2 did not answer"; return 0; }
+       tabl_link=live tabl_lsid=$tl_val
+       { mkdir -p "${tl_store%/*}" && printf '%s\n' "$tabl_lsid" >"$tl_store"; } 2>/dev/null || :;;
+    1) tabl_why="nothing links this pane to a Lead pane"; return 0;;
+    3) tabl_why="it2 is missing"; return 0;;
+    *) tabl_why="iTerm2 did not answer"; return 0;;
+  esac
+
+  tl_get "$tabl_lsid" tty
+  case $? in
+    0) ;;
+    1) tabl_why="the Lead pane has no terminal"; return 0;;
+    3) tabl_why="it2 is missing"; return 0;;
+    *) tabl_why="iTerm2 did not answer"; return 0;;
+  esac
+  case $tl_val in
+    /dev/?*) case ${tl_val#/dev/} in *[!A-Za-z0-9/._-]*) tl_val=;; esac;;
+    *) tl_val=;;
+  esac
+  [ -n "$tl_val" ] || { tabl_why="iTerm2 did not answer"; return 0; }
+  tabl_tty=$tl_val
+
+  tl_pl=$(ps -t "${tabl_tty#/dev/}" -o pid=,ucomm= 2>/dev/null)
+  tl_al=$(ps -t "${tabl_tty#/dev/}" -o pid=,args= 2>/dev/null)
+  [ -n "$tl_pl" ] || { tabl_why="the Lead pane's terminal lists no process"; return 0; }
+
+  # a candidate is a listed pid with a live interactive registry record; the process's
+  # name plays no part, so a Lead whose executable is named for its version is found
+  tl_cand=
+  while read -r tl_p tl_c; do
+    [ -n "$tl_p" ] || continue
+    for tl_d in $(profile_dirs); do
+      tl_f=$tl_d/sessions/$tl_p.json
+      [ -f "$tl_f" ] && session_same "$tl_p" "$tl_f" || continue
+      case $(rec_get "$tl_f" kind) in ''|interactive) tl_cand="$tl_cand$tl_p $tl_f
+";; esac
+      break
+    done
+  done <<EOF
+$tl_pl
+EOF
+
+  if [ -z "$tl_cand" ]; then
+    # no record: say `unknown`, not `nolead`, when a process looks like a Claude (named
+    # claude, named for its version, or run as a file called claude)
+    tl_looks=
+    while read -r tl_p tl_c; do
+      [ -n "$tl_p" ] || continue
+      tl_a=$(printf '%s\n' "$tl_al" | awk -v p="$tl_p" '$1 == p { $1 = ""; print; exit }')
+      tl_a=${tl_a# }; tl_a=${tl_a%% *}
+      case $tl_c in
+        claude) tl_looks=1;;
+        ''|*[!0-9.]*) [ "${tl_a##*/}" = claude ] && tl_looks=1;;
+        *.*) tl_looks=1;;
+      esac
+      [ -z "$tl_looks" ] || { tabl_why="a claude no registry lists is on the Lead pane's terminal"; return 0; }
+    done <<EOF
+$tl_pl
+EOF
+    tabl_verdict=nolead
+    return 0
+  fi
+
+  tl_rid= tl_one=
+  while read -r tl_p tl_f; do
+    [ -n "$tl_p" ] || continue
+    tl_cwd=$(rec_get "$tl_f" cwd)
+    [ -d "$tl_cwd" ] || { tabl_why="the Lead's directory cannot be read"; return 0; }
+    tl_r=$(repo_id "$tl_cwd") || { tabl_why="the Lead's repository cannot be resolved"; return 0; }
+    claim_live "$tl_cwd" && { tabl_why="the session on the Lead pane's terminal is a peer"; return 0; }
+    [ -z "$tl_rid" ] || [ "$tl_rid" = "$tl_r" ] ||
+      { tabl_why="sessions of more than one repository are on the Lead pane's terminal"; return 0; }
+    tl_rid=$tl_r
+    [ -n "$tl_one" ] || tl_one="$tl_p $tl_cwd"
+  done <<EOF
+$tl_cand
+EOF
+  tabl_pid=${tl_one%% *} tabl_dir=${tl_one#* }
+  tabl_lroot=$(root_of "$tabl_dir") || tabl_lroot=$tl_rid
+  if [ "$tl_rid" = "$tl_mine" ]; then tabl_verdict=same; else tabl_verdict=differ; fi
+}
+
+tl_row() { printf '%s\t%s\n' "$1" "${2:--}"; }
+
+cmd_tab_lead() {
+  tv_sid=${ITERM_SESSION_ID-}; tv_sid=${tv_sid#*:}
+  tv_dir=$PWD
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --session) [ $# -ge 2 ] || usage; tv_sid=$2; shift 2;;
+      -*) usage;;
+      *) break;;
+    esac
+  done
+  [ $# -le 1 ] || usage
+  [ $# -eq 0 ] || tv_dir=$1
+  tab_lead "$tv_sid" "$tv_dir"
+  tl_row pane-session "$tabl_sid"
+  tl_row pane-repo "$tabl_root"
+  tl_row link "$tabl_link"
+  tl_row lead-session "$tabl_lsid"
+  tl_row stored-lead "$tabl_stored"
+  tl_row lead-tty "$tabl_tty"
+  tl_row lead-pid "$tabl_pid"
+  tl_row lead-dir "$tabl_dir"
+  tl_row lead-repo "$tabl_lroot"
+  tl_row verdict "$tabl_verdict"
+  tl_row why "$tabl_why"
+}
+
 [ $# -ge 1 ] || usage
 cmd=$1; shift
 case $cmd in
@@ -4675,6 +4891,7 @@ case $cmd in
   context) cmd_context "$@";;
   art) cmd_art "$@";;
   look) cmd_look "$@";;
+  tab-lead) cmd_tab_lead "$@";;
   -h|--help|help) usage;;
   *) warn "unknown command '$cmd'"; usage;;
 esac
