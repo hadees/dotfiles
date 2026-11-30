@@ -7379,6 +7379,63 @@ qdisc() {
   printf '%s\n' "$output" | cut -f8 | grep -Eq '^Wake the queue from a hook  *· parked  *· +[0-9]+[smhd]$'
 }
 
+@test "queue shape: --ref records the Discussion as the card's disc and posts nothing; the next shape edits that Discussion; a bad ref is exit 2" {
+  discsetup
+  f=$(ideafile one "A first idea")
+  run --separate-stderr sh "$BIN" queue shape --session s-1 --ref octo/private#d1 -- "$f"
+  [ "$status" -eq 0 ]; [ "$output" = Q1 ]; [ -z "$stderr" ]
+  [ ! -s "$DL" ]
+  [ "$(qlines)" -eq 1 ]
+  [ "$(qlast 5)" = "session=s-1:by=session:similar=0:disc=octo/private#d1" ]
+  run sh "$BIN" queue shape --session s-1 -- "$f"
+  [ "$output" = Q1 ]
+  [ "$(cat "$DL")" = "post $f --ref octo/private#d1" ]
+  [ "$(qlines)" -eq 1 ]
+  # a card that has no disc gets one from --ref, with no post
+  g=$(ideafile two "A second idea")
+  DISCUSSIONS_STUB_EXIT=6 run sh "$BIN" queue shape --session s-2 -- "$g"
+  [ "$output" = Q2 ]; : >"$DL"
+  run sh "$BIN" queue shape --session s-2 --ref octo/demo#d9 -- "$g"
+  [ "$status" -eq 0 ]; [ ! -s "$DL" ]
+  [ "$(qlast 5)" = "session=s-2:by=session:similar=-:disc=octo/demo#d9" ]
+  run sh "$BIN" queue shape --ref d1 -- "$f"
+  [ "$status" -eq 2 ]
+  run sh "$BIN" queue shape --ref 'octo/private#d1 x' -- "$f"
+  [ "$status" -eq 2 ]
+}
+
+@test "ideas pane: a pick of a Discussion no card names starts fresh from the Discussion, with no resume, and the prompt names the ref and --ref" {
+  discread
+  git config --global claude-peer.picker list
+  export CLAUDE_CONFIG_DIR=$BATS_TEST_TMPDIR/cfg
+  mkdir -p "$CLAUDE_CONFIG_DIR"
+  raw=$BATS_TEST_TMPDIR/raw
+  FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane ideas
+  hold_tty ideas
+  pane_says ideas "$ISLHINT"
+  grep -qE '^ 2  Show ideas by repository +· on GitHub +· ' "$BATS_TEST_TMPDIR/pane-ideas.out"
+  typeline ideas 2
+  isl_n "$raw" 7
+  no grep -q -e '--resume' "$raw"
+  [ "$(isl_args "$raw" | tail -n 1)" = "A:Continue this idea from its Discussion octo/private#d1. Read it with discussions show octo/private#d1, start its idea file from it as the seat note says, and run claude-peer queue shape --ref octo/private#d1 <the idea file>." ]
+}
+
+@test "ideas seat: the note holds the Discussion sentences, and every other sentence it had" {
+  raw=$BATS_TEST_TMPDIR/raw
+  FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  seat_n "$raw" 6
+  note=$(seat_args "$raw" | sed -n 6p)
+  new="posts the idea as a private GitHub Discussion where the repository's owner has turned that on, and prints the idea's card id and any earlier idea that reads like this one. Run it again after a turn that changed what the file decides, so the Discussion follows the file. The Discussion is in the owner's private repository and becomes public only when the operator says to publish this idea: tell them then that anyone will be able to read it and that an edit does not take it back, and on their yes run claude-peer queue publish <this card>. From then on queue shape edits the public text, so a published idea's file holds nothing about spend or payment, a home network, a person's identity, an account or an organisation, or the insides of a private repository, and no path under a home directory; when the idea cannot go on without one of those, tell the operator before you run queue shape again."
+  [[ "$note" == *"so the pane's list can bring it back, $new For a line that starts \`similar\`"* ]]
+  # with those sentences taken out, the old text is what is left
+  old="As soon as the file has its Goal, run claude-peer queue shape <the idea file>: it records this session against the idea, so the pane's list can bring it back, and it prints the idea's card id and any earlier idea that reads like this one."
+  rest=${note/"$new"/"and it prints the idea's card id and any earlier idea that reads like this one."}
+  [[ "$rest" == *"$old For a line that starts"* ]]
+  [[ "$rest" == *"Ideas seat. The operator opened this pane"*"Shape the idea with the operator in chat"*"On yes, add what is new here under Open"* ]]
+  ! printf '%s' "$note" | grep -Eiw 'he|his|him|she|her'
+}
+
 @test "ideas: a title with a tab in the cache is one row of seven columns" {
   discread
   printf 'open\tidea\t-\tocto/private#d20\t1795000000\town\tTab\there  twice\thttps://example.invalid/d/20\t-\n' >"$BATS_TEST_TMPDIR/tab.tsv"

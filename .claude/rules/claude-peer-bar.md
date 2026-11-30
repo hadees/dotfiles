@@ -211,6 +211,9 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   approved that wording (2026-11-25). "The library" is left out of its research sources,
   a tool only some machines have. Only `<rname>`, the session-name prefix, is replaced. It tells the
   session to keep one idea file under `${XDG_STATE_HOME:-$HOME/.local/state}/claude-reports/<rname>/`,
+  to run `claude-peer queue shape` once the file has its Goal (which also posts it as a private
+  Discussion, and `queue publish` makes it public only on the operator's yes; the sentences are
+  in `claude-peer-ideas.md`),
   to finish with one `claude-peer queue add` (or `park` or `drop`), to write a `once`
   row to the approvals ledger for a go, and not to edit, commit, merge, dispatch
   `work-sonnet`, message another session or write `claude-peer log` lines. The tools
