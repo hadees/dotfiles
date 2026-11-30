@@ -412,16 +412,19 @@ PY
   TOK="$(link_token "$("$WB" url)")"
   fetch_board
   wb_shape board "$BATS_TEST_TMPDIR/resp.body"
-  [ "$(bget 'len(d["cards"])')" = 13 ]
-  got="$(bget 'sorted((c["key"], c["stage"]) for c in d["cards"])')"
-  want="$(jget "$WORKBOARD_DEMO/board.json" 'sorted((c["key"], c["stage"]) for c in d["cards"])')"
+  # ideas-interim: the real model makes no idea card until its own change lands, so the served
+  # board and the fixture board are compared less their idea cards, here and in the last
+  # comparison of this test. The end-to-end test of the idea cards compares them whole again.
+  [ "$(bget 'len([c for c in d["cards"] if c["form"] != "idea"])')" = 13 ]
+  got="$(bget 'sorted((c["key"], c["stage"]) for c in d["cards"] if c["form"] != "idea")')"
+  want="$(jget "$WORKBOARD_DEMO/board.json" 'sorted((c["key"], c["stage"]) for c in d["cards"] if c["form"] != "idea")')"
   [ "$got" = "$want" ]
   # every origin and mark the real model gives the demo's issues
   [ "$(bget 'sorted((c["number"], c["origin"]) for c in d["cards"] if c["form"] == "issue")')" = "[(11, 'teammate'), (12, 'outside'), (13, 'teammate'), (14, 'hand'), (22, 'session'), (25, 'hand')]" ]
   [ "$(bget '{k: d["health"][k] for k in ("stamps_ignored", "blocked", "blocked_linked", "blocked_clear", "needs_human")}')" = "{'stamps_ignored': 1, 'blocked': 2, 'blocked_linked': 2, 'blocked_clear': 1, 'needs_human': 1}" ]
   [ "$(bget '{c["number"]: c["blockers"] for c in d["cards"] if c["number"] in (13, 14)}')" = "{13: {'open': 1, 'total': 1}, 14: {'open': 0, 'total': 2}}" ]
   # the real model's board is the fixture board, whatever the clock
-  [ "$(bget '[c["key"] for c in d["cards"]]')" = "$(jget "$WORKBOARD_DEMO/board.json" '[c["key"] for c in d["cards"]]')" ]
+  [ "$(bget '[c["key"] for c in d["cards"] if c["form"] != "idea"]')" = "$(jget "$WORKBOARD_DEMO/board.json" '[c["key"] for c in d["cards"] if c["form"] != "idea"]')" ]
   run ! grep -q '^api graphql' "$GH_LOG"
 }
 

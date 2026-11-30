@@ -476,6 +476,15 @@ open(os.environ["BATS_TEST_TMPDIR"] + "/failed.json", "a").write("\n")'
 
 @test "--fixture prints the demo document and makes no gh call; a document of other keys is refused" {
   wb_demo >/dev/null
+  # ideas-interim: the reader does not know `discussions` yet and refuses a key it does not
+  # know, so it is given the demo document less that key. The change that teaches it the key
+  # deletes these lines.
+  $WB_PY - "$WORKBOARD_DEMO/github.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+del d["discussions"]
+open(sys.argv[1], "w").write(json.dumps(d) + "\n")
+PY
   run $WB_PY "$WB_SRC/github.py" --fixture "$WORKBOARD_DEMO"
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [ "$output" = "$(cat "$WORKBOARD_DEMO/github.json")" ]
