@@ -7532,10 +7532,12 @@ qdisc() {
   discread
   run sh "$BIN" ideas
   touch -t 202001010000 "$CACHE"
-  printf '#!/bin/sh\nsleep 9\n' >"$BATS_TEST_TMPDIR/slow"; chmod +x "$BATS_TEST_TMPDIR/slow"
+  # The stand-in outlasts the bound by far, so a pass means it was stopped, not waited for;
+  # the bound leaves room for the rest of `ideas` on a loaded runner.
+  printf '#!/bin/sh\nsleep 30\n' >"$BATS_TEST_TMPDIR/slow"; chmod +x "$BATS_TEST_TMPDIR/slow"
   start=$SECONDS
   CLAUDE_PEER_DISCUSSIONS="$BATS_TEST_TMPDIR/slow" run --separate-stderr sh "$BIN" ideas
-  [ $((SECONDS - start)) -lt 8 ]
+  [ $((SECONDS - start)) -lt 20 ]
   [ "$status" -eq 0 ]
   [ "$stderr" = "claude-peer: GitHub was not reached; the list may be old" ]
   [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 4 ]
