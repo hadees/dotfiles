@@ -798,3 +798,62 @@ Needs: nothing.'
   run "$PR" "$PLAN" --running one
   [ "$status" -eq 64 ]
 }
+
+@test "--steps: one line a step, tab separated: id, title, needs, other" {
+  plan_of '| Step | Files | Needs |
+|---|---|---|
+| 1 | `a.txt` | none |
+| 2 | `b.txt` | 1 |
+| 3 | `c.txt` | 1, 2 |
+
+## Step 1: the first
+Brief.
+
+### Step 2: the second
+Brief.
+
+### Step 3: the third
+Brief.'
+  run --separate-stderr "$PR" "$PLAN" --steps
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "${#lines[@]}" -eq 3 ]
+  [ "${lines[0]}" = "1${T}the first${T}-${T}-" ]
+  [ "${lines[1]}" = "2${T}the second${T}1${T}-" ]
+  [ "${lines[2]}" = "3${T}the third${T}1,2${T}-" ]
+}
+
+@test "--steps: an outside need is in the fourth column, and a step the plain call withholds is still a line" {
+  plan_of '| Step | Files | Needs |
+|---|---|---|
+| 1 | `a.txt` | none |
+| 2 | `b.txt` | 1; the trim is in main |
+| 3 | `c.txt` | the trim is in main |'
+  run "$PR" "$PLAN" 1
+  [ "$status" -eq 2 ]
+  run --separate-stderr "$PR" "$PLAN" --steps
+  [ "$status" -eq 0 ]
+  [ "$(cut -f1,3,4 <<< "${lines[0]}")" = "1${T}-${T}-" ]
+  [ "$(cut -f1,3,4 <<< "${lines[1]}")" = "2${T}1${T}the trim is in main" ]
+  [ "$(cut -f1,3,4 <<< "${lines[2]}")" = "3${T}-${T}the trim is in main" ]
+}
+
+@test "--steps: a range expands" {
+  plan_of '| Step | Needs |
+|---|---|
+| 1 | none |
+| 2 | none |
+| 3 | none |
+| 4 | steps 1 to 3 |'
+  run "$PR" "$PLAN" --steps
+  [ "$status" -eq 0 ]
+  [ "$(cut -f1,3 <<< "${lines[3]}")" = "4${T}1,2,3" ]
+}
+
+@test "--steps: no steps is exit 2 with the usual text" {
+  plan_of 'Just prose, no steps.'
+  run --separate-stderr "$PR" "$PLAN" --steps
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == "no steps found"* ]]
+  [ -z "$output" ]
+}
