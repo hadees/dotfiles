@@ -133,7 +133,8 @@ assert github.tally() == {"polls": 2, "poll_errors": 1, "skipped_budget": 0}'
 @test "the normalised document has the frozen fields: one issue, one own open pull request closing it, one merged" {
   drive '
 doc = poll(W)
-assert doc["v"] == 1 and list(doc) == ["v", "accounts", "repos", "issues", "prs"]
+assert doc["v"] == 1 and list(doc) == ["v", "accounts", "repos", "issues", "prs", "discussions"]
+assert doc["discussions"] == []
 assert doc["accounts"]["work-acct"] == {"login": "work-acct", "fetched_at": NOW, "cost": 2, "remaining": 4900,
                                         "interval": 60, "error": None}
 assert doc["repos"] == {W["slug"]: {"account": "work-acct", "default_branch": "main", "error": None}}
@@ -435,6 +436,86 @@ for d in (got, want):
     assert "bot_prs_cut" not in d["repos"]["octo-personal/proj-two"]'
 }
 
+# disc: a Discussion node as GraphQL returns it, for a gql_copy statement to put under the work repository's `ideas` alias.
+DISC='
+def disc(n, author, updated="2027-01-15T05:13:20Z", slug="ideas", labels=(), assoc="MEMBER"):
+    return {"number": n, "title": "Fixture title: d%d" % n,
+            "url": "https://github.com/octo-work-org/proj-one/discussions/%d" % n, "updatedAt": updated,
+            "author": {"login": author, "__typename": "User"}, "authorAssociation": assoc,
+            "category": {"slug": slug, "name": slug.title()}, "labels": {"nodes": [{"name": x} for x in labels]}}
+'
+
+@test "a repository whose ideas is mine or all asks for the Discussions alias once, with no body; none or unset asks for nothing" {
+  drive '
+want = "ideas: discussions(first: 30, states: [OPEN], orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { number title url updatedAt author { login __typename } authorAssociation category { slug name } labels(first: 10) { nodes { name } } } }"
+for kind in ("mine", "all"):
+    q = github.build_query([dict(W, ideas=kind), P])
+    assert q.count(want) == 1 and q.count("discussions(") == 1, q
+assert "body" not in want
+for none in ("none", "bogus"):
+    assert "discussions" not in github.build_query([dict(W, ideas=none), P])
+assert github.build_query([W, P]) == github.build_query([dict(W, ideas="none"), P])'
+}
+
+@test "normalize: mine keeps the login's Discussions as the ten-key objects, all keeps every author; none has no list and no ideas_cut" {
+  gql_copy "$DISC"'
+d["data"]["r0"]["ideas"] = {"totalCount": 3, "nodes": [
+    disc(41, "work-acct"), disc(44, "someone-else", assoc="NONE"),
+    disc(42, "Work-Acct", "2027-01-15T03:50:00Z", "plans", ["needs-human"])]}'
+  drive '
+mine = poll(dict(W, ideas="mine"))
+assert [d["number"] for d in mine["discussions"]] == [41, 42], mine["discussions"]
+assert mine["discussions"][0] == {"slug": W["slug"], "number": 41, "title": "Fixture title: d41",
+    "url": "https://github.com/octo-work-org/proj-one/discussions/41", "updated_at": ts("2027-01-15T05:13:20Z"),
+    "author": "work-acct", "author_kind": "User", "association": "MEMBER", "category": "ideas", "labels": []}
+assert (mine["discussions"][1]["category"], mine["discussions"][1]["labels"]) == ("plans", ["needs-human"])
+assert mine["repos"][W["slug"]]["ideas_cut"] is False
+every = poll(dict(W, ideas="all"))
+assert [(d["number"], d["association"]) for d in every["discussions"]] == [(41, "MEMBER"), (44, "NONE"), (42, "MEMBER")]
+plain = poll(W)
+assert plain["discussions"] == [] and "ideas_cut" not in plain["repos"][W["slug"]]'
+}
+
+@test "a total above 30 sets ideas_cut; a repository with Discussions off or an empty alias answers an empty list and no error" {
+  gql_copy "$DISC"'d["data"]["r0"]["ideas"] = {"totalCount": 31, "nodes": [disc(41, "work-acct")]}'
+  drive '
+assert poll(dict(W, ideas="mine"))["repos"][W["slug"]]["ideas_cut"] is True'
+  gql_copy 'd["data"]["r0"]["ideas"] = None'
+  drive '
+doc = poll(dict(W, ideas="all"))
+assert doc["discussions"] == [] and doc["repos"][W["slug"]]["error"] is None and doc["repos"][W["slug"]]["ideas_cut"] is False'
+}
+
+@test "a failed pass carries the prior Discussions of its own repositories and no others" {
+  gql_copy "$DISC"'d["data"]["r0"]["ideas"] = {"totalCount": 1, "nodes": [disc(41, "work-acct")]}'
+  drive '
+W2 = dict(W, ideas="mine")
+prior = poll(W2, P)
+assert [d["number"] for d in prior["discussions"]] == [41]
+assert poll(W2, P, prior=prior, only=["personal-acct"])["discussions"] == prior["discussions"]
+assert poll(P, prior=prior, only=[])["discussions"] == []'
+}
+
+@test "over the recorded responses the Discussions are the ones demo/github.json holds, another author dropped" {
+  gql_copy "$DISC"'
+d["data"]["r0"]["ideas"] = {"totalCount": 4, "nodes": [
+    disc(41, "work-acct", "2027-01-15T05:13:20Z"),
+    disc(42, "work-acct", "2027-01-15T03:50:00Z", "plans", ["needs-human"]),
+    disc(44, "someone-else", "2027-01-15T06:00:00Z", assoc="NONE"),
+    disc(43, "work-acct", "2027-01-15T07:43:20Z", labels=["parked"])]}
+for n in d["data"]["r0"]["ideas"]["nodes"]:
+    n["title"] = {41: "Fixture title: an idea of the account" + chr(39) + "s", 42: "Fixture title: a plan waiting for the account",
+                  43: "Fixture title: a parked idea"}.get(n["number"], n["title"])'
+  export WB_FIXTURES
+  drive '
+local = json.load(open(os.environ["WB_FIXTURES"] + "/demo/local.json"))
+got = github.poll(local, None, 1200, NOW, None)
+want = json.load(open(os.environ["WB_FIXTURES"] + "/demo/github.json"))
+assert got["discussions"] == want["discussions"] and len(want["discussions"]) == 3, got["discussions"]
+assert got["repos"]["octo-work-org/proj-one"]["ideas_cut"] is False
+assert "ideas_cut" not in got["repos"]["octo-personal/proj-two"]'
+}
+
 @test "the document passes wb_shape github, a failed account's too" {
   drive '
 json.dump(poll(WB, G, P), open(os.environ["BATS_TEST_TMPDIR"] + "/ok.json", "w"))
@@ -476,15 +557,6 @@ open(os.environ["BATS_TEST_TMPDIR"] + "/failed.json", "a").write("\n")'
 
 @test "--fixture prints the demo document and makes no gh call; a document of other keys is refused" {
   wb_demo >/dev/null
-  # ideas-interim: the reader does not know `discussions` yet and refuses a key it does not
-  # know, so it is given the demo document less that key. The change that teaches it the key
-  # deletes these lines.
-  $WB_PY - "$WORKBOARD_DEMO/github.json" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1]))
-del d["discussions"]
-open(sys.argv[1], "w").write(json.dumps(d) + "\n")
-PY
   run $WB_PY "$WB_SRC/github.py" --fixture "$WORKBOARD_DEMO"
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [ "$output" = "$(cat "$WORKBOARD_DEMO/github.json")" ]
