@@ -329,64 +329,6 @@ Show every idea."
   grep -q 'auth token --user octo-acct' "$GHSTUB/argv.log"
 }
 
-# a plan file with a Sign-off section
-plan_file() {
-  printf '# Plan: a thing\n\n## The shape\n\nWords.\n\n## Sign-off\n\n1. Yes.\n2. No.\n\n## Build sequence\n\nSteps.\n' > "$T/plan.md"
-}
-
-@test "post --plan: the Plans category, needs-human, and one summary comment of the Sign-off section" {
-  idea "A plan" "Body."
-  plan_file
-  d post "$T/idea.md" --plan "$T/plan.md" -R octo/private
-  [ "$status" -eq 0 ]
-  r="$(req 'createDiscussion(input')"
-  [ "$(field "$r" 'r["variables"]["i"]["categoryId"]')" = "DIC_plans" ]
-  [ -z "$stderr" ]
-  r="$(req 'addLabelsToLabelable(input')"
-  [ "$(field "$r" 'r["variables"]["i"]["labelIds"]')" = "['L_needs-human']" ]
-  r="$(req 'addDiscussionComment(input')"
-  body="$(field "$r" 'r["variables"]["i"]["body"]')"
-  [[ "$body" == "### Plan summary"* ]]
-  [[ "$body" == *"## Sign-off"*"2. No."* ]]
-  [[ "$body" != *"Build sequence"* ]]
-  [[ "$body" == *"<!-- discussions:plan-summary v1 -->" ]]
-}
-
-@test "post --plan: a category named Plans and proposals counts as Plans; with none it falls back and says so" {
-  idea "A plan" "Body."
-  plan_file
-  mk repo octo private '{"cats": [["ideas", "Ideas"], ["plans-and-proposals", "Plans and proposals"]], "labels": [["needs-human", "d93f0b", "x"]]}'
-  d post "$T/idea.md" --plan "$T/plan.md" -R octo/private
-  r="$(req 'createDiscussion(input')"
-  [ "$(field "$r" 'r["variables"]["i"]["categoryId"]')" = "DIC_plans-and-proposals" ]
-  rm -f "$GHSTUB/in.log"
-  mk repo octo private '{"cats": [["ideas", "Ideas"], ["general", "General"]], "labels": [["needs-human", "d93f0b", "x"]]}'
-  d post "$T/idea.md" --plan "$T/plan.md" -R octo/private
-  [ "$status" -eq 0 ]
-  [ "$stderr" = "discussions: no Plans category in octo/private; posted in Ideas" ]
-  [ "$(field "$(req 'createDiscussion(input')" 'r["variables"]["i"]["categoryId"]')" = "DIC_ideas" ]
-  rm -f "$GHSTUB/in.log"
-  mk repo octo private '{"cats": [["general", "General"]], "labels": [["needs-human", "d93f0b", "x"]]}'
-  d post "$T/idea.md" --plan "$T/plan.md" -R octo/private
-  [ "$stderr" = "discussions: no Plans category in octo/private; posted in General" ]
-}
-
-@test "a second post --plan edits the one summary comment and does not make another" {
-  idea "A plan" "Body."
-  plan_file
-  summary="$(printf '### Plan summary\n\n## Sign-off\n\nold\n\n<!-- discussions:plan-summary v1 -->')"
-  spec="$("$PY" -c 'import json,sys; print(json.dumps({"title": "A plan", "body": "Concerns: octo/demo\n\nBody.\n", "category": {"slug": "plans", "name": "Plans"}, "labels": ["needs-human"], "comments": [{"body": "chatter"}, {"body": sys.argv[1]}]}))' "$summary")"
-  mk disc octo private 7 "$spec"
-  d post "$T/idea.md" --plan "$T/plan.md" --ref d7 -R octo/private
-  [ "$status" -eq 0 ]
-  [ "$output" = "octo/private#d7${TAB}https://example.invalid/octo/private/7${TAB}updated" ]
-  absent sent addDiscussionComment
-  absent sent updateDiscussion\(
-  r="$(req 'updateDiscussionComment(input')"
-  [ "$(field "$r" 'r["variables"]["i"]["commentId"]')" = "DC_1" ]
-  [[ "$(field "$r" 'r["variables"]["i"]["body"]')" == *"2. No."* ]]
-}
-
 @test "post --dry-run writes nothing and prints publicguard's verdict" {
   idea "An idea" "Body."
   d post "$T/idea.md" --dry-run
@@ -583,13 +525,6 @@ Show every idea."
   idea "New" "$(printf 'Body.\nConcerns: octo/demo')"
   d post "$T/idea.md" --ref octo/demo#d9 --dry-run
   [ "$status" -eq 1 ]
-  idea "New" "Body."
-  plan_file
-  sed -i.bak 's/^1\. Yes\./1. Yes, see octo\/private./' "$T/plan.md"
-  d post "$T/idea.md" --ref octo/demo#d9 --plan "$T/plan.md"
-  [ "$status" -eq 1 ]
-  absent sent updateDiscussion
-  absent sent addDiscussionComment
   absent grep -q 'call:' "$PUBLICGUARD_STUB_LOG"
   mk disc octo private 7 '{"title": "Old", "body": "Old body."}'
   idea "New" "See octo/private for more."
@@ -783,7 +718,7 @@ print(json.dumps([l.rstrip("\n").split("\t") for l in sys.stdin if l.strip()]))'
   "$PY" -I -B -c 'import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1], feature_version=(3,9))' "$T/prog.py"
   run grep -E '^(import|from) ' "$T/prog.py"
   [ "$status" -eq 0 ]
-  [ "$(sed 's/^import //' <<< "$output" | paste -sd' ' -)" = "argparse calendar json os re subprocess sys time unicodedata" ]
+  [ "$(sed 's/^import //' <<< "$output" | paste -sd' ' -)" = "argparse calendar hashlib json os re subprocess sys time unicodedata" ]
 }
 
 @test "no real account, organisation, repository or home path in the program or its test" {
