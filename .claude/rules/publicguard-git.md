@@ -1,7 +1,12 @@
 ---
 paths:
+  - "**/dot_local/libexec/publicguard/**"
   - "**/tests/fixtures/publicguard-git/**"
   - "**/tests/helpers/publicguard-git-scan-stub"
+  - "**/tests/publicguard-git-scan.bats"
+  - "**/tests/publicguard-push.bats"
+  - "**/tests/publicguard-audit.bats"
+  - "**/tests/publicguard-git-e2e.bats"
 ---
 
 # Git content bound for a public repository (`publicguard push`, `publicguard audit`)
@@ -11,9 +16,23 @@ thing: the commits, trees and names a `git push` would publish. The lists of
 private strings stay in overlays and are registered the way text checkers are;
 the engine and the door are public and hold no name. Nothing in a public file,
 test or fixture says which repository has hits or names anything but invented
-terms (`octo/dots`, `octo/crawler`, `octo/silent`). The pieces are built to the
-contracts below; a piece that finds one cannot hold hands it back and does not
-change it.
+terms (`octo/dots`, `octo/crawler`, `octo/silent`). The contracts below are
+what the pieces were built to and what they do. The overlay's side (register a
+deny source, the class keys, the `audit` run, the checklist before a flip) is in
+`docs/private-overlays.md`.
+
+| Piece | Deployed as | Source |
+| --- | --- | --- |
+| the command | `~/bin/publicguard` | `bin/executable_publicguard` |
+| the engine (C2) | `~/.local/libexec/publicguard/git-scan` | `dot_local/libexec/publicguard/executable_git-scan` |
+| the push door (C7) | `~/.local/libexec/publicguard/push` | `dot_local/libexec/publicguard/executable_push` |
+| the audit (C8) | `~/.local/libexec/publicguard/audit.py` | `dot_local/libexec/publicguard/audit.py` |
+| the hook that calls the door | `~/.git-hooks/pre-push` | `dot_git-hooks/executable_pre-push`, in its `chain()`, ahead of `hook.pre-push.run` |
+
+The hook looks for the command at `~/bin/publicguard` only, never on `PATH`;
+with no `publicguard.deny` registered, `publicguard push` exits 0 before
+anything else starts, so a clone of this repository with no overlay is
+unaffected.
 
 ## C1. Deny source
 
@@ -30,7 +49,10 @@ being judged, or empty), then reads:
 - `NO_OPINION=1`: the source says nothing about this repository (a fork of
   somebody else's project). Nothing is scanned and the engine says so.
 - `IDENTITIES=1`: author and committer emails are checked against
-  `IDENTITY_DENY`, proven on `IDENTITY_CANARY` (both then required).
+  `IDENTITY_DENY`, proven on `IDENTITY_CANARY` (both then required). The
+  engine scans one line a commit, `<sha> <author email> <committer email>`, so a
+  pattern that ends in `$` can only hit the committer's address. The fixture's
+  does; a real pattern that wants author hits too must not end-anchor.
 - `EXCLUDES`: a bash array of pathspecs kept out of the tree, path and
   added-line scans. May be unset.
 - `ACCEPTED_COMMITS`: words, exactly 7 hex characters each; commits whose
@@ -62,7 +84,11 @@ malformed source). Standard error: `publicguard[<label>]: forbidden strings in
 <what> (<context>):`, each hit indented two spaces, then on exit 1 a last line
 `publicguard[<label>]: refusing: <n> hit lines.`; under `NO_OPINION=1` the one
 line `publicguard[<label>]: no opinion on <slug>; not scanned.`. Nothing on
-standard output, and no pattern is ever printed.
+standard output, and no pattern is ever printed. In push mode, a remote that
+`git ls-remote` cannot list is not an error: the engine says so on standard
+error and checks the whole ancestry of each pushed ref. In `--worktree` mode a
+path with a clean filter is left out, because `git grep` reads the raw file, and
+what such a path would publish is checked as stored by `--all` and at push.
 `tests/helpers/publicguard-git-scan-stub` stands in for it: it logs each call
 to `$GIT_SCAN_STUB_LOG` and takes its exit and hit count from the first
 matching line of `$GIT_SCAN_STUB_RULES` (`<label> <mode> <slug> <exit>
@@ -182,8 +208,22 @@ beyond its origin URL. One `--tsv` row per managed clone, six fields:
 
 Guarded means `target --live always` says `guard`; the tree is the engine's
 `--worktree` mode under every registered source, counts summed from
-`PUBLICGUARD_SCAN_COUNT`. It reads no history. Without `--tsv` the same columns
-are padded under a header, then one footer line on standard error: managed,
-unmanaged and no-origin counts and the source labels. `--verbose` also prints
+`PUBLICGUARD_SCAN_COUNT` (two sources with one hit line each give `2`). It reads
+no history. `--tsv` prints the rows and nothing else. Without it the same
+columns are padded under a header, then one footer line on standard error,
+`publicguard audit: <n> managed, <n> unmanaged, <n> without an origin; sources:
+<labels>`. `--verbose` also prints
 the engine's hit lines per failing clone. Exit 0 with no `FAIL`, 1 otherwise, 2
 for usage. No source registered: one line, exit 0.
+
+## Tests
+
+`tests/publicguard-git-scan.bats` (the engine), `tests/publicguard-push.bats`
+(the door, against the stand-ins), `tests/publicguard-audit.bats` (the audit,
+against the stand-ins) and `tests/publicguard-git-e2e.bats`: the real hooks,
+command and libexec files copied into a sandbox home the way chezmoi deploys
+them, a real `git push` to `git@github.com:octo/dots.git` served from a local bare
+repository by a fake `GIT_SSH_COMMAND` (a remote addressed by a path is
+`elsewhere` to the door, so every pass would be for the wrong reason), and a
+fake `gh` that is the only stand-in. It asserts the engine's own
+`publicguard[<label>]:` lines, which no stand-in prints.
