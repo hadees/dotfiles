@@ -365,8 +365,8 @@ boot() {
   hreq --local GET /status.json
   passes="$(jget "$BATS_TEST_TMPDIR/resp.body" 'd["tally"]["github_passes"]')"
   [ "$passes" -eq 1 ]
-  # the board query carries $login; the login lookup is the other graphql call
-  [ "$(grep -c 'api graphql.*query=query(\$login' "$GH_LOG")" -eq $((2 * passes)) ]
+  # only the personal account has a repository with intake mine, so only its board query declares $login
+  [ "$(grep -c 'api graphql.*query=query(\$login' "$GH_LOG")" -eq "$passes" ]
   [ "$(grep -c 'api graphql' "$GH_LOG")" -eq $((4 * passes)) ]
   [ "$(grep -c '^tok-work-acct$' "$GH_ENV_LOG")" -eq $((2 * passes)) ]
   [ "$(grep -c '^tok-personal-acct$' "$GH_ENV_LOG")" -eq $((2 * passes)) ]
