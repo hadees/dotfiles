@@ -83,7 +83,7 @@ tsv() { run --separate-stderr audit --tsv "$HOME/code" "$@"; }
   [ "$stderr" = "publicguard audit: 1 managed, 2 unmanaged, 1 without an origin; sources: alpha" ]
   [ "$(grep -c . "$GIT_SCAN_STUB_LOG")" -eq 1 ]
   grep -q 'repo=octo/a ' "$GIT_SCAN_STUB_LOG"
-  ! grep -q 'octo/u\|somebody/v' "$GIT_SCAN_STUB_LOG"
+  ! grep -q 'octo/u\|somebody/v' "$GIT_SCAN_STUB_LOG" || { echo "the engine ran in an unmanaged clone"; false; }
 }
 
 @test "the footer counts add up to every clone found" {
@@ -216,8 +216,8 @@ tsv() { run --separate-stderr audit --tsv "$HOME/code" "$@"; }
   clone b git@github.com:octo/b.git; class guard octo/b private repo global public
   tsv
   [ "$(grep -c . "$GIT_SCAN_STUB_LOG")" -eq 2 ]
-  ! grep -v -- ' --worktree repo=' "$GIT_SCAN_STUB_LOG"
-  ! grep -q -- '--all' "$GIT_SCAN_STUB_LOG"
+  ! grep -v -- ' --worktree repo=' "$GIT_SCAN_STUB_LOG" || { echo "the engine ran in a mode other than --worktree"; false; }
+  ! grep -q -- '--all' "$GIT_SCAN_STUB_LOG" || { echo "the engine was asked for --all"; false; }
 }
 
 @test "only a guarded clone is scanned" {

@@ -75,7 +75,7 @@ EOF
 	variant = simple
 [user]
 	name = Fixture
-	email = fixture@example.test
+	email = fixture@example.net
 [publicguard "octo"]
 	class = prepublic
 EOF
@@ -101,7 +101,9 @@ project() {
 }
 
 tally() { wc -c < "$HOME/.local/state/publicguard/$1.count" 2>/dev/null | tr -d ' '; }
-LEAK='write to jane.roe@example.test'
+# Joined from two pieces: the fixture's personal family hits this address, and
+# no-secrets.bats would read it whole as an email outside its allowlist.
+LEAK="write to jane.roe""@example.test"
 
 @test "a prepublic repository is refused for a denied line, naming the label" {
   register

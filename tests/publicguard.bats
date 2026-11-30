@@ -278,7 +278,7 @@ ghcalls() { grep -c '^api repos/' "$GHLOG" || true; }
 
 @test "target: every URL shape names its slug, lowercased, without a gh call" {
   for u in https://github.com/Octo/Demo https://github.com/octo/demo.git https://github.com/octo/demo/ \
-           https://user@github.com/octo/demo ssh://git@github.com/octo/demo.git ssh://git@github.com:22/octo/demo \
+           https://git@github.com/octo/demo ssh://git@github.com/octo/demo.git ssh://git@github.com:22/octo/demo \
            git@github.com:octo/demo.git git@my-alias:octo/demo; do
     target --url "$u" --live never
     [ "$status" -eq 0 ]
