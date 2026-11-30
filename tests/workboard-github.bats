@@ -100,7 +100,7 @@ assert doc["accounts"]["work-acct"]["login"] == "work-acct"'
   # per account: the login request, then the one board query
   [ "$(grep -c '^tok-work-acct$' "$GH_ENV_LOG")" -eq 2 ]
   [ "$(grep -c '^tok-personal-acct$' "$GH_ENV_LOG")" -eq 2 ]
-  [ "$(grep -c 'query=query(\$login: String!)' "$GH_LOG")" -eq 2 ]
+  [ "$(grep -c 'query=query(\$login: String!)' "$GH_LOG")" -eq 1 ]  # only the personal account has intake mine
   run grep -c 'tok-' "$GH_LOG"
   [ "$output" = 0 ]
 }
@@ -237,6 +237,17 @@ q = github.build_query([P])
 assert "assigned: issues(" in q and "created: issues(" in q and "assignee: $login" in q and "createdBy: $login" in q'
 }
 
+@test "the query declares and passes \$login only when a repository has intake mine" {
+  drive '
+q = github.build_query([W])
+assert "$login" not in q and q.startswith("query {"), q
+q = github.build_query([W, P])
+assert q.startswith("query($login: String!) {") and q.count("$login") == 3, q
+doc = poll(W)
+assert doc["accounts"]["work-acct"]["error"] is None, doc["accounts"]
+assert "login=" not in open(os.environ["GH_LOG"]).read().replace("query { viewer { login } }", "")'
+}
+
 @test "the other intakes: all is one connection of 50, a label filters, none has no issue connection" {
   drive '
 repo = lambda intake: github.build_query([{"slug": "o/n", "intake": intake}])
@@ -315,7 +326,7 @@ poll(W, P, now=NOW + 60)
 assert github.tally()["polls"] == 4'
   [ "$(grep -c '^auth token ' "$GH_LOG")" -eq 2 ]
   [ "$(grep -c 'query=query { viewer { login } }' "$GH_LOG")" -eq 2 ]
-  [ "$(grep -c 'query=query(\$login' "$GH_LOG")" -eq 4 ]
+  [ "$(grep -c 'query=query(\$login' "$GH_LOG")" -eq 2 ]  # the personal account's two passes; work has no mine repository
 }
 
 @test "an authentication failure asks for the token again, once, and the pass still lands" {
