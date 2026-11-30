@@ -972,6 +972,18 @@ leave /dev/ttys007 unmatched $(pp "$BATS_TEST_TMPDIR/tabdir/ttys007")" ]
   [[ "$output" == *"leave"*"/dev/ttys002"*"unmatched $(pp "$a")"* ]]
 }
 
+@test "restore: a tab whose terminal runs claude-peer is not empty, in a row's directory or not (issue 262)" {
+  restore_world
+  a=$(make_repo alpha)
+  saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  tab_at ttys002 "$a"
+  idle_tty ttys002 'Ss+ login -pfl user -c claude-peer start ideas'
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(rows)" = "new - alpha" ]
+  [[ "$output" != *"/dev/ttys002"* ]]
+}
+
 @test "restore: a tab in a subdirectory of the row's work tree is filled when no tab is at the row's directory" {
   restore_world
   a=$(make_repo alpha); make_worktree "$a" ideas
