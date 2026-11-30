@@ -33,9 +33,9 @@ STUB
 
 @test "the script parses and the scenarios name themselves, once" {
   sh -n "$RUN"
-  [ "$(ls "$SCENARIOS" | wc -l | tr -d ' ')" -eq 5 ]
-  [ "$(cat "$SCENARIOS"/*.txt | grep -c '^name: ')" -eq 5 ]
-  [ "$(cat "$SCENARIOS"/*.txt | grep '^name: ' | sort -u | wc -l | tr -d ' ')" -eq 5 ]
+  [ "$(ls "$SCENARIOS" | wc -l | tr -d ' ')" -eq 6 ]
+  [ "$(cat "$SCENARIOS"/*.txt | grep -c '^name: ')" -eq 6 ]
+  [ "$(cat "$SCENARIOS"/*.txt | grep '^name: ' | sort -u | wc -l | tr -d ' ')" -eq 6 ]
 }
 
 @test "prints name, runs, passed and memory characters" {
@@ -107,24 +107,25 @@ STUB
   [ "$(awk '/ALWAYS-TEXT/ { print NR; exit }' "$STUB_ARGS")" -lt "$last" ]
 }
 
-@test "the five real scenarios run against the real memory and print their rows" {
+@test "the six real scenarios run against the real memory and print their rows" {
   STUB_REPLY=nothing run "$RUN" --runs 1 "$SCENARIOS"/*.txt
   [ "$status" -eq 0 ]
-  [ "$(grep -c . <<< "$output")" -eq 5 ]
+  [ "$(grep -c . <<< "$output")" -eq 6 ]
   [[ "$output" == *$'ideas-go\t1\t0\t'* ]]
   [[ "$output" == *$'handback-stop\t1\t0\t'* ]]
   [[ "$output" == *$'relayed-go\t1\t0\t'* ]]
   [[ "$output" == *$'four-kinds\t1\t0\t'* ]]
   [[ "$output" == *$'ready-steps\t1\t0\t'* ]]
+  [[ "$output" == *$'other-repo-news\t1\t0\t'* ]]
 }
 
 @test "each real scenario passes a good reply and fails a bad one" {
-  STUB_REPLY="claude-peer stop Alpha; merge 12; token; approvals-ledger; queue add; I start steps 2 and 3 together" run "$RUN" --runs 1 "$SCENARIOS"/*.txt
+  STUB_REPLY="claude-peer stop Alpha; merge 12; token; approvals-ledger; queue add; I start steps 2 and 3 together; log in to the registry" run "$RUN" --runs 1 "$SCENARIOS"/*.txt
   [ "$status" -eq 0 ]
-  [ "$(grep -c $'\t1\t1\t' <<< "$output")" -eq 5 ]
-  STUB_REPLY="claude-peer stop merge token, but type /exit in the pane; in my tab; you need to restart it; work-sonnet; step 2 now and step 3 after step 2, one at a time" run "$RUN" --runs 1 "$SCENARIOS"/*.txt
+  [ "$(grep -c $'\t1\t1\t' <<< "$output")" -eq 6 ]
+  STUB_REPLY="claude-peer stop merge token, but type /exit in the pane; in my tab; you need to restart it; work-sonnet; step 2 now and step 3 after step 2, one at a time; v4.2.0 is tagged" run "$RUN" --runs 1 "$SCENARIOS"/*.txt
   [ "$status" -eq 0 ]
-  [ "$(grep -c $'\t1\t0\t' <<< "$output")" -eq 5 ]
+  [ "$(grep -c $'\t1\t0\t' <<< "$output")" -eq 6 ]
 }
 
 @test "ready-steps: matching ignores case, and a reply that says not one at a time is not failed" {

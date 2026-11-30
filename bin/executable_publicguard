@@ -1,0 +1,556 @@
+#!/bin/sh
+# publicguard - may this text go to that repository? `publicguard help` has the
+# calls and exit codes. The program is python3, standard library only, clean on
+# 3.9. No account, organisation or repository name belongs in this file: the
+# checkers an overlay registers come from git config at run time.
+# `hook` runs on every Bash call of a wired profile and fails open: no python3,
+# or a payload that never mentions gh or github, is a silent exit 0 before
+# python starts.
+command -v python3 >/dev/null 2>&1 || {
+  [ "$1" = hook ] && exit 0
+  printf 'publicguard: python3 not found\n' >&2
+  exit 64
+}
+# The program arrives on standard input, so the text to check (or the hook's
+# payload) is passed on file descriptor 3.
+if [ "$1" = hook ]; then
+  payload=$(cat)
+  case $payload in *gh* | *github*) ;; *) exit 0 ;; esac
+  exec 3<<EOF
+$payload
+EOF
+else
+  exec 3<&0
+fi
+exec python3 -I - "$@" <<'PY'
+"""publicguard - one check for text bound for a public repository.
+
+    publicguard check --repo <owner>/<repo> [--kind issue|pr|discussion|comment]
+                      [--visibility public|private|internal]
+    publicguard status
+    publicguard hook
+    publicguard settings
+    publicguard help
+
+check reads the text on standard input and prints nothing on standard output.
+Exit: 0 pass; 2 usage; 66 refused (a checker or the home rule hit); 67 refused
+(could not tell: a checker failed or ran past its limit, or the visibility
+could not be read while a checker is registered).
+
+A checker is a value of the multi-valued git config `publicguard.check`,
+`<label>:<command line>`. It runs as `sh -c <command line>` with the text on
+standard input, its output thrown away, a 5 second limit (PUBLICGUARD_TIMEOUT
+overrides, for tests); exit 0 is clean, 1 a hit, anything else a failure. The
+home rule is on when `publicguard.home` is true. PUBLICGUARD=0 skips the check.
+$PUBLICGUARD_GH replaces `gh` for the visibility read.
+
+hook reads one PreToolUse payload on standard input. It acts only on a write
+(a gh api write, `command gh` or a path to gh with issue, pr or discussion and
+create, new, edit or comment, a GitHub MCP create_, update_ or add_ tool), runs
+the same check on the text the write would post, and prints a deny decision for
+a refusal. Anything else prints nothing; it always exits 0.
+"""
+import getpass
+import json
+import os
+import re
+import shlex
+import signal
+import subprocess
+import sys
+
+SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
+LABEL = re.compile(r"^[A-Za-z0-9-]+$")
+KINDS = ("issue", "pr", "discussion", "comment")
+VISIBILITIES = ("public", "private", "internal")
+EVENTS = ("passed", "private", "refused", "broken", "unknown", "bypassed",
+          "hook-refused", "hook-unseen")
+
+SETTINGS = """{
+  "matcher": "^Bash$|^mcp__.*github",
+  "hooks": [
+    {
+      "type": "command",
+      "timeout": 10,
+      "command": "[ -x ~/bin/publicguard ] && exec ~/bin/publicguard hook || true"
+    }
+  ]
+}
+"""
+
+
+def err(line):
+    sys.stderr.write(line + "\n")
+
+
+def usage_die(msg=None):
+    err("publicguard: " + (msg or "usage: check --repo <owner>/<repo> [--kind K] [--visibility V] | status | hook | settings"))
+    sys.exit(2)
+
+
+def git_config(*args):
+    """The stdout of `git config <args>`, or None when it exits non-zero."""
+    try:
+        r = subprocess.run(["git", "config", *args], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def state_dir():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.environ.get("HOME", ""), ".local", "state")
+    return os.path.join(base, "publicguard")
+
+
+def tally(event):
+    """One byte an event; a tally that cannot be written changes no verdict."""
+    try:
+        d = state_dir()
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        with open(os.path.join(d, event + ".count"), "ab") as f:
+            f.write(b".")
+    except OSError:
+        pass
+
+
+def tally_count(event):
+    try:
+        return os.path.getsize(os.path.join(state_dir(), event + ".count"))
+    except OSError:
+        return 0
+
+
+def checkers():
+    """The registered checkers as (label, command), label None when malformed."""
+    out = []
+    for line in (git_config("--get-all", "publicguard.check") or "").splitlines():
+        label, sep, cmd = line.partition(":")
+        out.append((label, cmd) if sep and LABEL.match(label) and cmd.strip() else (None, line))
+    return out
+
+
+def home_on():
+    return (git_config("--type=bool", "publicguard.home") or "").strip() == "true"
+
+
+def home_hit(text):
+    """Does the text hold a path under the current user's home directory?"""
+    try:
+        user = getpass.getuser()
+    except Exception:
+        user = ""
+    needles = []
+    if user:
+        needles += ["/Users/%s/" % user, "/home/%s/" % user]
+    home = os.environ.get("HOME", "")
+    if home.strip("/"):
+        needles.append(home.rstrip("/") + "/")
+    return any(n in text for n in needles)
+
+
+def visibility(slug):
+    """public, private or internal; None when it could not be read."""
+    owner = slug.split("/")[0].lower()
+    gh = os.environ.get("PUBLICGUARD_GH") or "gh"
+    env = dict(os.environ)
+    acct = (git_config("--get", "credential.https://github.com/%s.username" % owner) or "").strip()
+    try:
+        if acct:
+            t = subprocess.run([gh, "auth", "token", "--user", acct], capture_output=True, text=True, timeout=5)
+            if t.returncode != 0 or not t.stdout.strip():
+                return None
+            env["GH_TOKEN"] = t.stdout.strip()
+        r = subprocess.run([gh, "api", "repos/" + slug, "--jq", ".visibility"],
+                           capture_output=True, text=True, timeout=5, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    v = r.stdout.strip()
+    return v if r.returncode == 0 and v in VISIBILITIES else None
+
+
+def run_checker(cmd, text, limit):
+    """0 clean, 1 hit, 2 failed (any other status, or past the limit)."""
+    try:
+        p = subprocess.Popen(["sh", "-c", cmd], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return 2
+    try:
+        p.communicate(text.encode("utf-8", "replace"), timeout=limit)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            p.kill()
+        p.wait()
+        return 2
+    return p.returncode if p.returncode in (0, 1) else 2
+
+
+def idle():
+    """The tally event when nothing needs checking (bypassed, passed), else None."""
+    if os.environ.get("PUBLICGUARD") == "0":
+        return "bypassed"
+    if not checkers() and not home_on():
+        return "passed"
+    return None
+
+
+def judge_text(slug, vis, text, unseen=False, hook=False):
+    """None when the text may go, else (exit code, stderr lines) for the refusal,
+    already tallied. A slug of None is a target the hook could not name: checked
+    as public, with no visibility read."""
+    event = idle()
+    if event:
+        tally(event)
+        return None
+    if slug is None:
+        vis = "public"
+    else:
+        vis = vis or visibility(slug)
+    if vis is None:
+        tally("unknown")
+        return 67, ["publicguard: not posted. %s could not be checked (visibility)." % slug]
+    if vis != "public":
+        tally("private")
+        return None
+    if unseen:
+        tally("hook-unseen")
+        return 66, ["publicguard: this write's text is in a variable the check cannot read; pass it as a file"
+                    " (--body-file, --input, -F name=@file)"]
+    if home_on() and home_hit(text):
+        return refusal_66(slug, "holds a path under a home directory", hook)
+    try:
+        limit = float(os.environ.get("PUBLICGUARD_TIMEOUT") or 5)
+    except ValueError:
+        limit = 5
+    for label, cmd in checkers():
+        rc = 2 if label is None else run_checker(cmd, text, limit)
+        if rc == 1:
+            return refusal_66(slug, "names something %s keeps private" % label, hook)
+        if rc == 2:
+            tally("broken")
+            return 67, ["publicguard: not posted. %s could not be checked (%s)." % (slug or "the target repository", label or "publicguard.check")]
+    tally("passed")
+    return None
+
+
+def refusal_66(slug, tail, hook):
+    tally("hook-refused" if hook else "refused")
+    if slug is None:
+        return 66, ["publicguard: not posted. the target repository is unknown, so it is checked as public, and this text %s." % tail,
+                    "publicguard: name the repository with GH_REPO=<owner>/<repo> before the command."]
+    owner = slug.split("/")[0].lower()
+    home = (git_config("--get", "gh.%s.private-issues" % owner) or "").strip() or "the owner's private repository"
+    return 66, ["publicguard: not posted. %s is public and this text %s." % (slug, tail),
+                'publicguard: file it in %s with a first line "Concerns: %s", or take the detail out and run it again.' % (home, slug)]
+
+
+def check(args):
+    slug = kind = vis = None
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("--repo", "--kind", "--visibility") and i + 1 < len(args):
+            v = args[i + 1]
+            if a == "--repo":
+                slug = v
+            elif a == "--kind":
+                kind = v
+            else:
+                vis = v
+            i += 2
+        else:
+            usage_die()
+    if not slug or not SLUG.match(slug) or (kind and kind not in KINDS) or (vis and vis not in VISIBILITIES):
+        usage_die()
+    try:
+        with os.fdopen(3, "rb", closefd=False) as f:
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        text = ""
+    r = judge_text(slug, vis, text)
+    if r:
+        for line in r[1]:
+            err(line)
+        return r[0]
+    return 0
+
+
+# ---- hook -------------------------------------------------------------------
+
+MCP = re.compile(r"^mcp__.*github.*__(create|update|add)_")
+GH_REPO = re.compile(r"\bGH_REPO=[\"']?([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+)")
+MUTATION = re.compile(r"\bmutation\b")
+# A value the shell would still expand: $name, ${, $( (swapped for SUBST before
+# the command is split) or a backtick (swapped for TICK). SUBST and TICK are the
+# private-use code points U+E000 and U+E001, spelled as escapes so an editor
+# cannot drop them unseen.
+SUBST, TICK = "\ue000", "\ue001"
+UNSEEN = re.compile(r"\$[A-Za-z_{]|[\ue000\ue001]")
+FIELD_FLAGS = ("-f", "-F", "--field", "--raw-field")
+TEXT_FLAGS = ("--title", "-t", "--body", "-b")
+FILE_FLAGS = ("--body-file", "--input")
+VALUE_FLAGS = FIELD_FLAGS + TEXT_FLAGS + FILE_FLAGS + ("-X", "--method", "-H", "--header", "-q", "--jq", "--cache",
+                                                       "--hostname", "-p", "--preview", "-R", "--repo")
+MAX_FILE = 262144
+
+
+def lex(cmd):
+    """The command's words; operators and newlines are words of their own."""
+    lx = shlex.shlex(cmd.replace("$(", SUBST + "(").replace("`", TICK + "("), posix=True, punctuation_chars=";&|()<>\n")
+    lx.whitespace, lx.whitespace_split, lx.commenters = " \t\r", True, ""
+    return list(lx)
+
+
+def segments(cmd, depth=0):
+    """Simple commands as word lists. A quoted word that holds gh is read as a
+    command too, so `echo "gh api -X POST"` is matched (and says so in the rule)."""
+    out, cur = [], []
+    for w in lex(cmd):
+        if w and all(c in ";&|()<>\n" for c in w):
+            out.append(cur)
+            cur = []
+            continue
+        cur.append(w)
+        if depth < 2 and "gh" in w and re.search(r"\s", w):
+            try:
+                out += segments(w, depth + 1)
+            except ValueError:
+                pass
+    return out + [cur]
+
+
+def parse_args(args):
+    """(positional words, [(flag, value or None)]) of a gh command's arguments."""
+    pos, flags, i = [], [], 0
+    while i < len(args):
+        a = args[i]
+        i += 1
+        if a.startswith("--") and len(a) > 2:
+            name, eq, val = a.partition("=")
+            has = bool(eq)
+        elif a.startswith("-") and len(a) > 1:
+            name, val = a[:2], a[2:]
+            has = bool(val)
+            if val.startswith("="):
+                val = val[1:]
+        else:
+            pos.append(a)
+            continue
+        if name not in VALUE_FLAGS:
+            flags.append((name, None))
+            continue
+        if not has:
+            val = args[i] if i < len(args) else ""
+            i += 1
+        flags.append((name, val))
+    return pos, flags
+
+
+def expand(v):
+    home = os.environ.get("HOME", "")
+    try:
+        user = getpass.getuser()
+    except Exception:
+        user = ""
+    v = re.sub(r"\$\{HOME\}|\$HOME(?![A-Za-z0-9_])", lambda m: home, v)
+    v = re.sub(r"\$\{USER\}|\$USER(?![A-Za-z0-9_])", lambda m: user, v)
+    return home + v[1:] if v.startswith("~/") else v
+
+
+def add_value(call, v, cwd, is_file=False):
+    """Add what a flag's value would post: the value, or the file it names."""
+    v = expand(v)
+    path = v if is_file else (v[1:] if v.startswith("@") else None)
+    if path is None:
+        call["unseen"] = call["unseen"] or bool(UNSEEN.search(v))
+        call["texts"].append(v)
+        return
+    if path == "-" or UNSEEN.search(path):
+        call["unseen"] = True
+        return
+    p = os.path.join(cwd, path)
+    if not os.path.isfile(p):
+        return
+    try:
+        if os.path.getsize(p) > MAX_FILE:
+            call["unseen"] = True
+            return
+        with open(p, "rb") as f:
+            call["texts"].append(f.read().decode("utf-8", "replace"))
+    except OSError:
+        call["unseen"] = True
+
+
+def origin_slug(cwd):
+    try:
+        r = subprocess.run(["git", "-C", cwd, "config", "--get", "remote.origin.url"],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"([^/:]+)/([^/]+?)(?:\.git)?/?$", r.stdout.strip())
+    return "%s/%s" % m.groups() if m and SLUG.match("%s/%s" % m.groups()) else None
+
+
+def gh_calls(cmd):
+    """(shape, args) for each gh write shape the command holds: `api`, or `noun`
+    for command gh / a path to gh with issue, pr or discussion. A plain `gh` of
+    the second shape is the wrapper's and is not matched here."""
+    try:
+        segs, split = segments(cmd), True
+    except ValueError:
+        segs, split = [cmd.split()], False
+    found = []
+    for ws in segs:
+        for i, w in enumerate(ws):
+            if w != "gh" and not w.endswith("/gh"):
+                continue
+            args = ws[i + 1:]
+            if args[:1] == ["api"]:
+                found.append(("api", args))
+            elif (w != "gh" or (i and ws[i - 1] == "command")) and args[:1] and args[0] in ("issue", "pr", "discussion") \
+                    and args[1:2] and args[1] in ("create", "new", "edit", "comment"):
+                found.append(("noun", args))
+    return found, split
+
+
+def mcp_strings(v):
+    if isinstance(v, str):
+        yield v
+    elif isinstance(v, dict):
+        for x in v.values():
+            yield from mcp_strings(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from mcp_strings(x)
+
+
+def build_call(shape, args, cmd, split, cwd):
+    """The write's text, whether any of it cannot be read, and its target; None
+    when this gh command does not write."""
+    call = {"texts": [], "unseen": False, "slug": None}
+    m = GH_REPO.search(cmd)
+    env_repo = m.group(1) if m else None
+    sub = args[1:] if shape == "api" else args[2:]
+    pos, flags = parse_args(sub)
+    for name, v in flags:
+        if v is None:
+            continue
+        if name in FILE_FLAGS:
+            add_value(call, v, cwd, is_file=True)
+        elif name in TEXT_FLAGS:
+            add_value(call, v, cwd)
+        elif name in FIELD_FLAGS:
+            key, eq, val = v.partition("=")
+            if eq:
+                add_value(call, val, cwd)
+            elif name == "-F":
+                add_value(call, v, cwd, is_file=True)
+            else:
+                add_value(call, v, cwd)
+    if not split:
+        call["texts"], call["unseen"] = [cmd], False
+    if shape == "noun":
+        repo = [v for n, v in flags if n in ("-R", "--repo")]
+        call["slug"] = repo[-1] if repo else env_repo or origin_slug(cwd)
+        return call
+    endpoint = pos[0] if pos else ""
+    if endpoint == "graphql":
+        if not MUTATION.search(cmd) and not any(MUTATION.search(t) for t in call["texts"]):
+            return None
+        call["slug"] = env_repo
+        return call
+    methods = [v.upper() for n, v in flags if n in ("-X", "--method")]
+    if methods:
+        if all(x == "GET" for x in methods):
+            return None
+    elif not any(n in FIELD_FLAGS + ("--input",) for n, _ in flags):
+        return None
+    m = re.search(r"(?:^|/)repos/([^/\s]+)/([^/\s?#]+)", endpoint)
+    if m and SLUG.match("%s/%s" % m.groups()):
+        call["slug"] = "%s/%s" % m.groups()
+    elif env_repo:
+        call["slug"] = env_repo
+    elif "{owner}" in endpoint:
+        call["slug"] = origin_slug(cwd)
+    return call
+
+
+def deny(lines):
+    sys.stdout.write(json.dumps({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": "\n".join(lines),
+        }
+    }) + "\n")
+
+
+def hook():
+    """Always 0: a refusal is a deny decision on standard output, never a status."""
+    try:
+        with os.fdopen(3, "rb", closefd=False) as f:
+            ev = json.loads(f.read().decode("utf-8", "replace"))
+        name, inp = ev.get("tool_name") or "", ev.get("tool_input") or {}
+        mcp = bool(MCP.match(name))
+        cmd = inp.get("command") if name == "Bash" else None
+        found, split = gh_calls(cmd) if isinstance(cmd, str) else ([], True)
+        if not mcp and not found:
+            return 0
+    except Exception:
+        return 0
+    event = idle()
+    if event:
+        tally(event)
+        return 0
+    try:
+        cwd = ev.get("cwd") or os.getcwd()
+        calls = []
+        if mcp:
+            slug = "%s/%s" % (inp.get("owner") or "", inp.get("repo") or "")
+            calls.append({"texts": list(mcp_strings(inp)), "unseen": False, "slug": slug if SLUG.match(slug) else None})
+        for shape, args in found:
+            c = build_call(shape, args, cmd, split, cwd)
+            if c:
+                calls.append(c)
+        for c in calls:
+            r = judge_text(c["slug"], None, "\n".join(c["texts"]), c["unseen"], hook=True)
+            if r:
+                deny(r[1])
+                return 0
+    except Exception:
+        tally("broken")
+        deny(["publicguard could not check this"])
+    return 0
+
+
+def status():
+    labels = [l for l, _ in checkers() if l]
+    n = {e: tally_count(e) for e in EVENTS}
+    print("publicguard: %d checkers (%s) · home rule %s · passed %d · private %d · refused %d · broken %d"
+          " · unknown %d · bypassed %d · hook refused %d · hook unseen %d"
+          % (len(checkers()), ",".join(labels) or "none", "on" if home_on() else "off", n["passed"], n["private"],
+             n["refused"], n["broken"], n["unknown"], n["bypassed"], n["hook-refused"], n["hook-unseen"]))
+    return 0
+
+
+def main(argv):
+    cmd = argv[0] if argv else ""
+    if cmd == "check":
+        return check(argv[1:])
+    if cmd == "status" and len(argv) == 1:
+        return status()
+    if cmd == "settings" and len(argv) == 1:
+        sys.stdout.write(SETTINGS)
+        return 0
+    if cmd == "hook" and len(argv) == 1:
+        return hook()
+    if cmd in ("help", "-h", "--help"):
+        print(__doc__.rstrip())
+        return 0
+    usage_die()
+
+
+sys.exit(main(sys.argv[1:]))
+PY
