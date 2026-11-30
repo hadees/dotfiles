@@ -1,7 +1,11 @@
 {
   "data": {
+    "viewer": {
+      "login": "octo"
+    },
     "repository": {
       "discussion": {
+        "id": "D_octo_demo_9",
         "number": 9,
         "title": "Pane idea list",
         "url": "https://example.invalid/d/9",
@@ -26,6 +30,7 @@
           "totalCount": 2,
           "nodes": [
             {
+              "id": "DC_1",
               "body": "Worth doing once the pane reads Discussions.",
               "createdAt": "2026-11-21T09:00:00Z",
               "author": {
@@ -35,6 +40,7 @@
               "authorAssociation": "OWNER"
             },
             {
+              "id": "DC_2",
               "body": "A passing remark from someone else.",
               "createdAt": "2026-11-22T09:00:00Z",
               "author": {
