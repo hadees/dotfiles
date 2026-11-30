@@ -683,6 +683,31 @@ profile's settings source as an additional `PreToolUse` matcher, keeping
 its `exit 2` branch intact — that branch is what makes a missing
 `~/bin/denyguard` block Bash instead of silently allowing it.
 
+### Public-text guard wiring — every profile's `settings.json`
+
+`bin/executable_publicguard` (see `.claude/rules/publicguard.md`) refuses text
+bound for a public repository that names something an overlay keeps private.
+The program is identity-free; what it checks, and where it is wired, is the
+overlay's:
+
+- **The hook.** Paste `publicguard settings`'s output into each profile's
+  settings source as an additional `PreToolUse` matcher. It is the
+  `denyguard` arrangement with the opposite failure: the entry ends in `||
+  true`, so a missing `~/bin/publicguard` or a hook past its 10 seconds lets the
+  call go. It prints a deny decision only for a write to GitHub that `gh()`
+  cannot see (`gh api`, `command gh`, a GitHub MCP tool).
+- **A checker.** `git config --add publicguard.check '<label>:<command line>'`
+  (letters, digits and `-` in the label). The command runs as `sh -c` with the
+  text on standard input; exit 0 is clean, 1 a hit, anything else a failure,
+  and its output is discarded, so a refusal names the label and no pattern.
+  With none registered nothing is checked and no visibility is read.
+- **The home rule.** `git config --type=bool publicguard.home true` adds a
+  refusal of the current user's `/Users/<user>/`, `/home/<user>/` or `$HOME/`
+  path. Unset or false, a home path passes.
+- **The owner's private repository**, `gh.<owner>.private-issues`, is what a
+  refusal tells the session to file the detail in; unset, the refusal says
+  "the owner's private repository".
+
 ### Shared-memory topic hooks — every profile's `settings.json`
 
 `bin/executable_shared-memory` adds the shared memory's on-demand topics to a
