@@ -99,11 +99,16 @@ REVIEW = enum("APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED", "NONE")
 CHECKS = enum("SUCCESS", "FAILURE", "PENDING", "NONE")
 LOG_ENTRY = {"at": STR, "who": STR, "kind": STR, "text": STR}
 
-# "?bot_prs_cut" is only on a repository whose `bots` is not empty.
+# "?bot_prs_cut" is only on a repository whose `bots` is not empty; "?ideas_cut" only on
+# one whose `ideas` is not none. "?discussions" is optional until the board's last step.
+DISCUSSION = {
+    "slug": STR, "number": INT, "title": STR, "url": STR, "updated_at": INT, "author": maybe(STR),
+    "author_kind": maybe(STR), "association": STR, "category": STR, "labels": many(STR)}
+
 GITHUB = {
     "v": V1,
     "accounts": table({"login": STR, "fetched_at": NUM, "cost": INT, "remaining": INT, "interval": INT, "error": maybe(STR)}),
-    "repos": table({"account": STR, "default_branch": maybe(STR), "error": maybe(STR), "?bot_prs_cut": BOOL}),
+    "repos": table({"account": STR, "default_branch": maybe(STR), "error": maybe(STR), "?bot_prs_cut": BOOL, "?ideas_cut": BOOL}),
     "issues": many({
         "slug": STR, "number": INT, "title": STR, "url": STR, "body": STR, "updated_at": INT,
         "author": maybe(STR), "assignees": many(STR), "labels": many(STR),
@@ -116,12 +121,14 @@ GITHUB = {
         "branch": STR, "updated_at": INT, "merged_at": maybe(INT), "review": REVIEW, "merge": STR, "checks": CHECKS,
         "bot": maybe(STR),
         "closes": many({"slug": STR, "number": INT, "title": STR, "url": STR, "state": enum("OPEN", "CLOSED")})}),
+    "?discussions": many(DISCUSSION),
 }
 
 LOCAL = {
     "v": V1, "generated_at": NUM, "skipped": INT,
     "repos": many({"slug": STR, "name": STR, "dir": PATH, "common": PATH, "group": STR, "account": STR, "profile": PATH,
-                   "intake": STR, "write": BOOL, "take": STR, "notify_lead": BOOL, "bots": many(STR)}),
+                   "intake": STR, "write": BOOL, "take": STR, "notify_lead": BOOL, "bots": many(STR),
+                   "ideas": enum("mine", "all", "none")}),
     "worktrees": many({
         "slug": STR, "path": PATH, "name": STR, "branch": maybe(STR), "main": BOOL,
         "claim": maybe({"label": STR, "by": STR, "task": maybe(STR), "handoff": BOOL, "started": maybe(INT)}),
@@ -149,8 +156,8 @@ INBOX = {
 }
 
 CARD = {
-    "key": STR, "form": enum("local", "pr", "issue", "queue", "bot"), "slug": STR, "repo": STR, "group": STR,
-    "number": maybe(INT), "title": STR, "url": maybe(STR), "stage": enum("inbox", "building", "review", "landed"),
+    "key": STR, "form": enum("local", "pr", "issue", "queue", "bot", "idea"), "slug": STR, "repo": STR, "group": STR,
+    "number": maybe(INT), "title": STR, "url": maybe(STR), "stage": enum("ideas", "inbox", "building", "review", "landed"),
     "in_needs": BOOL, "author": maybe(STR), "mine": BOOL, "assigned": BOOL, "labels": many(STR), "body": STR,
     "origin": maybe(enum("hand", "session", "teammate", "outside", "bot")),
     "blockers": maybe({"open": INT, "total": INT}),
@@ -164,6 +171,7 @@ CARD = {
     "sessions": many({"id": STR, "source": enum("session", "job"), "pid": maybe(INT), "label": STR, "seat": maybe(STR),
                       "text": maybe(STR), "profile": STR, "state": STR, "needs": BOOL, "seen": BOOL, "stale": BOOL}),
     "log": many(LOG_ENTRY),
+    "?kind": enum("idea", "plan"), "?parked": BOOL,
 }
 
 # "?rev", "?build" and "?sets" are what the server adds to the board it serves (and the
@@ -176,7 +184,8 @@ BOARD = {
         "inbox": enum("none", "queue"), "inbox_errors": INT, "repos": INT, "repo_errors": INT, "cards": INT,
         "unattended": INT, "unjoined": INT, "unjoined_jobs": INT, "stale_jobs": INT,
         "stamps_ignored": INT, "blocked": INT, "blocked_linked": INT, "blocked_clear": INT, "needs_human": INT,
-        "bot_cards": INT, "bot_prs_cut": INT},
+        "bot_cards": INT, "bot_prs_cut": INT,
+        "?idea_cards": INT, "?ideas_parked": INT, "?ideas_cut": INT},
     "groups": many(STR),
     "repos": many({"slug": STR, "name": STR, "group": STR, "intake": STR, "write": BOOL}),
     "cards": many(CARD),
@@ -184,6 +193,15 @@ BOARD = {
                    "group": STR, "profile": STR, "card": maybe(STR)}),
     "?rev": INT, "?build": STR, "?sets": table(many(STR)),
 }
+
+def idea_rule(board):
+    """Return one line when a card has kind/parked or the ideas stage and is not form idea, or the reverse."""
+    for i, card in enumerate(board["cards"]):
+        idea = card["form"] == "idea"
+        if ("kind" in card, "parked" in card, card["stage"] == "ideas") != (idea, idea, idea):
+            return "board.cards[%d]: kind, parked and the ideas stage belong to form idea and to no other" % i
+    return None
+
 
 SCHEMAS = {"github": GITHUB, "local": LOCAL, "who": WHO, "inbox": INBOX, "board": BOARD}
 
@@ -203,6 +221,8 @@ def main(argv):
         print("document: not one line")
         return 1
     bad = check(doc, SCHEMAS[argv[1]], argv[1])
+    if not bad and argv[1] == "board":
+        bad = idea_rule(doc)
     if bad:
         print(bad)
         return 1

@@ -92,7 +92,12 @@ github|d["issues"][0]["labels"] = "bug"|labels
 github|del d["prs"][0]["checks"]|checks
 github|d["prs"][0]["review"] = "MAYBE"|review
 github|d["prs"][0]["closes"][0]["surplus"] = 1|surplus
+github|d["discussions"][0]["body"] = "text"|body
+github|d["discussions"][0]["labels"] = "parked"|labels
+github|d["repos"]["octo-work-org/proj-one"]["ideas_cut"] = "no"|ideas_cut
 local|d["surplus"] = 1|surplus
+local|d["repos"][0]["ideas"] = "some"|ideas
+local|del d["repos"][0]["ideas"]|ideas
 local|d["repos"][0]["surplus"] = 1|surplus
 local|d["repos"][0]["write"] = "no"|write
 local|d["worktrees"][0]["main"] = 1|main
@@ -113,13 +118,20 @@ board|d["rev"] = "1"|rev
 board|d["health"]["surplus"] = 1|surplus
 board|del d["health"]["stale_jobs"]|stale_jobs
 board|d["health"]["accounts"][0]["surplus"] = 1|surplus
+board|d["health"]["idea_cards"] = "3"|idea_cards
 board|d["repos"][0]["surplus"] = 1|surplus
-board|d["cards"][0]["stage"] = "done"|stage
-board|d["cards"][1]["queue"]["surplus"] = 1|surplus
-board|d["cards"][4]["prs"][0]["surplus"] = 1|surplus
-board|d["cards"][4]["holders"][0]["surplus"] = 1|surplus
-board|d["cards"][4]["sessions"][0]["surplus"] = 1|surplus
-board|d["cards"][9]["log"][0]["surplus"] = 1|surplus
+board|d["cards"][3]["stage"] = "done"|stage
+board|del d["cards"][0]["parked"]|belong to form idea
+board|d["cards"][0]["kind"] = "issue"|kind
+board|d["cards"][4]["kind"] = "idea"|belong to form idea
+board|d["cards"][4]["parked"] = False|belong to form idea
+board|d["cards"][4]["stage"] = "ideas"|belong to form idea
+board|d["cards"][0]["stage"] = "inbox"|belong to form idea
+board|d["cards"][4]["queue"]["surplus"] = 1|surplus
+board|d["cards"][7]["prs"][0]["surplus"] = 1|surplus
+board|d["cards"][7]["holders"][0]["surplus"] = 1|surplus
+board|d["cards"][7]["sessions"][0]["surplus"] = 1|surplus
+board|d["cards"][12]["log"][0]["surplus"] = 1|surplus
 board|d["needs"][0]["surplus"] = 1|surplus
 EOF
 }
@@ -149,18 +161,31 @@ EOF
   rejects board 'd["health"]["blocked"] = "1"' blocked
 }
 
-@test "board.json: the scenario's thirteen cards, with their forms, stages, order and marks" {
+@test "checker: the Discussion and idea-count keys are optional until the board's last step" {
+  mutate github 'del d["discussions"]'
+  run wb_shape github "$BATS_TEST_TMPDIR/mut.json"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  mutate github 'del d["repos"]["octo-work-org/proj-one"]["ideas_cut"]'
+  run wb_shape github "$BATS_TEST_TMPDIR/mut.json"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  mutate board 'del d["health"]["idea_cards"], d["health"]["ideas_parked"], d["health"]["ideas_cut"]'
+  run wb_shape board "$BATS_TEST_TMPDIR/mut.json"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "board.json: the scenario's sixteen cards, with their forms, stages, order and marks" {
   run $WB_PY - "$WB_FIXTURES/demo/board.json" <<'PY'
 import json, sys
 b = json.load(open(sys.argv[1]))
 P1, P2 = "octo-work-org/proj-one", "octo-personal/proj-two"
 want = {
+    P1 + "#d42": ("idea", "ideas"), P1 + "#d41": ("idea", "ideas"), P1 + "#d43": ("idea", "ideas"),
     P1 + "~Q1": ("queue", "inbox"), P1 + "#12": ("issue", "inbox"), P1 + "~Q3": ("queue", "inbox"),
     P1 + "#11": ("issue", "inbox"), P1 + "#13": ("issue", "building"), P1 + "@agent-1": ("local", "building"),
     P1 + "@agent-2": ("local", "building"), P1 + "+renovate": ("bot", "review"), P1 + "#14": ("issue", "review"), P2 + "#25": ("issue", "building"),
     P2 + "#21": ("pr", "review"), P2 + "#22": ("issue", "landed"), P2 + "#24": ("pr", "landed")}
 cards = b["cards"]
-assert {c["key"]: (c["form"], c["stage"]) for c in cards} == want and len(cards) == 13
+assert {c["key"]: (c["form"], c["stage"]) for c in cards} == want and len(cards) == 16
 assert [c["key"] for c in cards if c["in_needs"]] == [P1 + "#14"]
 assert [c["key"] for c in cards if c["unattended"]] == [P1 + "#13"]
 assert [n["id"] for n in b["needs"]] == ["s:default:4102", "s:personal:4202"]
@@ -169,9 +194,15 @@ assert [c["key"] for c in cards if c["stage"] == "inbox"] == [P1 + "~Q1", P1 + "
 assert {c["key"]: c["trial_day"] for c in cards if c["trial_day"] is not None} == {P2 + "#22": 3, P2 + "#24": 2}
 queued = {c["key"]: c["queue"]["id"] for c in cards if c["queue"]}
 assert queued == {P1 + "~Q1": "Q1", P1 + "#12": "Q2", P1 + "~Q3": "Q3"}
-assert [c["queue"]["score"] for c in cards[:3]] == ["9.5", "12.0", "3.0"]
+assert [c["key"] for c in cards if c["stage"] == "ideas"] == [P1 + "#d42", P1 + "#d41", P1 + "#d43"]
+assert {c["key"]: (c["kind"], c["parked"], c["mine"], c["origin"], c["takeable"], c["body"]) for c in cards if c["form"] == "idea"} == {
+    P1 + "#d42": ("plan", False, True, "hand", "no", ""), P1 + "#d41": ("idea", False, True, "hand", "no", ""),
+    P1 + "#d43": ("idea", True, True, "hand", "no", "")}
+assert [c["labels"] for c in cards[:3]] == [["needs-human"], [], ["parked"]]
+assert [c["queue"]["score"] for c in cards[3:6]] == ["9.5", "12.0", "3.0"]
 h = b["health"]
-assert (h["cards"], h["unattended"], h["unjoined"], h["unjoined_jobs"], h["stale_jobs"]) == (13, 1, 1, 0, 1)
+assert (h["cards"], h["unattended"], h["unjoined"], h["unjoined_jobs"], h["stale_jobs"]) == (16, 1, 1, 0, 1)
+assert (h["idea_cards"], h["ideas_parked"], h["ideas_cut"]) == (3, 1, 0)
 assert h["accounts"][0]["error"] == "more than 50 open pull requests; some are not shown" and h["accounts"][1]["error"] is None
 assert (b["v"], b["rev"], b["build"], b["scope"], b["generated_at"]) == (1, 1, "fixture", None, 1800000000.0)
 PY
@@ -184,8 +215,13 @@ import json, os, sys
 d = lambda n: json.load(open(os.path.join(sys.argv[1], n + ".json")))
 local, who, inbox, gh = d("local"), d("who"), d("inbox"), d("github")
 r1, r2 = local["repos"]
-assert (r1["group"], r1["account"], r1["intake"], r1["write"], r1["take"]) == ("work", "work-acct", "all", False, "ask")
-assert (r2["group"], r2["account"], r2["intake"], r2["write"], r2["take"]) == ("home", "personal-acct", "mine", True, "auto")
+assert (r1["group"], r1["account"], r1["intake"], r1["write"], r1["take"], r1["ideas"]) == ("work", "work-acct", "all", False, "ask", "mine")
+assert (r2["group"], r2["account"], r2["intake"], r2["write"], r2["take"], r2["ideas"]) == ("home", "personal-acct", "mine", True, "auto", "none")
+assert [(x["number"], x["author"], x["category"], x["labels"]) for x in gh["discussions"]] == [
+    (41, "work-acct", "ideas", []), (42, "work-acct", "plans", ["needs-human"]), (43, "work-acct", "ideas", ["parked"])]
+# github/1 is what the reader keeps: under "mine" no other author's Discussion is in it
+assert r1["ideas"] == "mine" and {x["author"] for x in gh["discussions"]} == {gh["repos"][r1["slug"]]["account"]}
+assert gh["repos"]["octo-work-org/proj-one"]["ideas_cut"] is False and "ideas_cut" not in gh["repos"]["octo-personal/proj-two"]
 assert r1["profile"].endswith("/.claude") and r2["profile"].endswith("/.claude-personal")
 assert [r["id"] for r in who["rows"] if r["needs"]] == ["s:default:4102", "s:personal:4202"]
 assert [r["id"] for r in who["rows"][:2]] == ["s:default:4102", "s:personal:4202"]
@@ -311,7 +347,7 @@ assert scoped["scope"] == personal and [r["slug"] for r in scoped["repos"]] == [
 assert scoped["cards"] and all(c["slug"] == P2 for c in scoped["cards"])
 assert [n["id"] for n in scoped["needs"]] == ["s:personal:4202"]
 work = model.build_board({}, {}, {}, {}, 7, 1800000000.0, os.path.expanduser("~/.claude"))
-assert [n["id"] for n in work["needs"]] == ["s:default:4102"] and len(work["cards"]) + len(scoped["cards"]) == 13
+assert [n["id"] for n in work["needs"]] == ["s:default:4102"] and len(work["cards"]) + len(scoped["cards"]) == 16
 
 lines = open(os.path.join(demo, "calls.log")).read().splitlines()
 assert "github.poll local budget now" in lines, lines
