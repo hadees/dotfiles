@@ -553,6 +553,10 @@ label_names() {
   grep -v '^#' "$IP_SHARE/labels.tsv" | cut -f1
 }
 
+# A label the scheme no longer writes, which a repository may still carry and
+# the board still prints.
+RETIRED_MARKS="idea"
+
 # origin_value <NAME>: origin.<NAME>, a tuple one item per line.
 origin_value() {
   wb_modules >/dev/null
@@ -601,7 +605,11 @@ PY
   run origin_value MARKS
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   for m in $output; do
-    label_names | grep -qxF -- "$m" || { echo "not a label: $m"; return 1; }
+    label_names | grep -qxF -- "$m" || [[ " $RETIRED_MARKS " == *" $m "* ]] || { echo "not a label: $m"; return 1; }
+  done
+  for m in $RETIRED_MARKS; do
+    grep -qxF -- "$m" <<< "$output" || { echo "retired mark not in MARKS: $m"; return 1; }
+    ! label_names | grep -qxF -- "$m" || { echo "retired mark is a label again: $m"; return 1; }
   done
 }
 
@@ -610,6 +618,9 @@ PY
   need_topic issues issue-reading
   flat="$(topic_flat issues) $(topic_flat issue-reading)"
   for l in $(label_names); do
+    # The Discussions topic and the two edits that name `parked` land together
+    # in one pull request; until that topic file exists `parked` is passed over.
+    [[ "$l" == parked && ! -e "$TOPICS_DIR/discussions.md" ]] && continue
     [[ "$flat" == *"\`$l\`"* ]] || { echo "no topic names \`$l\`"; return 1; }
   done
 }

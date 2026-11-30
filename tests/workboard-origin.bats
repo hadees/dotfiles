@@ -34,7 +34,7 @@ PY
 assert origin.STAMP == "<!-- workboard:filed-by-session v1 -->"
 assert origin.NOTE == "_Filed by a Claude session._"
 assert origin.ORIGINS == ("hand", "session", "teammate", "outside", "bot")
-assert origin.MARKS == ("agent-ready", "needs-human", "blocked", "idea")
+assert origin.MARKS == ("agent-ready", "needs-human", "blocked", "parked", "idea")
 PY
 }
 
@@ -85,6 +85,7 @@ assert origin.marks_line(["idea"], {"open": 1, "total": 2}) == "idea · blockers
 assert origin.marks_line([], {"open": 1, "total": 2}) == "none · blockers 1 open of 2"
 assert origin.marks_line(["idea"], {"open": 0, "total": 0}) == "idea"
 assert origin.marks_line(["idea"], None) == "idea"
+assert origin.marks_line(["parked"], None) == "parked"
 PY
 }
 

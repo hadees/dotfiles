@@ -15,7 +15,7 @@ NOTE = "_Filed by a Claude session._"
 
 ORIGINS = ("hand", "session", "teammate", "outside", "bot")
 TIED = ("OWNER", "MEMBER", "COLLABORATOR")
-MARKS = ("agent-ready", "needs-human", "blocked", "idea")
+MARKS = ("agent-ready", "needs-human", "blocked", "parked", "idea")
 ISSUE_FIELDS = "author { login __typename } authorAssociation editor { login }"
 WAIT_FIELDS = "issueDependenciesSummary { blockedBy totalBlockedBy }"
 SHOW_MAX = 20000
