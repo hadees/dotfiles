@@ -79,9 +79,9 @@ PY
   has 'Run workboard open.'
 }
 
-@test "the page has all five column titles, in the signed order" {
+@test "the page has all six column titles, in the signed order" {
   local t last=0 at
-  for t in 'Needs you' 'Inbox' 'Building' 'In review / CI' 'Merged · trial'; do
+  for t in 'Needs you' 'Ideas' 'Inbox' 'Building' 'In review / CI' 'Merged · trial'; do
     at="$(grep -nF -- "title: \"$t\"" "$PAGE" | head -1 | cut -d: -f1)"
     [ -n "$at" ]
     [ "$at" -gt "$last" ]
@@ -89,9 +89,9 @@ PY
   done
 }
 
-@test "the page names all four stage words and both source words" {
+@test "the page names all five stage words and both source words" {
   local w
-  for w in inbox building review landed session job; do
+  for w in ideas inbox building review landed session job; do
     has "\"$w\""
   done
 }
@@ -127,6 +127,15 @@ PY
   has '"dashboard"'
   has '"open pull requests"'
   has 'c.form === "bot"'
+}
+
+@test "the page words an idea card: its kind, the wait for the operator, and the parked dimming" {
+  has 'c.form === "idea"'
+  has 'c.kind === "plan"'
+  has '"plan"'
+  has '"waits for you"'
+  has 'c.parked === true'
+  has '.card.parked'
 }
 
 @test "the page has a light scheme and keeps the look's base colours" {
