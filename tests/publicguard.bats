@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 
-# bin/publicguard check, status and settings. Every checker, account and
-# repository here is invented; the fake gh answers from a file and logs calls.
+# bin/publicguard check, status and settings (the hook is in
+# publicguard-hook.bats). Every checker, account and repository here is
+# invented; the fake gh answers from a file and logs calls.
 
 bats_require_minimum_version 1.5.0
 
@@ -208,11 +209,6 @@ publicguard: file it in octo/private with a first line \"Concerns: octo/demo\", 
   run "$PG" check --repo octo/demo --visibility nonsense <<< "text"
   [ "$status" -eq 2 ]
   run "$PG" nonsense
-  [ "$status" -eq 2 ]
-}
-
-@test "hook answers exit 2 until it is built" {
-  run "$PG" hook
   [ "$status" -eq 2 ]
 }
 
