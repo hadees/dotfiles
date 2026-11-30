@@ -7518,6 +7518,23 @@ qdisc() {
   [ -e "$CACHE" ]
 }
 
+@test "ideas: a repository's own key decides before its owner's: true with the owner's unset reads the cache; false with the owner's true reads nothing and writes no cache" {
+  discread
+  f=$(ideafile one "Local idea"); oldfile 10 "$f"
+  git config --unset gh.octo.discussions
+  git config gh.octo/demo.discussions true
+  rm -f "$CACHE" "$DL"
+  run sh "$BIN" ideas
+  [ -e "$CACHE" ]
+  git config gh.octo.discussions true
+  git config gh.octo/demo.discussions false
+  rm -f "$CACHE" "$DL"
+  run --separate-stderr sh "$BIN" ideas
+  [ "$status" -eq 0 ]; [ -z "$stderr" ]
+  [ ! -e "$CACHE" ]
+  [ ! -e "$DL" ]
+}
+
 @test "ideas: with the key unset a slow discussions command is not waited for" {
   discread
   git config --unset gh.octo.discussions

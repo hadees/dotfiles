@@ -182,6 +182,44 @@ sent() { [ -f "$GHSTUB/in.log" ] && grep -qF -- "$1" "$GHSTUB/in.log"; }
   [ "$status" -eq 1 ]
 }
 
+@test "a repository's own opt-in beats its owner's, in both directions" {
+  : > "$GIT_CONFIG_GLOBAL"
+  mk disc octo demo 7 '{}'
+  git config --global gh.octo/demo.discussions true
+  d park d7 why
+  [ "$status" -eq 0 ]
+  d park octo/other#d7 why
+  [ "$status" -eq 6 ]
+  [ "$stderr" = "discussions: octo has not opted in (gh.octo.discussions); use that repository's own way" ]
+  git config --global gh.octo.discussions true
+  git config --global gh.octo/demo.discussions false
+  d park d7 why
+  [ "$status" -eq 6 ]
+  d park octo/other#d7 why
+  [ "$status" -ne 6 ]
+}
+
+@test "a repository's own private-issues names its home: post creates there with no Concerns line; a repository with no key has no home" {
+  : > "$GIT_CONFIG_GLOBAL"
+  git config --global gh.acme/tools.discussions true
+  git config --global gh.acme/tools.private-issues acme/tools
+  git config --global gh.acme/web.discussions true
+  printf 'acme/tools private\nacme/web public\n' >> "$GHSTUB/vis"
+  idea "Tools idea" "Body."
+  git -C "$T/work" remote set-url origin https://github.com/acme/tools.git
+  d post "$T/idea.md"
+  [ "$status" -eq 0 ]
+  r="$(req 'createDiscussion(input')"
+  [ "$(field "$r" 'r["variables"]["i"]["repositoryId"]')" = "R_acme_tools" ]
+  [ "$(field "$r" 'r["variables"]["i"]["body"]')" = "Body." ]
+  rm -f "$GHSTUB/in.log"
+  git -C "$T/work" remote set-url origin https://github.com/acme/web.git
+  d post "$T/idea.md"
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "discussions: no private repository is named for acme (gh.acme.private-issues); nothing posted" ]
+  absent sent createDiscussion
+}
+
 @test "post creates in the home with the Concerns opening; the title and body never reach an argument vector" {
   idea "Pane idea list" "## Goal
 

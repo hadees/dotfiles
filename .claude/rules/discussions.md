@@ -27,7 +27,7 @@ and file: a session id never goes to GitHub.
 ## `post` creates only in the owner's private repository
 
 An ordinary shaping turn can never put anything in a public repository. `post`
-without `--ref` creates in `git config gh.<owner>.private-issues` and nowhere
+without `--ref` creates in the checkout's `home_of` (`git config gh.<owner>.private-issues`, or the repository's own key) and nowhere
 else; `-R` and the checkout's origin name the repository the idea *concerns*,
 which becomes a first line `Concerns: <slug>` (none when that is the home).
 There is no option that creates elsewhere, and a test tries `-R` on a public
@@ -62,12 +62,17 @@ refuses a title, body or plan comment that names the home or has a line that
 starts `Concerns: `, with nothing sent; `publish` makes the same test, through
 the same helper.
 
-## The opt-in, per owner
+## The opt-in, per owner or per repository
 
-A writing verb does nothing for an owner without `gh.<owner>.discussions` true,
-a key only an overlay sets, and exits 6; `list`, `show` and `setup` read
-anywhere. Why per owner: the command deploys everywhere, and an owner whose side
-has not agreed must see no change. `docs/private-overlays.md` has the key.
+A writing verb does nothing for a repository without `gh.<owner>.discussions`
+true, or `gh.<owner>/<repo>.discussions` when that is set (a key only an
+overlay sets; the repository's own beats its owner's, `false` included), and
+exits 6; `list`, `show` and `setup` read anywhere. `home_of` reads
+`gh.<owner>/<repo>.private-issues` before `gh.<owner>.private-issues`, for the
+repository each verb is about. Why: the command deploys everywhere, and an
+owner whose side has not agreed must see no change; and an overlay owned by an
+owner whose other repositories have their own way opts in alone, without
+speaking for them. `docs/private-overlays.md` has the keys.
 
 ## Everything goes through `publicguard`
 
