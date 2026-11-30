@@ -27,8 +27,9 @@ exec python3 -I - "$@" <<'PY'
 repository an idea concerns. <ref> is d<n> (in <slug>) or <owner>/<repo>#d<n>.
 `post` creates only in the owner's private repository (git config
 gh.<owner>.private-issues); `publish` is the one verb that makes a public
-Discussion. A writing verb does nothing for an owner that has not opted in
-(git config gh.<owner>.discussions). `post --plan` puts the whole plan on the
+Discussion. A writing verb does nothing for a repository that has not opted in
+(git config gh.<owner>.discussions). A repository's own key beats its owner's:
+gh.<owner>/<repo>.discussions and gh.<owner>/<repo>.private-issues. `post --plan` puts the whole plan on the
 Discussion, never a public one: the Sign-off rows in one summary comment and the
 text in part comments the command writes; a changed plan edits the same
 comments and takes the next revision. `plan` reads it back from GitHub, checks
@@ -211,13 +212,23 @@ def owner_of(slug):
     return slug.split("/")[0]
 
 
-def home_of(owner):
-    return cfg("gh.%s.private-issues" % owner).lower()
+def home_of(slug):
+    """The private repository for a repository's ideas: its own key beats its owner's."""
+    slug = slug.lower()
+    return (cfg("gh.%s.private-issues" % slug) or cfg("gh.%s.private-issues" % owner_of(slug))).lower()
+
+
+def opted(slug):
+    """A repository's own gh.<slug>.discussions decides when set, else its owner's."""
+    slug = slug.lower()
+    rc, out, _ = run(["git", "config", "--type=bool", "--get", "gh.%s.discussions" % slug])
+    return out.strip() == "true" if rc == 0 else cfg_bool("gh.%s.discussions" % owner_of(slug))
 
 
 def need_optin(*slugs):
-    for owner in sorted({owner_of(s) for s in slugs}):
-        if not cfg_bool("gh.%s.discussions" % owner):
+    for slug in sorted(set(slugs)):
+        if not opted(slug):
+            owner = owner_of(slug)
             die(6, "%s has not opted in (gh.%s.discussions); use that repository's own way" % (owner, owner))
 
 
@@ -735,7 +746,7 @@ def cmd_post(a):
     slug = the_slug(a.R) if not a.ref else None
     ref = parse_ref(a.ref, a.R) if a.ref else None
     owner = owner_of(ref[0] if ref else slug)
-    home = home_of(owner_of(slug)) if slug else ""
+    home = home_of(slug) if slug else ""
     if a.file is None and not (ref and a.plan):
         die(2, "post needs an idea file unless it has both --ref and --plan")
     if ref:
@@ -846,7 +857,7 @@ def names_home(home, title, body, comment=None):
 
 def post_edit(a, ref, title, body, canon):
     slug, n = ref
-    home = home_of(owner_of(slug))
+    home = home_of(slug)
     if home and slug != home and names_home(home, title or "", body or "", canon):
         die(1, "the text names the private repository; take that out before it is posted in %s" % slug)
     d = read_disc(slug, n)
@@ -907,7 +918,7 @@ def folded(text):
 
 def cmd_publish(a):
     slug, n = parse_ref(a.ref)
-    home = home_of(owner_of(slug))
+    home = home_of(slug)
     need_optin(slug)
     d = read_disc(slug, n)
     if slug != home or d["closed"] or d["kind"] != "idea" or d["state"] == "parked":
@@ -1011,7 +1022,7 @@ def cmd_state(a):
 
 def cmd_list(a):
     slug = the_slug(a.R)
-    home = home_of(owner_of(slug))
+    home = home_of(slug)
     rows = []
     over = False
     for src in [slug] + ([home] if home and home != slug else []):
@@ -1183,7 +1194,7 @@ def cmd_go(a):
         parent_url, kept = existing(here, a.parent)
     owner = owner_of(here)
     concerns = concerns_of(d["body"])
-    where = ("Concerns: %s\n" % concerns if concerns and here == home_of(owner) else "") + d["url"]
+    where = ("Concerns: %s\n" % concerns if concerns and here == home_of(here) else "") + d["url"]
     parent_body = stamped("### What and why\n\n%s\n\n### Where\n\n%s\n\n### Done when\n\nEvery sub-issue is closed.\n\n"
                           "<!-- discussions:plan r%d -->" % (d["url"], where, rev), owner)
     bodies = {}
