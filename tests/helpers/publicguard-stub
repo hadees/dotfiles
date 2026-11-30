@@ -1,0 +1,29 @@
+#!/bin/sh
+# TEST STAND-IN for bin/executable_publicguard (frozen contract C2, `check` only).
+# Appends one record a call to $PUBLICGUARD_STUB_LOG: a `call: <arguments>`
+# line, the standard input, then a line of four dashes. Exits
+# $PUBLICGUARD_STUB_EXIT (default 0); on 66 and 67 prints C2's lines, label `stub`.
+args=$*
+[ "$1" = check ] || { echo "publicguard-stub: only check is stubbed" >&2; exit 2; }
+shift
+slug=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --repo) slug=$2; shift 2 ;;
+    --kind | --visibility) shift 2 ;;
+    *) echo "publicguard-stub: usage: check --repo <slug>" >&2; exit 2 ;;
+  esac
+done
+[ -n "$slug" ] || { echo "publicguard-stub: usage: check --repo <slug>" >&2; exit 2; }
+text=$(cat)
+if [ -n "${PUBLICGUARD_STUB_LOG:-}" ]; then
+  printf 'call: %s\n%s\n----\n' "$args" "$text" >>"$PUBLICGUARD_STUB_LOG"
+fi
+rc=${PUBLICGUARD_STUB_EXIT:-0}
+case $rc in
+  66)
+    echo "publicguard: not posted. $slug is public and this text names something stub keeps private." >&2
+    echo "publicguard: file it in the owner's private repository with a first line \"Concerns: $slug\", or take the detail out and run it again." >&2 ;;
+  67) echo "publicguard: not posted. $slug could not be checked (stub)." >&2 ;;
+esac
+exit "$rc"

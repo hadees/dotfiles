@@ -1,0 +1,39 @@
+#!/bin/sh
+# TEST STAND-IN for bin/executable_discussions (frozen contract C3). Logs its
+# arguments, one line a call, to $DISCUSSIONS_STUB_LOG and exits
+# $DISCUSSIONS_STUB_EXIT (default 0); exit 6 prints C3's opt-in sentence on
+# standard error. It prints what the contract names for post, publish, park,
+# drop, duplicate, reopen, resolve and list, and nothing for setup, show and go.
+[ -z "${DISCUSSIONS_STUB_LOG:-}" ] || printf '%s\n' "$*" >>"$DISCUSSIONS_STUB_LOG"
+verb=${1:-}
+[ $# -eq 0 ] || shift
+tab=$(printf '\t')
+rc=${DISCUSSIONS_STUB_EXIT:-0}
+if [ "$rc" -ne 0 ]; then
+  [ "$rc" -ne 6 ] || echo "discussions: octo has not opted in (gh.octo.discussions); use that repository's own way" >&2
+  exit "$rc"
+fi
+# the <ref> of a verb that takes one is its first argument
+case $verb in
+  post)
+    ref=
+    while [ $# -gt 0 ]; do
+      case $1 in --ref) ref=$2; shift 2 ;; *) shift ;; esac
+    done
+    if [ -n "$ref" ]; then
+      printf '%s%shttps://example.invalid/p/7%supdated\n' "$ref" "$tab" "$tab"
+    else
+      printf 'octo/private#d7%shttps://example.invalid/p/7%screated\n' "$tab" "$tab"
+    fi ;;
+  publish) printf 'octo/demo#d9%shttps://example.invalid/d/9%spublished\n' "$tab" "$tab" ;;
+  park) printf '%s%sparked\n' "$1" "$tab" ;;
+  drop) printf '%s%sdropped\n' "$1" "$tab" ;;
+  duplicate) printf '%s%sduplicate\n' "$1" "$tab" ;;
+  reopen) printf '%s%sopen\n' "$1" "$tab" ;;
+  resolve) printf '%s%sresolved\n' "$1" "$tab" ;;
+  list)
+    [ -n "${DISCUSSIONS_STUB_LIST:-}" ] || exit 3
+    cat "$DISCUSSIONS_STUB_LIST" ;;
+  setup | show | go) ;;
+  *) echo "discussions-stub: no such verb" >&2; exit 2 ;;
+esac
