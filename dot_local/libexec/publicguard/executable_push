@@ -1,0 +1,106 @@
+#!/bin/sh
+# The push door: `publicguard push <remote> [<url>]`, ref lines on standard
+# input (frozen contract C7; .claude/rules/publicguard-git.md). Decides whether
+# the push target is guarded, and if so runs each registered deny source's
+# engine over the refs. Reached from dot_git-hooks/pre-push through
+# `publicguard push`, which exits before this starts when no source is
+# registered. There is no bypass variable and no lenient branch: a target
+# whose visibility cannot be read is refused, because it cannot be told from a
+# public repository.
+bin=${PUBLICGUARD_BIN:-$HOME/bin/publicguard}
+engine=${PUBLICGUARD_LIBEXEC:-$HOME/.local/libexec/publicguard}/git-scan
+
+sources=$(git config --get-all publicguard.deny 2>/dev/null)
+[ -n "$sources" ] || exit 0
+
+count() { "$bin" count "$1" >/dev/null 2>&1 || :; }
+say() { echo "publicguard: $*" >&2; }
+
+url=${2:-}
+[ -n "$url" ] || url=$(git config --get "remote.$1.pushurl" 2>/dev/null)
+[ -n "$url" ] || url=$(git config --get "remote.$1.url" 2>/dev/null)
+[ -n "$url" ] || url=$1
+
+line=$("$bin" target --url "$url" 2>/dev/null)
+rc=$?
+tab=$(printf '\t')
+IFS=$tab read -r verdict slug _ source _ visibility <<EOT
+$line
+EOT
+[ -n "$slug" ] && [ "$slug" != - ] || slug='the target'
+# The exit comes first: a refusal read as a verdict is the quiet failure.
+if [ "$rc" = 67 ] || { [ "$rc" = 0 ] && [ "$verdict" = unknown ]; }; then
+	count push-unknown
+	say "push refused. $slug's visibility could not be read, so it cannot be told from a public repository. Try again."
+	exit 1
+fi
+if [ "$rc" != 0 ]; then
+	count push-broken
+	say "push refused. publicguard could not classify the target."
+	exit 1
+fi
+case $verdict in
+	elsewhere) count push-elsewhere; exit 0 ;;
+	pass) count push-private; exit 0 ;;
+	guard) ;;
+	*)
+		count push-broken
+		say "push refused. publicguard could not classify the target."
+		exit 1 ;;
+esac
+
+# One copy of the ref list, replayed to every engine.
+refs=$(mktemp "${TMPDIR:-/tmp}/publicguard-refs.XXXXXX") || exit 1
+trap 'rm -f "$refs"' EXIT
+if [ -t 0 ]; then :; else cat >"$refs"; fi
+
+# The reader expands a leading `~/` and the literal text `$HOME` in a path (C1).
+# shellcheck disable=SC2016,SC2088
+tilde='~/' home='$HOME'
+hit='' broken=''
+while IFS= read -r entry; do
+	label=${entry%%:*}
+	path=${entry#*:}
+	# No colon, an empty path, or a label outside [A-Za-z0-9-]: malformed.
+	if [ "$label" = "$entry" ] || [ -z "$path" ] || [ -z "$label" ] \
+		|| [ -n "$(printf '%s' "$label" | tr -d 'A-Za-z0-9-')" ]; then
+		broken="$broken${broken:+, }a deny source"
+		continue
+	fi
+	case $path in "$tilde"*) path=$HOME/${path#"$tilde"} ;; esac
+	out='' rest=$path
+	while case $rest in *"$home"*) true ;; *) false ;; esac; do
+		out=$out${rest%%"$home"*}$HOME
+		rest=${rest#*"$home"}
+	done
+	path=$out$rest
+	if [ ! -r "$path" ] || [ ! -x "$engine" ]; then
+		broken="$broken${broken:+, }$label"
+		continue
+	fi
+	PUBLICGUARD_REPO=$slug PUBLICGUARD_LABEL=$label "$engine" "$path" "$1" "$url" <"$refs"
+	case $? in
+		0) ;;
+		1) hit="$hit${hit:+, }$label" ;;
+		*) broken="$broken${broken:+, }$label" ;;
+	esac
+done <<EOT
+$sources
+EOT
+
+if [ -n "$hit" ]; then
+	count push-refused
+	if [ "$visibility" = public ]; then state=public; else state='marked prepublic'; fi
+	say "push refused. $slug is $state and $hit found text kept private (listed above)."
+	if [ "$visibility" != public ] && [ "$source" = owner ]; then
+		say "a repository that will never be public is pinned in the overlay that owns ${slug%%/*}: [publicguard \"$slug\"] class = private"
+	fi
+	exit 1
+fi
+if [ -n "$broken" ]; then
+	count push-broken
+	say "push refused. $broken could not scan $slug."
+	exit 1
+fi
+count push-passed
+exit 0
