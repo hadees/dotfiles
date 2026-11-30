@@ -35,7 +35,7 @@ has the Lead's repository and must not take the Lead. A tab with no directory,
 or one no row matches, is left alone, listed by `--dry-run` as a `leave` row (an
 action beside `fill`, `new`, `tell` and `skip:*`, never typed into) and counted
 in the summary, as are the empty tabs of other windows; a fresh shell tab at
-`$HOME` is one of them. A real run that finds an empty tab with no directory
+`$HOME` is one of them. A real run that finds an empty tab with no path
 lists again, three listings at most, one second apart, and says so; a dry run
 lists once.
 
