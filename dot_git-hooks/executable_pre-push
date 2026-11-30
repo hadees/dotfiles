@@ -38,7 +38,9 @@
 # network. Chains to every `hook.pre-push.run` command and then the repo's
 # own .git/hooks/pre-push, replaying the ref list on stdin to each (see
 # run-local-hook) — including on a bypassed push, since the overlay's leak
-# guard hangs off that path and is not this gate's to switch off.
+# guard hangs off that path and is not this gate's to switch off. Ahead of that
+# chain it runs `publicguard push` (when ~/bin/publicguard exists), which
+# refuses a push of git content a deny source names to a public repository.
 hooks_dir=$(dirname "$0")
 remote=$1
 refs=$(mktemp "${TMPDIR:-/tmp}/pre-push-refs.XXXXXX") || exit 1
@@ -49,6 +51,14 @@ if [ -t 0 ]; then :; else cat >"$refs"; fi
 # push of every repo on the machine, so the leaked ref lists accumulate
 # without bound (48 of them on the machine this was written on).
 chain() {
+	# The content door for a public repository (docs: .claude/rules/git-hooks.md).
+	# Here, not above the bypass: GIT_PUSH_CHECK=0 must not switch it off, as it
+	# does not switch off hook.pre-push.run. Looked for at that path only, never
+	# on PATH. It has no bypass variable of its own.
+	publicguard=${PUBLICGUARD_BIN:-$HOME/bin/publicguard}
+	if [ -x "$publicguard" ]; then
+		"$publicguard" push "$@" <"$refs" || exit 1
+	fi
 	HOOK_NAME=pre-push "$hooks_dir/run-local-hook" "$@" <"$refs"
 	exit $?
 }
