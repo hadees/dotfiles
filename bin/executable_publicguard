@@ -1,0 +1,265 @@
+#!/bin/sh
+# publicguard - may this text go to that repository? `publicguard help` has the
+# calls and exit codes. The program is python3, standard library only, clean on
+# 3.9. No account, organisation or repository name belongs in this file: the
+# checkers an overlay registers come from git config at run time.
+command -v python3 >/dev/null 2>&1 || {
+  printf 'publicguard: python3 not found\n' >&2
+  exit 64
+}
+# The program arrives on standard input, so the text to check is passed on
+# file descriptor 3.
+exec python3 -I - "$@" 3<&0 <<'PY'
+"""publicguard - one check for text bound for a public repository.
+
+    publicguard check --repo <owner>/<repo> [--kind issue|pr|discussion|comment]
+                      [--visibility public|private|internal]
+    publicguard status
+    publicguard hook
+    publicguard settings
+    publicguard help
+
+check reads the text on standard input and prints nothing on standard output.
+Exit: 0 pass; 2 usage; 66 refused (a checker or the home rule hit); 67 refused
+(could not tell: a checker failed or ran past its limit, or the visibility
+could not be read while a checker is registered).
+
+A checker is a value of the multi-valued git config `publicguard.check`,
+`<label>:<command line>`. It runs as `sh -c <command line>` with the text on
+standard input, its output thrown away, a 5 second limit (PUBLICGUARD_TIMEOUT
+overrides, for tests); exit 0 is clean, 1 a hit, anything else a failure. The
+home rule is on when `publicguard.home` is true. PUBLICGUARD=0 skips the check.
+$PUBLICGUARD_GH replaces `gh` for the visibility read.
+"""
+import getpass
+import os
+import re
+import signal
+import subprocess
+import sys
+
+SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
+LABEL = re.compile(r"^[A-Za-z0-9-]+$")
+KINDS = ("issue", "pr", "discussion", "comment")
+VISIBILITIES = ("public", "private", "internal")
+EVENTS = ("passed", "private", "refused", "broken", "unknown", "bypassed",
+          "hook-refused", "hook-unseen")
+
+SETTINGS = """{
+  "matcher": "^Bash$|^mcp__.*github",
+  "hooks": [
+    {
+      "type": "command",
+      "timeout": 10,
+      "command": "[ -x ~/bin/publicguard ] && exec ~/bin/publicguard hook || true"
+    }
+  ]
+}
+"""
+
+
+def err(line):
+    sys.stderr.write(line + "\n")
+
+
+def usage_die(msg=None):
+    err("publicguard: " + (msg or "usage: check --repo <owner>/<repo> [--kind K] [--visibility V] | status | hook | settings"))
+    sys.exit(2)
+
+
+def git_config(*args):
+    """The stdout of `git config <args>`, or None when it exits non-zero."""
+    try:
+        r = subprocess.run(["git", "config", *args], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def state_dir():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.environ.get("HOME", ""), ".local", "state")
+    return os.path.join(base, "publicguard")
+
+
+def tally(event):
+    """One byte an event; a tally that cannot be written changes no verdict."""
+    try:
+        d = state_dir()
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        with open(os.path.join(d, event + ".count"), "ab") as f:
+            f.write(b".")
+    except OSError:
+        pass
+
+
+def tally_count(event):
+    try:
+        return os.path.getsize(os.path.join(state_dir(), event + ".count"))
+    except OSError:
+        return 0
+
+
+def checkers():
+    """The registered checkers as (label, command), label None when malformed."""
+    out = []
+    for line in (git_config("--get-all", "publicguard.check") or "").splitlines():
+        label, sep, cmd = line.partition(":")
+        out.append((label, cmd) if sep and LABEL.match(label) and cmd.strip() else (None, line))
+    return out
+
+
+def home_on():
+    return (git_config("--type=bool", "publicguard.home") or "").strip() == "true"
+
+
+def home_hit(text):
+    """Does the text hold a path under the current user's home directory?"""
+    try:
+        user = getpass.getuser()
+    except Exception:
+        user = ""
+    needles = []
+    if user:
+        needles += ["/Users/%s/" % user, "/home/%s/" % user]
+    home = os.environ.get("HOME", "")
+    if home.strip("/"):
+        needles.append(home.rstrip("/") + "/")
+    return any(n in text for n in needles)
+
+
+def visibility(slug):
+    """public, private or internal; None when it could not be read."""
+    owner = slug.split("/")[0].lower()
+    gh = os.environ.get("PUBLICGUARD_GH") or "gh"
+    env = dict(os.environ)
+    acct = (git_config("--get", "credential.https://github.com/%s.username" % owner) or "").strip()
+    try:
+        if acct:
+            t = subprocess.run([gh, "auth", "token", "--user", acct], capture_output=True, text=True, timeout=5)
+            if t.returncode != 0 or not t.stdout.strip():
+                return None
+            env["GH_TOKEN"] = t.stdout.strip()
+        r = subprocess.run([gh, "api", "repos/" + slug, "--jq", ".visibility"],
+                           capture_output=True, text=True, timeout=5, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    v = r.stdout.strip()
+    return v if r.returncode == 0 and v in VISIBILITIES else None
+
+
+def run_checker(cmd, text, limit):
+    """0 clean, 1 hit, 2 failed (any other status, or past the limit)."""
+    try:
+        p = subprocess.Popen(["sh", "-c", cmd], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return 2
+    try:
+        p.communicate(text.encode("utf-8", "replace"), timeout=limit)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            p.kill()
+        p.wait()
+        return 2
+    return p.returncode if p.returncode in (0, 1) else 2
+
+
+def refuse_66(slug, tail):
+    owner = slug.split("/")[0].lower()
+    home = (git_config("--get", "gh.%s.private-issues" % owner) or "").strip() or "the owner's private repository"
+    err("publicguard: not posted. %s is public and this text %s." % (slug, tail))
+    err('publicguard: file it in %s with a first line "Concerns: %s", or take the detail out and run it again.' % (home, slug))
+    tally("refused")
+    sys.exit(66)
+
+
+def refuse_67(slug, what, event):
+    err("publicguard: not posted. %s could not be checked (%s)." % (slug, what))
+    tally(event)
+    sys.exit(67)
+
+
+def check(args):
+    slug = kind = vis = None
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("--repo", "--kind", "--visibility") and i + 1 < len(args):
+            v = args[i + 1]
+            if a == "--repo":
+                slug = v
+            elif a == "--kind":
+                kind = v
+            else:
+                vis = v
+            i += 2
+        else:
+            usage_die()
+    if not slug or not SLUG.match(slug) or (kind and kind not in KINDS) or (vis and vis not in VISIBILITIES):
+        usage_die()
+    try:
+        with os.fdopen(3, "rb", closefd=False) as f:
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        text = ""
+    if os.environ.get("PUBLICGUARD") == "0":
+        tally("bypassed")
+        return 0
+    regs, home = checkers(), home_on()
+    if not regs and not home:
+        tally("passed")
+        return 0
+    vis = vis or visibility(slug)
+    if vis is None:
+        refuse_67(slug, "visibility", "unknown")
+    if vis != "public":
+        tally("private")
+        return 0
+    if home and home_hit(text):
+        refuse_66(slug, "holds a path under a home directory")
+    try:
+        limit = float(os.environ.get("PUBLICGUARD_TIMEOUT") or 5)
+    except ValueError:
+        limit = 5
+    for label, cmd in regs:
+        rc = 2 if label is None else run_checker(cmd, text, limit)
+        if rc == 1:
+            refuse_66(slug, "names something %s keeps private" % label)
+        if rc == 2:
+            refuse_67(slug, label or "publicguard.check", "broken")
+    tally("passed")
+    return 0
+
+
+def status():
+    labels = [l for l, _ in checkers() if l]
+    n = {e: tally_count(e) for e in EVENTS}
+    print("publicguard: %d checkers (%s) · home rule %s · passed %d · private %d · refused %d · broken %d"
+          " · unknown %d · bypassed %d · hook refused %d · hook unseen %d"
+          % (len(checkers()), ",".join(labels) or "none", "on" if home_on() else "off", n["passed"], n["private"],
+             n["refused"], n["broken"], n["unknown"], n["bypassed"], n["hook-refused"], n["hook-unseen"]))
+    return 0
+
+
+def main(argv):
+    cmd = argv[0] if argv else ""
+    if cmd == "check":
+        return check(argv[1:])
+    if cmd == "status" and len(argv) == 1:
+        return status()
+    if cmd == "settings" and len(argv) == 1:
+        sys.stdout.write(SETTINGS)
+        return 0
+    if cmd == "hook":
+        err("publicguard: hook is not built yet")
+        return 2
+    if cmd in ("help", "-h", "--help"):
+        print(__doc__.rstrip())
+        return 0
+    usage_die()
+
+
+sys.exit(main(sys.argv[1:]))
+PY
