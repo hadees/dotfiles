@@ -221,8 +221,11 @@ ncomments() {
   "$PY" -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["data"]["repository"]["discussion"]["comments"]["nodes"]))' "$GHSTUB/disc-octo-private-${1:-7}.json"
 }
 
+# key7: the first 6 hex of the sha256 of the slug (python, since shasum is not on every Linux)
+key7() { "$PY" -c 'import hashlib; print(hashlib.sha256(b"octo/private").hexdigest()[:6])'; }
+
 # cp7 <rev> [<n>]: where the copy of that revision of octo/private#d<n> (7) goes (the key is the first 6 hex of the sha256 of the slug)
-cp7() { printf '%s/private/plan-%s-d%s-r%s.md' "$T/plans" "$(printf 'octo/private' | shasum -a 256 | cut -c1-6)" "${2:-7}" "$1"; }
+cp7() { printf '%s/private/plan-%s-d%s-r%s.md' "$T/plans" "$(key7)" "${2:-7}" "$1"; }
 
 # post a plan to octo/private#d7 with no idea file
 post7() { d post --ref octo/private#d7 --plan "${1:-$FX/plan.md}"; }
@@ -564,7 +567,7 @@ if how == "traversal": spec["body"] = "Concerns: ../..\n\nB"
 print(json.dumps(spec))' "$FX" "$1"
 }
 
-key7() { printf 'octo/private' | shasum -a 256 | cut -c1-6; }
+
 
 @test "plan: a verified read writes the copy named for its revision and prints only its path" {
   mk octo private 7 "$(fxspec ok)"
