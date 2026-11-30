@@ -100,7 +100,7 @@ CHECKS = enum("SUCCESS", "FAILURE", "PENDING", "NONE")
 LOG_ENTRY = {"at": STR, "who": STR, "kind": STR, "text": STR}
 
 # "?bot_prs_cut" is only on a repository whose `bots` is not empty; "?ideas_cut" only on
-# one whose `ideas` is not none. "?discussions" is optional until the board's last step.
+# one whose `ideas` is not none.
 DISCUSSION = {
     "slug": STR, "number": INT, "title": STR, "url": STR, "updated_at": INT, "author": maybe(STR),
     "author_kind": maybe(STR), "association": STR, "category": STR, "labels": many(STR)}
@@ -121,7 +121,7 @@ GITHUB = {
         "branch": STR, "updated_at": INT, "merged_at": maybe(INT), "review": REVIEW, "merge": STR, "checks": CHECKS,
         "bot": maybe(STR),
         "closes": many({"slug": STR, "number": INT, "title": STR, "url": STR, "state": enum("OPEN", "CLOSED")})}),
-    "?discussions": many(DISCUSSION),
+    "discussions": many(DISCUSSION),
 }
 
 LOCAL = {
@@ -185,7 +185,7 @@ BOARD = {
         "unattended": INT, "unjoined": INT, "unjoined_jobs": INT, "stale_jobs": INT,
         "stamps_ignored": INT, "blocked": INT, "blocked_linked": INT, "blocked_clear": INT, "needs_human": INT,
         "bot_cards": INT, "bot_prs_cut": INT,
-        "?idea_cards": INT, "?ideas_parked": INT, "?ideas_cut": INT},
+        "idea_cards": INT, "ideas_parked": INT, "ideas_cut": INT},
     "groups": many(STR),
     "repos": many({"slug": STR, "name": STR, "group": STR, "intake": STR, "write": BOOL}),
     "cards": many(CARD),

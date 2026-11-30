@@ -365,6 +365,11 @@ def _bots(ctx):
     return {"cards": health.get("bot_cards", 0), "prs_cut": health.get("bot_prs_cut", 0)}
 
 
+def _ideas(ctx):
+    health = (ctx.board() or {}).get("health") or {}
+    return {"cards": health.get("idea_cards", 0), "parked": health.get("ideas_parked", 0), "cut": health.get("ideas_cut", 0)}
+
+
 def _parser(positional=(), options=(), flags=()):
     def parse(argv):
         body, rest, it = {"dir": os.getcwd()}, [], iter(argv)
@@ -400,4 +405,5 @@ def register(app):
     app.status("origins", lambda: _origins(app.ctx))
     app.status("marks", lambda: _marks(app.ctx))
     app.status("bots", lambda: _bots(app.ctx))
+    app.status("ideas", lambda: _ideas(app.ctx))
     app.status("shows", lambda: dict(_shows))

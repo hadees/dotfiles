@@ -403,7 +403,7 @@ PY
   [ "$status" -eq 0 ] || { echo "$output"; false; }
 }
 
-@test "serve --fixture on the demo directory, through the real model, serves the scenario's thirteen keys and stages" {
+@test "serve --fixture on the demo directory, through the real model, serves the scenario's sixteen keys and stages" {
   wb_demo >/dev/null
   $WB serve --port "$PORT" --fixture "$WORKBOARD_DEMO" > "$BATS_TEST_TMPDIR/serve.out" 2> "$BATS_TEST_TMPDIR/serve.err" 3>&- &
   SERVE_PID=$!
@@ -412,20 +412,34 @@ PY
   TOK="$(link_token "$("$WB" url)")"
   fetch_board
   wb_shape board "$BATS_TEST_TMPDIR/resp.body"
-  # ideas-interim: the real model makes no idea card until its own change lands, so the served
-  # board and the fixture board are compared less their idea cards, here and in the last
-  # comparison of this test. The end-to-end test of the idea cards compares them whole again.
-  [ "$(bget 'len([c for c in d["cards"] if c["form"] != "idea"])')" = 13 ]
-  got="$(bget 'sorted((c["key"], c["stage"]) for c in d["cards"] if c["form"] != "idea")')"
-  want="$(jget "$WORKBOARD_DEMO/board.json" 'sorted((c["key"], c["stage"]) for c in d["cards"] if c["form"] != "idea")')"
+  [ "$(bget 'len(d["cards"])')" = 16 ]
+  got="$(bget 'sorted((c["key"], c["stage"]) for c in d["cards"])')"
+  want="$(jget "$WORKBOARD_DEMO/board.json" 'sorted((c["key"], c["stage"]) for c in d["cards"])')"
   [ "$got" = "$want" ]
   # every origin and mark the real model gives the demo's issues
   [ "$(bget 'sorted((c["number"], c["origin"]) for c in d["cards"] if c["form"] == "issue")')" = "[(11, 'teammate'), (12, 'outside'), (13, 'teammate'), (14, 'hand'), (22, 'session'), (25, 'hand')]" ]
   [ "$(bget '{k: d["health"][k] for k in ("stamps_ignored", "blocked", "blocked_linked", "blocked_clear", "needs_human")}')" = "{'stamps_ignored': 1, 'blocked': 2, 'blocked_linked': 2, 'blocked_clear': 1, 'needs_human': 1}" ]
   [ "$(bget '{c["number"]: c["blockers"] for c in d["cards"] if c["number"] in (13, 14)}')" = "{13: {'open': 1, 'total': 1}, 14: {'open': 0, 'total': 2}}" ]
   # the real model's board is the fixture board, whatever the clock
-  [ "$(bget '[c["key"] for c in d["cards"] if c["form"] != "idea"]')" = "$(jget "$WORKBOARD_DEMO/board.json" '[c["key"] for c in d["cards"] if c["form"] != "idea"]')" ]
+  [ "$(bget '[c["key"] for c in d["cards"]]')" = "$(jget "$WORKBOARD_DEMO/board.json" '[c["key"] for c in d["cards"]]')" ]
   run ! grep -q '^api graphql' "$GH_LOG"
+}
+
+@test "serve --fixture serves the three idea cards in board.json, workboard list prints none of them, and status prints the ideas line" {
+  wb_demo >/dev/null
+  $WB serve --port "$PORT" --fixture "$WORKBOARD_DEMO" > "$BATS_TEST_TMPDIR/serve.out" 2> "$BATS_TEST_TMPDIR/serve.err" 3>&- &
+  SERVE_PID=$!
+  up() { grep -q "^workboard: on http://127.0.0.1:$PORT/" "$BATS_TEST_TMPDIR/serve.out"; }
+  wait_for up
+  TOK="$(link_token "$("$WB" url)")"
+  fetch_board
+  wb_shape board "$BATS_TEST_TMPDIR/resp.body"
+  [ "$(bget '[(c["key"], c["stage"]) for c in d["cards"] if c["form"] == "idea"]')" = "[('octo-work-org/proj-one#d42', 'ideas'), ('octo-work-org/proj-one#d41', 'ideas'), ('octo-work-org/proj-one#d43', 'ideas')]" ]
+  [ "$(bget '[d["health"][k] for k in ("idea_cards", "ideas_parked", "ideas_cut")]')" = "[3, 1, 0]" ]
+  run -0 "$WB" list --dir "$WORKBOARD_DEMO/code/proj-one"
+  [[ "$output" == *"octo-work-org/proj-one#"* && "$output" != *"#d4"* ]]
+  run -0 "$WB" status
+  [[ "$output" == *$'\nideas: cards 3 · cut 0 · parked 1\n'* ]]
 }
 
 @test "workboard poll, local, who and inbox by hand print counts and no fixture title" {

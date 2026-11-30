@@ -161,15 +161,13 @@ EOF
   rejects board 'd["health"]["blocked"] = "1"' blocked
 }
 
-@test "checker: the Discussion and idea-count keys are optional until the board's last step" {
-  mutate github 'del d["discussions"]'
-  run wb_shape github "$BATS_TEST_TMPDIR/mut.json"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+@test "checker: a document without discussions or the three idea counts is rejected, naming the key; ideas_cut, kind and parked stay optional" {
+  rejects github 'del d["discussions"]' discussions
+  rejects board 'del d["health"]["idea_cards"]' idea_cards
+  rejects board 'del d["health"]["ideas_parked"]' ideas_parked
+  rejects board 'del d["health"]["ideas_cut"]' ideas_cut
   mutate github 'del d["repos"]["octo-work-org/proj-one"]["ideas_cut"]'
   run wb_shape github "$BATS_TEST_TMPDIR/mut.json"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-  mutate board 'del d["health"]["idea_cards"], d["health"]["ideas_parked"], d["health"]["ideas_cut"]'
-  run wb_shape board "$BATS_TEST_TMPDIR/mut.json"
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }
 

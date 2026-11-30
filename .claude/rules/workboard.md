@@ -29,7 +29,8 @@ run live. `notice` and `pane` do not exist.
 ## What a card is
 
 **A card is one deliverable: a thing that ends in a merged pull request or a
-closed issue.** It is not a session, a claim or a job. Five forms:
+closed issue.** It is not a session, a claim or a job. Six forms, and the
+sixth, `idea`, is the one card that is not a deliverable (below the table):
 
 | Form | Key | Exists because |
 | --- | --- | --- |
@@ -38,6 +39,21 @@ closed issue.** It is not a session, a claim or a job. Five forms:
 | `local` | `<owner>/<repo>@<worktree name>` | a worktree holds a session and is on a task, and nothing else claims it |
 | `queue` | `<owner>/<repo>~<id>` | an inbox row in state `waiting` or `taken` is linked to no issue card |
 | `bot` | `<owner>/<repo>+<login>` | a listed bot has open work there (`workboard-bots.md`) |
+| `idea` | `<owner>/<repo>#d<n>` | an open Discussion in a repository whose `ideas` key lets the reader ask for it |
+
+An `idea` card is a Discussion, not work: it stands in stage `ideas`, the
+page's Ideas column, and nothing else is ever in that stage. It carries every
+key a card has, empty where it has nothing (`body` is the empty string, `queue`
+null, `prs` empty), and two of its own, `kind` (`plan` when the category slug
+starts `plan`, else `idea`) and `parked` (it has the label). Nothing folds into
+it and `list` and the MCP tools leave it out: it cannot be taken, moved or
+closed, and the signed tool text names four stages. **No Discussion's body is
+read** (the request does not ask for it), so a private idea sits under its
+private repository's own key and the board holds only its title and metadata;
+that is also why `origin` is classified from an empty body. `needs-human` on
+an idea puts the card first in its column but not in `health.needs_human`,
+which counts issue cards only. The shape is `tests/helpers/workboard-shape.py`;
+`kind` and `parked` are on `idea` cards and no other.
 
 Folding, in this order: an own pull request whose `closes` names an issue card
 is drawn inside it; an inbox row linked to an issue card sets that card's
@@ -130,6 +146,15 @@ assigned and created, `all` and `label:<name>` one, `none` none);
 `github.build_query` has the field lists. Owner, name and label reach it only as
 JSON string literals. Over 50 open pull requests puts `more than 50 open pull
 requests; some are not shown` on the account. The real list's cost is unrecorded (one repository and the account: 2 points).
+**For a repository whose `ideas` is `mine` or `all` the request adds one
+alias, `ideas:`, the first 30 open Discussions newest-updated first (number,
+title, url, update time, author, association, category slug, label names, never
+a body); `mine` keeps the account's own. More than 30 open sets `ideas_cut` on
+the repository's entry and counts in `health.ideas_cut`. A repository with
+Discussions off answers an empty list, with no error path.** What this adds to
+the point cost has not been measured against the live API (the step that built
+it could not call it), so `next_interval` is unchecked for a repository with
+ideas on; measure once by hand before turning `ideas` on anywhere.
 
 **The budget rule.** `next_interval(cost, remaining, budget)` is `max(60,
 ceil(3600 * cost / budget))` seconds, doubled under 1,000 points remaining and
@@ -154,7 +179,8 @@ never a second repository, and the first group seen wins. The slug is the
 lowercased origin remote (`git_origin_slug`'s rule); one with no usable origin
 is counted in `skipped`. Per repository, git config
 `workboard.<owner/repo>.intake` (`mine` default, `all`, `label:<name>`, `none`),
-`.write`, `.take` (`ask` default, `auto`, `auto:<label>`), `.notify-lead` and `.bots`;
+`.write`, `.take` (`ask` default, `auto`, `auto:<label>`), `.notify-lead`, `.bots`
+and `.ideas` (`none` default, `mine`, `all`; a repository key beats the owner's);
 any other value is the default.
 
 **What it reads is git metadata, claim files through `claude-peer`, and the
@@ -248,8 +274,8 @@ gets that profile's link and tool key, and can read `/status.json` (counts,
 ages, the pinned account names). Not a sandbox: the strength of `denyguard`.
 
 **The page.** One file, no external resource. Text reaches the DOM only through
-`textContent`; a test greps for `innerHTML` and its kin. Five columns (Needs
-you, Inbox, Building, In review / CI, Merged · trial), an accordion under
+`textContent`; a test greps for `innerHTML` and its kin. Six columns (Needs
+you, Ideas, Inbox, Building, In review / CI, Merged · trial), an accordion under
 720 px; chips for All, each group, each working set and each repository of the
 chosen group, the choice in the URL fragment (`#g=<group>`, `#r=<repo name>` or
 `#s=<set>`) so a filtered view is a link. **A set view** shows the cards of the
