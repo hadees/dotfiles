@@ -1320,8 +1320,8 @@ tab_log() { grep -F "tab lead: " "$REPO/.git/claude-peer.log" 2>/dev/null || tru
   touch -t 202001010000 "$d/$keep" "$d/$gone"
   it2_row "$gone" id FAIL
   pane alpha
-  until_ok '[ ! -e "$d/$gone" ]'
-  [ -z "$(find "$d/$keep" -mtime +1)" ]
+  # the prune removes one and touches the other in either order: wait for both
+  until_ok '[ ! -e "$d/$gone" ] && [ -z "$(find "$d/$keep" -mtime +1)" ]'
   # no it2: nothing is removed
   printf '%s\n' "$TL_LEAD" >"$d/$gone"; touch -t 202001010000 "$d/$gone"
   CLAUDE_PEER_IT2=/nonexistent

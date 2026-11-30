@@ -450,6 +450,14 @@ raw_body() {
   done
 }
 
+@test "the shared memory keeps other repos' news from the operator" {
+  # A Lead passed on what other repositories' sessions told it about their
+  # own work (a tag, a merge, a finished step); none of it needed him.
+  local shared
+  shared="$(shared_memory_all | tr '\n' ' ' | tr -s ' ')"
+  grep -qF -- "Other repos' news is not for me" <<< "$shared" || { echo "shared memory: no other-repos'-news line"; false; }
+}
+
 @test "context-sonnet renders in every stub directory, keeps a short description, and carries its method" {
   local d b p
   for d in "${STUB_DIRS[@]}"; do
