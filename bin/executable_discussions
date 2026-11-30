@@ -229,7 +229,7 @@ def need_optin(*slugs):
     for slug in sorted(set(slugs)):
         if not opted(slug):
             owner = owner_of(slug)
-            die(6, "%s has not opted in (gh.%s.discussions); use that repository's own way" % (owner, owner))
+            die(6, "%s has not opted in (gh.%s.discussions when that key is set, else gh.%s.discussions); use that repository's own way" % (owner, slug.lower(), owner))
 
 
 # ---- the text rules, the same two as the board's origin.clean and origin.frame

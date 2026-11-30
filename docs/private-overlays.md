@@ -221,7 +221,9 @@ read. The tally is in `~/.local/state/gh-issue-stamp/`; `gh-doctor`'s
 `[gh "<owner>/<repo>"]` section (owner and repository in lower case). A
 repository's own key beats its owner's, `discussions = false` included, and
 that is how one repository of an owner opts in alone, or stays out while its
-owner is in:
+owner is in. Only `discussions` and the Ideas pane (`claude-peer`) read the
+per-repository keys; `gh()`'s private check, `gh-doctor`'s `private:` line and
+publicguard's refusal hint keep reading `gh.<owner>.private-issues`:
 
 ```gitconfig
 [gh "<owner>/<repo>"]

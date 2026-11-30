@@ -374,7 +374,7 @@ step${TAB}2${TAB}203${TAB}https://example.invalid/octo/private/issues/203" ]
   : > "$GIT_CONFIG_GLOBAL"
   go octo/private#d7
   [ "$status" -eq 6 ]
-  [ "$stderr" = "discussions: octo has not opted in (gh.octo.discussions); use that repository's own way" ]
+  [ "$stderr" = "discussions: octo has not opted in (gh.octo/private.discussions when that key is set, else gh.octo.discussions); use that repository's own way" ]
   [ ! -e "$GHSTUB/argv.log" ]
 }
 

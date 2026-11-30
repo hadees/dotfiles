@@ -69,10 +69,13 @@ true, or `gh.<owner>/<repo>.discussions` when that is set (a key only an
 overlay sets; the repository's own beats its owner's, `false` included), and
 exits 6; `list`, `show` and `setup` read anywhere. `home_of` reads
 `gh.<owner>/<repo>.private-issues` before `gh.<owner>.private-issues`, for the
-repository each verb is about. Why: the command deploys everywhere, and an
-owner whose side has not agreed must see no change; and an overlay owned by an
-owner whose other repositories have their own way opts in alone, without
-speaking for them. `docs/private-overlays.md` has the keys.
+repository each verb is about. Only this command and the Ideas pane
+(`claude-peer`) read the per-repository keys; `gh()`'s private check,
+`gh-doctor`'s `private:` line and publicguard's refusal hint keep reading
+`gh.<owner>.private-issues`. Why: the command deploys everywhere, and an
+owner whose side has not agreed must see no change; and so one repository can
+opt in without speaking for its owner's other repositories.
+`docs/private-overlays.md` has the keys.
 
 ## Everything goes through `publicguard`
 
@@ -132,10 +135,9 @@ public until the operator says so, so public issues for a Discussion that is
 not public are refused (a public parent that names a private Discussion is the
 leak the row exists to stop), and the opposite row stays as the other leak, a
 public Discussion commented with a private issue's URL. `--leave-discussion`
-elsewhere only skips the close. A plan about a public repository only is posted
-in the personal overlay, its issues beside it; a work-overlay plan's are in the
-work overlay, never in the personal one; a plan that would name the inside of
-both is two plans. A pull request in a public repository names no sub-issue
+elsewhere only skips the close. A plan is posted from the least public
+repository it names, in that repository's home (`home_of`), and its issues are
+filed beside it. A plan whose subject spans two homes is two plans. A pull request in a public repository names no sub-issue
 (Lead closes it after the merge).
 
 A sub-issue points into the Discussion (`### What and why` names its URL and

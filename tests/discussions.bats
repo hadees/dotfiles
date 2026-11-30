@@ -169,7 +169,7 @@ sent() { [ -f "$GHSTUB/in.log" ] && grep -qF -- "$1" "$GHSTUB/in.log"; }
               "duplicate d7 d8" "reopen d7" "resolve d7 d8" "setup --apply"; do
     d $args
     [ "$status" -eq 6 ] || { echo "$args: $status"; false; }
-    [ "$stderr" = "discussions: octo has not opted in (gh.octo.discussions); use that repository's own way" ]
+    [[ "$stderr" == "discussions: octo has not opted in (gh.octo/"*".discussions when that key is set, else gh.octo.discussions); use that repository's own way" ]]
   done
   absent test -e "$GHSTUB/argv.log"
   mk list octo demo '[{"number": 1, "title": "One"}]'
@@ -190,7 +190,7 @@ sent() { [ -f "$GHSTUB/in.log" ] && grep -qF -- "$1" "$GHSTUB/in.log"; }
   [ "$status" -eq 0 ]
   d park octo/other#d7 why
   [ "$status" -eq 6 ]
-  [ "$stderr" = "discussions: octo has not opted in (gh.octo.discussions); use that repository's own way" ]
+  [ "$stderr" = "discussions: octo has not opted in (gh.octo/other.discussions when that key is set, else gh.octo.discussions); use that repository's own way" ]
   git config --global gh.octo.discussions true
   git config --global gh.octo/demo.discussions false
   d park d7 why

@@ -10,7 +10,7 @@ verb=${1:-}
 tab=$(printf '\t')
 rc=${DISCUSSIONS_STUB_EXIT:-0}
 if [ "$rc" -ne 0 ]; then
-  [ "$rc" -ne 6 ] || echo "discussions: octo has not opted in (gh.octo.discussions); use that repository's own way" >&2
+  [ "$rc" -ne 6 ] || echo "discussions: octo has not opted in (gh.octo/demo.discussions when that key is set, else gh.octo.discussions); use that repository's own way" >&2
   exit "$rc"
 fi
 # the <ref> of a verb that takes one is its first argument
