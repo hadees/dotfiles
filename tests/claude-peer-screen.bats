@@ -1211,6 +1211,7 @@ ideas_open() {
 @test "ideas: fzf at 80x24 lists a Discussion no card names with the state on GitHub among the ideas, a parked one last, every row whole and lined up" {
   need tmux fzf
   git config claude-peer.discussions-ttl 120
+  git config gh.octo.discussions true
   local list=$BATS_TEST_TMPDIR/list.tsv
   printf 'open\tidea\t-\tocto/private#d1\t%s\town\tShow ideas by repository\thttps://example.invalid/d/1\t-\n' "$(( $(date +%s) - 10800 - 300 ))" >"$list"
   printf 'parked\tidea\t-\tocto/private#d3\t%s\town\tWake the queue from a hook\thttps://example.invalid/d/3\t-\n' "$(( $(date +%s) - 3600 ))" >>"$list"
