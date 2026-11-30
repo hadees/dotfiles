@@ -534,7 +534,7 @@ assert (h["blocked"], h["blocked_linked"], h["blocked_clear"], h["needs_human"])
 assert C[K(1)]["blockers"] == {"open": 1, "total": 1} and C[K(3)]["blockers"] is None'
 }
 
-@test "demo inputs at --now 1800000000: the scenario's thirteen cards, flags and orders, and agreement with demo/board.json" {
+@test "demo inputs at --now 1800000000: the scenario's sixteen cards, flags and orders, and agreement with demo/board.json" {
   wb_demo >/dev/null
   d="$WORKBOARD_DEMO"
   run $WB_PY "$WORKBOARD_LIBEXEC/model.py" --github "$d/github.json" --local "$d/local.json" --who "$d/who.json" \
@@ -550,6 +550,7 @@ want = json.load(open(sys.argv[2]))
 assert want.pop("rev") == 1 and want.pop("build") == "fixture"
 P1, P2 = "octo-work-org/proj-one", "octo-personal/proj-two"
 scenario = [
+    (P1 + "#d42", "idea", "ideas"), (P1 + "#d41", "idea", "ideas"), (P1 + "#d43", "idea", "ideas"),
     (P1 + "~Q1", "queue", "inbox"), (P1 + "#12", "issue", "inbox"), (P1 + "~Q3", "queue", "inbox"),
     (P1 + "#11", "issue", "inbox"), (P2 + "#25", "issue", "building"), (P1 + "@agent-1", "local", "building"),
     (P1 + "@agent-2", "local", "building"), (P1 + "#13", "issue", "building"), (P1 + "+renovate", "bot", "review"),
@@ -561,13 +562,38 @@ assert [c["key"] for c in got["cards"] if c["unattended"]] == [P1 + "#13"]
 assert {c["key"]: c["trial_day"] for c in got["cards"] if c["trial_day"] is not None} == {P2 + "#22": 3, P2 + "#24": 2}
 assert [n["id"] for n in got["needs"]] == ["s:default:4102", "s:personal:4202"]
 assert [n["card"] for n in got["needs"]] == [P1 + "#14", None]
-assert got["health"]["unjoined"] == 1 and got["health"]["cards"] == 13 and got["health"]["stale_jobs"] == 1
+assert got["health"]["unjoined"] == 1 and got["health"]["cards"] == 16 and got["health"]["stale_jobs"] == 1
 assert (got["health"]["bot_cards"], got["health"]["bot_prs_cut"]) == (1, 0)
+assert (got["health"]["idea_cards"], got["health"]["ideas_parked"], got["health"]["ideas_cut"]) == (3, 1, 0)
+assert got["health"]["needs_human"] == 1 and all(c["takeable"] == "no" and not c["in_needs"] for c in got["cards"][:3])
 assert P1 + "#30" not in [c["key"] for c in got["cards"]]
 assert [c["number"] for c in got["cards"] if c["form"] == "bot"] == [30]
 assert got == want, [k for k in want if got[k] != want[k]]
 PY
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "ideas: each open Discussion is one idea card in stage ideas, ordered, with kind and parked, and joins nothing" {
+  board 'def disc(n, **kw):
+    d = {"slug": S, "number": n, "title": "Fixture discussion %d" % n, "url": "https://example.invalid/d/%d" % n,
+         "updated_at": NOW - n, "author": "work-acct", "author_kind": "User", "association": "MEMBER",
+         "category": "ideas", "labels": []}
+    d.update(kw); return d
+g["discussions"] = [disc(1, labels=["parked"]), disc(2), disc(3, category="plans-2026", labels=["needs-human"]),
+                    disc(4, updated_at=NOW - 1), disc(5, author="colleague-a", association="NONE")]
+g["repos"][S]["ideas_cut"] = True
+issue(1); qrow("Q1", issue=1); issue(30, labels=["needs-human"])
+wt("w1", branch="d1", claim={"task": "x", "label": "Lead", "by": "Lead"})'
+  check 'ideas = [c for c in b["cards"] if c["form"] == "idea"]
+assert [c["key"] for c in ideas] == [S + "#d" + n for n in "34251"] and keys[:5] == [c["key"] for c in ideas]
+assert [c["kind"] for c in ideas] == ["plan", "idea", "idea", "idea", "idea"]
+assert [c["parked"] for c in ideas] == [False] * 4 + [True]
+assert all(c["stage"] == "ideas" and c["takeable"] == "no" and not c["in_needs"] and c["body"] == "" and c["queue"] is None
+           and c["prs"] == [] and c["holders"] == [] and c["blockers"] is None for c in ideas)
+assert [c["mine"] for c in ideas] == [True, True, True, False, True] and C[S + "#d5"]["origin"] == "outside"
+assert not any(c["stage"] == "ideas" for c in b["cards"] if c["form"] != "idea")
+h = b["health"]
+assert (h["idea_cards"], h["ideas_parked"], h["ideas_cut"], h["needs_human"], h["cards"]) == (5, 1, 1, 1, 7)'
 }
 
 @test "bots: a bot with pull requests and no dashboard gets one card with the list link, number null, in review" {

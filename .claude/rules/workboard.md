@@ -22,14 +22,13 @@ tool deploys on macOS only** (`.chezmoiignore`).
 
 **What exists today.** The read side, tested alone and together in
 `tests/workboard-e2e.bats`, and the plug-ins `verbs`, `mcp_endpoint` and
-`service` (what a session may write, the MCP tools, the LaunchAgent:
-`workboard-verbs.md`), tested alone and in `tests/workboard-e2e-writes.bats`. Nothing has
+`service` (`workboard-verbs.md`), tested alone and in `tests/workboard-e2e-writes.bats`. Nothing has
 run live. `notice` and `pane` do not exist.
 
 ## What a card is
 
 **A card is one deliverable: a thing that ends in a merged pull request or a
-closed issue.** It is not a session, a claim or a job. Five forms:
+closed issue.** It is not a session, a claim or a job. Six forms:
 
 | Form | Key | Exists because |
 | --- | --- | --- |
@@ -38,6 +37,7 @@ closed issue.** It is not a session, a claim or a job. Five forms:
 | `local` | `<owner>/<repo>@<worktree name>` | a worktree holds a session and is on a task, and nothing else claims it |
 | `queue` | `<owner>/<repo>~<id>` | an inbox row in state `waiting` or `taken` is linked to no issue card |
 | `bot` | `<owner>/<repo>+<login>` | a listed bot has open work there (`workboard-bots.md`) |
+| `idea` | `<owner>/<repo>#d<n>` | an open Discussion (`workboard-ideas.md`) |
 
 Folding, in this order: an own pull request whose `closes` names an issue card
 is drawn inside it; an inbox row linked to an issue card sets that card's
@@ -129,7 +129,7 @@ the default branch and the issues its `intake` selects (`mine` is two lists,
 assigned and created, `all` and `label:<name>` one, `none` none);
 `github.build_query` has the field lists. Owner, name and label reach it only as
 JSON string literals. Over 50 open pull requests puts `more than 50 open pull
-requests; some are not shown` on the account. The real list's cost is unrecorded (one repository and the account: 2 points).
+requests; some are not shown` on the account. An `ideas` repository adds an alias (`workboard-ideas.md`).
 
 **The budget rule.** `next_interval(cost, remaining, budget)` is `max(60,
 ceil(3600 * cost / budget))` seconds, doubled under 1,000 points remaining and
@@ -154,7 +154,7 @@ never a second repository, and the first group seen wins. The slug is the
 lowercased origin remote (`git_origin_slug`'s rule); one with no usable origin
 is counted in `skipped`. Per repository, git config
 `workboard.<owner/repo>.intake` (`mine` default, `all`, `label:<name>`, `none`),
-`.write`, `.take` (`ask` default, `auto`, `auto:<label>`), `.notify-lead` and `.bots`;
+`.write`, `.take` (`ask` default, `auto`, `auto:<label>`), `.notify-lead`, `.bots`, `.ideas`;
 any other value is the default.
 
 **What it reads is git metadata, claim files through `claude-peer`, and the
@@ -248,8 +248,8 @@ gets that profile's link and tool key, and can read `/status.json` (counts,
 ages, the pinned account names). Not a sandbox: the strength of `denyguard`.
 
 **The page.** One file, no external resource. Text reaches the DOM only through
-`textContent`; a test greps for `innerHTML` and its kin. Five columns (Needs
-you, Inbox, Building, In review / CI, Merged · trial), an accordion under
+`textContent`; a test greps for `innerHTML` and its kin. Six columns (Needs
+you, Ideas, Inbox, Building, In review / CI, Merged · trial), an accordion under
 720 px; chips for All, each group, each working set and each repository of the
 chosen group, the choice in the URL fragment (`#g=<group>`, `#r=<repo name>` or
 `#s=<set>`) so a filtered view is a link. **A set view** shows the cards of the
@@ -267,8 +267,8 @@ session is a filled dot, a job a ring (grey when stale); a click on a dot posts
 the board dims, after 30 s it says "not updating since", and a changed `build`
 reloads it. Needs you draws a card only through a `needs` entry and counts
 `needs.length`. The trial length is **a constant of 7 in the page**: the board has no such field, so it is wrong when `workboard.trial-days` is set
-otherwise. Looked at by hand in headless Chrome on the fixture board; not
-looked at: the light scheme, a click, the silent states.
+otherwise. Seen only in headless Chrome on the fixture board: not the light
+scheme, a click or the silent states.
 
 ## Verbs and the plug-in interface
 

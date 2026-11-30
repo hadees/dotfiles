@@ -25,9 +25,10 @@ DEFAULT_BUDGET = 1200
 TIMEOUT = 20
 OPEN_LIMIT = 50
 BOT_PR_LIMIT = 30
+IDEA_LIMIT = 30
 TOO_MANY = "more than %d open pull requests; some are not shown" % OPEN_LIMIT
 LOW = "rate budget low"
-KEYS = ["v", "accounts", "repos", "issues", "prs"]
+KEYS = ["v", "accounts", "repos", "issues", "prs", "discussions"]
 
 _TOKENS = {}  # account -> token, in memory only
 _LOGINS = {}  # account -> login, in memory only
@@ -130,6 +131,10 @@ def build_query(repos: list) -> str:
             for k, bot in enumerate(bots):
                 body.append("bot_issues_%d: issues(first: 3, filterBy: {createdBy: %s, states: OPEN}, %s) { nodes { %s } }"
                             % (k, json.dumps(bot + "[bot]"), order, issue))
+        if r.get("ideas") in ("mine", "all"):
+            body.append("ideas: discussions(first: %d, states: [OPEN], %s) { totalCount nodes { number title url "
+                        "updatedAt author { login __typename } authorAssociation category { slug name } "
+                        "labels(first: 10) { nodes { name } } } }" % (IDEA_LIMIT, order))
         parts.append("r%d: repository(owner: %s, name: %s) { %s }"
                      % (i, json.dumps(owner), json.dumps(name), " ".join(body)))
     parts.append("}")
@@ -166,7 +171,7 @@ def normalize(account: str, login: str, response: dict, repos: list) -> dict:
     acct = {"login": login, "cost": rate.get("cost", 0), "remaining": rate.get("remaining", 0), "error": None}
     if (viewer.get("open") or {}).get("totalCount", 0) > OPEN_LIMIT:
         acct["error"] = TOO_MANY
-    out = {"accounts": {account: acct}, "repos": {}, "issues": [], "prs": []}
+    out = {"accounts": {account: acct}, "repos": {}, "issues": [], "prs": [], "discussions": []}
 
     seen = set()
     for state, key in (("OPEN", "open"), ("MERGED", "merged")):
@@ -212,6 +217,18 @@ def normalize(account: str, login: str, response: dict, repos: list) -> dict:
                     "updated_at": _epoch(p.get("updatedAt")), "merged_at": None,
                     "review": p.get("reviewDecision") or "NONE", "merge": p.get("mergeStateStatus") or "UNKNOWN",
                     "checks": _checks(p), "bot": login_l, "closes": []})
+        if r.get("ideas") in ("mine", "all"):
+            out["repos"][r["slug"]]["ideas_cut"] = (node.get("ideas") or {}).get("totalCount", 0) > IDEA_LIMIT
+            for d in _nodes(node.get("ideas")):
+                who = origin.facts(d)
+                if r["ideas"] == "mine" and (who["author"] or "").lower() != login.lower():
+                    continue
+                out["discussions"].append({
+                    "slug": r["slug"], "number": d["number"], "title": d["title"], "url": d["url"],
+                    "updated_at": _epoch(d.get("updatedAt")), "author": who["author"],
+                    "author_kind": who["author_kind"], "association": who["association"],
+                    "category": (d.get("category") or {}).get("slug") or "",
+                    "labels": [l["name"] for l in _nodes(d.get("labels"))]})
         found = {}
         for key in ["assigned", "created", "issues"] + ["bot_issues_%d" % k for k in range(len(bots))]:
             for n in _nodes(node.get(key)):
@@ -291,7 +308,8 @@ def _carry(prior: dict, account: str, repos: list, error: Optional[str] = None) 
         out_repos[s] = r
     return {"accounts": {account: a}, "repos": out_repos,
             "issues": [i for i in prior.get("issues") or [] if i["slug"] in slugs],
-            "prs": [p for p in prior.get("prs") or [] if p["slug"] in slugs]}
+            "prs": [p for p in prior.get("prs") or [] if p["slug"] in slugs],
+            "discussions": [d for d in prior.get("discussions") or [] if d["slug"] in slugs]}
 
 
 def _fetch(account: str, repos: list, prior: dict, budget: int, now: float) -> dict:
@@ -330,7 +348,7 @@ def poll(local: dict, prior: Optional[dict], budget: int, now: float, only: Opti
     by_account = {}
     for r in local["repos"]:
         by_account.setdefault(r["account"], []).append(r)
-    doc = {"v": 1, "accounts": {}, "repos": {}, "issues": [], "prs": []}
+    doc = {"v": 1, "accounts": {}, "repos": {}, "issues": [], "prs": [], "discussions": []}
     for account, repos in by_account.items():
         if only is not None and account not in only:
             part = _carry(prior, account, repos)
@@ -340,6 +358,7 @@ def poll(local: dict, prior: Optional[dict], budget: int, now: float, only: Opti
         doc["repos"].update(part["repos"])
         doc["issues"] += part["issues"]
         doc["prs"] += part["prs"]
+        doc["discussions"] += part["discussions"]
     return doc
 
 

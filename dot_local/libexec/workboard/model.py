@@ -20,7 +20,7 @@ from typing import Optional
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import origin
 
-STAGES = ("inbox", "building", "review", "landed")
+STAGES = ("ideas", "inbox", "building", "review", "landed")
 NO_WHO = {"v": 1, "fetched_at": None, "sources": {"panel": "down", "jobs": "off"}, "rows": []}
 NO_INBOX = {"v": 1, "fetched_at": None, "source": "none", "errors": {}, "rows": []}
 
@@ -63,6 +63,8 @@ def _score(card: dict) -> float:
 
 
 def _stage(card: dict, login: Optional[str], assignees: list) -> str:
+    if card["form"] == "idea":
+        return "ideas"
     prs = card["prs"]
     if any(p["state"] == "OPEN" and not p["draft"] and p["review"] != "CHANGES_REQUESTED" for p in prs):
         return "review"
@@ -79,6 +81,8 @@ def _stage(card: dict, login: Optional[str], assignees: list) -> str:
 
 def _sort_key(card: dict):
     stage = STAGES.index(card["stage"])
+    if card["stage"] == "ideas":
+        return (stage, card["parked"], "needs-human" not in card["labels"], -card["updated_at"], card["key"])
     if card["stage"] == "inbox":
         q = card["queue"]
         if q and q["order"] is not None:
@@ -133,6 +137,14 @@ def build_board(github: dict, local: dict, who: dict, inbox: dict, trial_days: i
             add(i["slug"], "issue", key, i["number"], i["title"], i["url"], i["author"], list(i["labels"]),
                 i["body"], i["updated_at"], [_pr(p) for p in i["prs"]], kind, i.get("blockers"))
             assignees[key] = i["assignees"]
+    for d in github.get("discussions", []):  # open Discussions: github.py has applied `mine`, so every one is a card
+        if d["slug"] in repo_of:
+            kind, _ = origin.classify({"author": d["author"], "author_kind": d["author_kind"],
+                                       "association": d["association"], "body": ""}, login_of(d["slug"]))
+            card = add(d["slug"], "idea", "%s#d%d" % (d["slug"], d["number"]), d["number"], d["title"], d["url"],
+                       d["author"], list(d["labels"]), "", d["updated_at"], [], kind)
+            card["kind"] = "plan" if d["category"].startswith("plan") else "idea"
+            card["parked"] = "parked" in d["labels"]
     bot_prs = {}  # (slug, login) -> a bot's pull request rows, kept out of the pr cards
     for p in github["prs"]:
         slug = p["slug"]
@@ -287,6 +299,7 @@ def build_board(github: dict, local: dict, who: dict, inbox: dict, trial_days: i
     blocked = [c for c in ordered if c["form"] == "issue" and "blocked" in c["labels"]]
     errors = sum(1 for s in repo_of if github["repos"].get(s, {}).get("error"))
     cut = sum(1 for s in repo_of if github["repos"].get(s, {}).get("bot_prs_cut"))
+    ideas_cut = sum(1 for s in repo_of if github["repos"].get(s, {}).get("ideas_cut"))
     used = {r["account"] for r in repos}
     panel_at = who["fetched_at"]
     groups = []
@@ -309,7 +322,10 @@ def build_board(github: dict, local: dict, who: dict, inbox: dict, trial_days: i
             "blocked_clear": sum(1 for c in blocked if c["blockers"] and c["blockers"]["total"] > 0
                                  and c["blockers"]["open"] == 0),
             "needs_human": sum(1 for c in ordered if c["form"] == "issue" and "needs-human" in c["labels"]),
-            "bot_cards": sum(1 for c in ordered if c["form"] == "bot"), "bot_prs_cut": cut},
+            "bot_cards": sum(1 for c in ordered if c["form"] == "bot"), "bot_prs_cut": cut,
+            "idea_cards": sum(1 for c in ordered if c["form"] == "idea"),
+            "ideas_parked": sum(1 for c in ordered if c["form"] == "idea" and c["parked"]),
+            "ideas_cut": ideas_cut},
         "groups": groups,
         "repos": [{"slug": r["slug"], "name": r["name"], "group": r["group"], "intake": r["intake"],
                    "write": r["write"]} for r in repos],
