@@ -21,7 +21,7 @@ setup() {
   export HOME="$T/home"
   mkdir -p "$HOME" "$T/ghs"
   export GIT_CONFIG_GLOBAL="$HOME/.gitconfig" GIT_CONFIG_NOSYSTEM=1
-  export GHSTUB="$T/ghs" GHFIX="$ROOT/tests/fixtures/discussions"
+  export GHSTUB="$T/ghs" GHFIX="$ROOT/tests/fixtures/discussions" DISCUSSIONS_PLANS="$T/plans"
   export DISCUSSIONS_GH="$T/gh"
   export DISCUSSIONS_PUBLICGUARD="$ROOT/tests/helpers/publicguard-stub"
   export DISCUSSIONS_ISSUE_PRACTICE="$ROOT/bin/executable_issue-practice"
@@ -718,7 +718,7 @@ print(json.dumps([l.rstrip("\n").split("\t") for l in sys.stdin if l.strip()]))'
   "$PY" -I -B -c 'import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1], feature_version=(3,9))' "$T/prog.py"
   run grep -E '^(import|from) ' "$T/prog.py"
   [ "$status" -eq 0 ]
-  [ "$(sed 's/^import //' <<< "$output" | paste -sd' ' -)" = "argparse calendar hashlib json os re subprocess sys time unicodedata" ]
+  [ "$(sed 's/^import //' <<< "$output" | paste -sd' ' -)" = "argparse calendar glob hashlib json os re subprocess sys tempfile time unicodedata" ]
 }
 
 @test "no real account, organisation, repository or home path in the program or its test" {

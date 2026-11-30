@@ -25,7 +25,7 @@ setup() {
   export HOME="$T/home"
   mkdir -p "$HOME" "$T/ghs"
   export GIT_CONFIG_GLOBAL="$HOME/.gitconfig" GIT_CONFIG_NOSYSTEM=1
-  export GHSTUB="$T/ghs" GHFIX="$ROOT/tests/fixtures/discussions"
+  export GHSTUB="$T/ghs" GHFIX="$ROOT/tests/fixtures/discussions" DISCUSSIONS_PLANS="$T/plans"
   export DISCUSSIONS_GH="$T/gh" DISCUSSIONS_PACE=0 DISCUSSIONS_PART_MAX=400
   export DISCUSSIONS_PUBLICGUARD="$ROOT/tests/helpers/publicguard-stub"
   export DISCUSSIONS_ISSUE_PRACTICE="$ROOT/bin/executable_issue-practice"
@@ -221,6 +221,9 @@ ncomments() {
   "$PY" -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["data"]["repository"]["discussion"]["comments"]["nodes"]))' "$GHSTUB/disc-octo-private-${1:-7}.json"
 }
 
+# cp7 <rev> [<n>]: where the copy of that revision of octo/private#d<n> (7) goes (the key is the first 6 hex of the sha256 of the slug)
+cp7() { printf '%s/private/plan-%s-d%s-r%s.md' "$T/plans" "$(printf 'octo/private' | shasum -a 256 | cut -c1-6)" "${2:-7}" "$1"; }
+
 # post a plan to octo/private#d7 with no idea file
 post7() { d post --ref octo/private#d7 --plan "${1:-$FX/plan.md}"; }
 
@@ -228,7 +231,7 @@ post7() { d post --ref octo/private#d7 --plan "${1:-$FX/plan.md}"; }
   mk octo private 7
   post7
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'octo/private#d7\thttps://example.invalid/octo/private/7\tupdated\nplan\tr1\t3\tposted')" ]
+  [ "$output" = "$(printf 'octo/private#d7\thttps://example.invalid/octo/private/7\tupdated\nplan\tr1\t3\tposted\t%s' "$(cp7 1)")" ]
   [ "$(seq)" = "$(printf 'add\nadd\nadd\nadd\nupdate DCX_1')" ]
   for pair in 0:summary 1:part-1 2:part-2 3:part-3; do
     cbody "${pair%%:*}" > "$T/got"
@@ -281,7 +284,7 @@ print("# Plan: fence\n\n## Sign-off\n\n1. Yes.\n\n" + words.strip() + "\n\n```\n
   rm -f "$GHSTUB/in.log"
   post7
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'octo/private#d7\thttps://example.invalid/octo/private/7\tunchanged\nplan\tr1\t3\tunchanged')" ]
+  [ "$output" = "$(printf 'octo/private#d7\thttps://example.invalid/octo/private/7\tunchanged\nplan\tr1\t3\tunchanged\t%s' "$(cp7 1)")" ]
   absent sent mutation
 }
 
@@ -292,7 +295,7 @@ print("# Plan: fence\n\n## Sign-off\n\n1. Yes.\n\n" + words.strip() + "\n\n```\n
   rm -f "$GHSTUB/in.log"
   post7 "$T/plan2.md"
   [ "$status" -eq 0 ]
-  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r2${TAB}3${TAB}posted" ]
+  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r2${TAB}3${TAB}posted${TAB}$(cp7 2)" ]
   [ "$(seq)" = "$(printf 'update DCX_3\nupdate DCX_1')" ]
   cbody 0 | grep -q 'Revision 2: 759 characters in 3 parts'
   cbody 0 | grep -q 'rev=2 parts=3 chars=759'
@@ -305,14 +308,14 @@ print("# Plan: fence\n\n## Sign-off\n\n1. Yes.\n\n" + words.strip() + "\n\n```\n
   head -16 "$FX/plan.md" > "$T/short.md"
   post7 "$T/short.md"
   [ "$status" -eq 0 ]
-  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r2${TAB}1${TAB}posted" ]
+  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r2${TAB}1${TAB}posted${TAB}$(cp7 2)" ]
   for i in 2 3; do
     [ "$(cbody "$i")" = "$(printf '<!-- discussions:plan-part v1 retired -->\n_Not used by the plan'"'"'s current revision._')" ]
   done
   held | cmp - "$T/short.md"
   post7
   [ "$status" -eq 0 ]
-  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r3${TAB}3${TAB}posted" ]
+  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r3${TAB}3${TAB}posted${TAB}$(cp7 3)" ]
   [ "$(ncomments)" -eq 4 ]
   for pair in 1:part-1 2:part-2 3:part-3; do
     cbody "${pair%%:*}" > "$T/got"
@@ -332,7 +335,7 @@ print("# Plan: fence\n\n## Sign-off\n\n1. Yes.\n\n" + words.strip() + "\n\n```\n
   cbody 0 | grep -q 'rev=1 '
   post7 "$T/plan2.md"
   [ "$status" -eq 0 ]
-  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r2${TAB}3${TAB}posted" ]
+  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r2${TAB}3${TAB}posted${TAB}$(cp7 2)" ]
   cbody 0 | grep -q 'rev=2 '
   held | cmp - "$T/plan2.md"
 }
@@ -363,7 +366,7 @@ print("# Plan: fence\n\n## Sign-off\n\n1. Yes.\n\n" + words.strip() + "\n\n```\n
   held | cmp - "$T/quote.md"
   post7 "$T/quote.md"
   [ "$status" -eq 0 ]
-  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r1${TAB}$(sed -n 2p <<< "$output" | cut -f3)${TAB}unchanged" ]
+  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r1${TAB}$(sed -n 2p <<< "$output" | cut -f3)${TAB}unchanged${TAB}$(cp7 1)" ]
 }
 
 @test "read_plan: each way a plan fails to verify has its word" {
@@ -422,7 +425,7 @@ print(json.dumps({"comments": [{"body": b, "editor": "octo"} for b in bodies]}))
   mk octo private 7 "$(cat "$T/spec.json")"
   GHSTUB_PAGE=2 post7
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'octo/private#d7\thttps://example.invalid/octo/private/7\tupdated\nplan\tr1\t3\tunchanged')" ]
+  [ "$output" = "$(printf 'octo/private#d7\thttps://example.invalid/octo/private/7\tupdated\nplan\tr1\t3\tunchanged\t%s' "$(cp7 1)")" ]
   absent sent Comment
   grep -q '"c": "2"' "$GHSTUB/in.log"
 }
@@ -472,7 +475,7 @@ print(json.dumps({"comments": [{"body": b, "editor": "octo"} for b in bodies]}))
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
   [ "$(sed -n 1p <<< "$output")" = "octo/private#d101${TAB}https://example.invalid/new/101${TAB}created" ]
-  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r1${TAB}3${TAB}posted" ]
+  [ "$(sed -n 2p <<< "$output")" = "plan${TAB}r1${TAB}3${TAB}posted${TAB}$T/plans/demo/plan-$(key7)-d101-r1.md" ]
   sent addLabelsToLabelable
   held 101 | cmp - "$FX/plan.md"
   [ "$(cbody 0 101 | head -1)" = "### Plan summary" ]
@@ -538,4 +541,147 @@ catof() {
   repo '[["general", "General"]]'
   d post "$T/idea.md" --plan "$FX/plan.md"
   [ "$stderr" = "discussions: no Plans category in octo/private; posted in General" ]
+}
+
+# ---- discussions plan: reading it back, and the local copy ----------------------
+
+# fxspec <how>: the fixture plan's four comments as a Discussion spec for `mk`, spoiled one way.
+fxspec() {
+  "$PY" -c '
+import json, sys
+fx, how = sys.argv[1:3]
+raw = [open("%s/%s.md" % (fx, n)).read()[:-1] for n in ("summary", "part-1", "part-2", "part-3")]
+cs = [{"body": b, "editor": "octo"} for b in raw]
+if how == "missing": del cs[2]
+if how == "twice": cs.append(dict(cs[2]))
+if how == "stranger": cs[2]["editor"] = "stranger"
+if how == "altered": cs[2]["body"] += "x"
+if how == "noplan": cs = [{"body": "\n".join(raw[0].split("\n")[:-1])}]
+if how == "nosummary": cs = cs[1:]
+spec = {"comments": cs}
+if how == "concerns": spec["body"] = "Concerns: octo/Demo.Repo\n\nB"
+if how == "traversal": spec["body"] = "Concerns: ../..\n\nB"
+print(json.dumps(spec))' "$FX" "$1"
+}
+
+key7() { printf 'octo/private' | shasum -a 256 | cut -c1-6; }
+
+@test "plan: a verified read writes the copy named for its revision and prints only its path" {
+  mk octo private 7 "$(fxspec ok)"
+  d plan octo/private#d7
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cp7 1)" ]
+  [ -z "$stderr" ]
+  cmp "$(cp7 1)" "$FX/plan.md"
+  [ "$(ls -A "$T/plans/private")" = "$(basename "$(cp7 1)")" ]
+}
+
+@test "plan: the directory follows the Concerns line, made safe, and falls back to the Discussion's repository" {
+  mk octo private 7 "$(fxspec concerns)"
+  d plan octo/private#d7
+  [ "$status" -eq 0 ]
+  [ "$output" = "$T/plans/demo.repo/plan-$(key7)-d7-r1.md" ]
+  mk octo private 9 "$(fxspec traversal)"
+  d plan octo/private#d9
+  [ "$status" -eq 0 ]
+  [ "$(dirname "$output")" = "$T/plans/-" ]
+}
+
+@test "plan: a second read writes nothing, and a copy that differs is replaced with one line" {
+  mk octo private 7 "$(fxspec ok)"
+  d plan octo/private#d7
+  before="$(ls -i "$(cp7 1)")"
+  d plan octo/private#d7
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "$(ls -i "$(cp7 1)")" = "$before" ]
+  printf 'old\n' > "$(cp7 1)"
+  d plan octo/private#d7
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cp7 1)" ]
+  [ "$stderr" = "discussions: replaced a differing copy $(cp7 1)" ]
+  cmp "$(cp7 1)" "$FX/plan.md"
+}
+
+@test "plan: GitHub not read prints the newest copy with exit 7 and one line; no copy is exit 1" {
+  mkdir -p "$T/plans/private" "$T/plans/other"
+  for f in "private/plan-$(key7)-d7-r1.md" "private/plan-$(key7)-d7-r2.md" "other/plan-$(key7)-d7-r10.md" "private/plan-$(key7)-d8-r11.md" "private/plan-ffffff-d7-r12.md"; do
+    echo x > "$T/plans/$f"
+  done
+  DISCUSSIONS_GH=/nonexistent d plan octo/private#d7
+  [ "$status" -eq 7 ]
+  [ "$output" = "$T/plans/other/plan-$(key7)-d7-r10.md" ]
+  [ "$stderr" = "discussions: could not read octo/private#d7; the copy is revision 10 and may be behind" ]
+  DISCUSSIONS_GH=/nonexistent d plan octo/private#d9
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ "$stderr" = "discussions: could not read octo/private#d9 and this machine has no copy of its plan" ]
+}
+
+@test "plan: each way a plan fails to verify is exit 1, writes nothing, and names the copy to post again" {
+  for how in "missing:a part is missing" "twice:a part is there twice" "stranger:a comment was last edited by another account" "altered:the text does not match its sha256"; do
+    mk octo private 7 "$(fxspec "${how%%:*}")"
+    d plan octo/private#d7
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+    [ "$stderr" = "discussions: the plan on octo/private#d7 does not verify (${how#*:}); this machine has no copy to post again" ]
+    [ ! -e "$T/plans" ]
+  done
+  mkdir -p "$T/plans/private"
+  echo x > "$T/plans/private/plan-$(key7)-d7-r3.md"
+  d plan octo/private#d7
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "discussions: the plan on octo/private#d7 does not verify (the text does not match its sha256); post the newest local copy again: discussions post --ref octo/private#d7 --plan $T/plans/private/plan-$(key7)-d7-r3.md" ]
+}
+
+@test "plan: a Discussion with no plan, or a summary with none after it, is exit 1" {
+  mk octo private 7 "$(fxspec noplan)"
+  d plan octo/private#d7
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "discussions: octo/private#d7 holds no plan" ]
+  mk octo private 8 "$(fxspec nosummary)"
+  d plan octo/private#d8
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "discussions: octo/private#d8 holds no plan" ]
+  [ ! -e "$T/plans" ]
+}
+
+@test "plan: reads for an owner that has not opted in" {
+  git config --global --unset gh.octo.discussions
+  mk octo private 7 "$(fxspec ok)"
+  d plan octo/private#d7
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cp7 1)" ]
+}
+
+@test "show prints the plan line after the summary and no line of a part" {
+  mk octo private 7 "$(fxspec ok)"
+  d show octo/private#d7
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^comment by this account' <<< "$output")" -eq 1 ]
+  [[ "$output" == *"plan: r1, 3 parts, 758 characters; read it with: discussions plan octo/private#d7"* ]]
+  absent grep -q 'part 1 of' <<< "$output"
+}
+
+@test "post then plan gives the path post printed, and the copy is the canonical plan" {
+  mk octo private 7
+  post7
+  printed="$(sed -n 2p <<< "$output" | cut -f5)"
+  cmp "$printed" "$FX/plan.md"
+  rm -rf "$T/plans"
+  d plan octo/private#d7
+  [ "$output" = "$printed" ]
+  cmp "$printed" "$FX/plan.md"
+}
+
+@test "post --dry-run writes no copy, for a new revision or an unchanged one" {
+  mk octo private 7
+  d post --ref octo/private#d7 --plan "$FX/plan.md" --dry-run
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/plans" ]
+  post7
+  rm -rf "$T/plans"
+  d post --ref octo/private#d7 --plan "$FX/plan.md" --dry-run
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/plans" ]
 }

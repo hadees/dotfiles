@@ -20,6 +20,7 @@ exec python3 -I - "$@" <<'PY'
     discussions resolve <ref> <url>
     discussions list [-R <slug>] [--state open|all] [--all-authors]
     discussions show <ref>
+    discussions plan <ref>
     discussions go <ref> --plan <path> [--type Feature|Task] [--parent <n>] [--leave-discussion] [--dry-run]
 
 <slug> is -R, else the lowercased origin of the current directory: the
@@ -30,28 +31,35 @@ Discussion. A writing verb does nothing for an owner that has not opted in
 (git config gh.<owner>.discussions). `post --plan` puts the whole plan on the
 Discussion, never a public one: the Sign-off rows in one summary comment and the
 text in part comments the command writes; a changed plan edits the same
-comments and takes the next revision. `go` is run from a checkout of the repository
+comments and takes the next revision. `plan` reads it back from GitHub, checks
+its sha256, and prints the path of a local copy named for the revision.
+`go` is run from a checkout of the repository
 the issues go to: it makes a parent issue and one sub-issue a step from the
 committed plan, then closes the Discussion; run again with --parent <n> it
 makes only what is missing.
 
 Exit codes: 0 done; 1 failed (one fixed sentence, never gh's words); 2 usage or
 a body over 60,000 characters; 3 list with no rows; 5 refused by publicguard,
-or publicguard missing for a public target; 6 the owner has not opted in.
+or publicguard missing for a public target; 6 the owner has not opted in; 7 plan
+could not read GitHub and printed the newest local copy, which may be behind.
 
 Handles: $DISCUSSIONS_GH, $DISCUSSIONS_PUBLICGUARD, $DISCUSSIONS_ISSUE_PRACTICE,
 $DISCUSSIONS_PLAN_READY replace gh, ~/bin/publicguard, ~/bin/issue-practice and
-~/bin/plan-ready; $DISCUSSIONS_PACE is the seconds between two creates (1);
-$DISCUSSIONS_PART_MAX is the most characters a plan part holds (56,000).
+~/bin/plan-ready; $DISCUSSIONS_PLANS is the directory the plan copies go under
+(the claude-reports directory of $XDG_STATE_HOME); $DISCUSSIONS_PACE is the
+seconds between two creates (1); $DISCUSSIONS_PART_MAX is the most characters a
+plan part holds (56,000).
 """
 import argparse
 import calendar
+import glob
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 
@@ -606,8 +614,11 @@ def plan_checks(prep):
     return [("comment", t) for t in prep["texts"] + [prep["summary_text"]]]
 
 
-def plan_line(prep, word):
-    return "plan\tr%d\t%d\t%s" % (prep["rev"], prep["parts"], word)
+def plan_line(d, prep, word, canon, dry=False):
+    """The second output line of post --plan; writes the revision's copy, so every posted revision has one."""
+    if not dry:
+        write_copy(copy_path(d, prep["rev"]), canon)
+    return "plan\tr%d\t%d\t%s\t%s" % (prep["rev"], prep["parts"], word, copy_path(d, prep["rev"]))
 
 
 def add_comment(owner, d, body, what):
@@ -661,7 +672,56 @@ def plan_send(d, prep):
         rev, text = 0, ""
     if rev != prep["rev"] or text != prep["canon"]:
         die(1, "the plan did not read back as posted; run the same command again")
-    return plan_line(prep, "posted")
+    return plan_line(d, prep, "posted", prep["canon"])
+
+
+def plans_root():
+    return os.environ.get("DISCUSSIONS_PLANS") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-reports")
+
+
+def copy_key(slug):
+    return hashlib.sha256(slug.lower().encode("utf-8")).hexdigest()[:6]
+
+
+def copy_dir(d):
+    name = re.sub(r"[^A-Za-z0-9._-]", "-", (concerns_of(d["body"]) or d["slug"]).split("/")[-1])
+    return os.path.join(plans_root(), "-" if not name.strip(".") else name)
+
+
+def copy_path(d, rev):
+    return os.path.join(copy_dir(d), "plan-%s-d%d-r%d.md" % (copy_key(d["slug"]), d["n"], rev))
+
+
+def write_copy(path, text):
+    """Write text to path through a temporary file and a rename; True when it replaced different bytes."""
+    data = text.encode("utf-8")
+    try:
+        try:
+            with open(path, "rb") as f:
+                old = f.read()
+        except OSError:
+            old = None
+        if old == data:
+            return False
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".plan-")
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except OSError:
+        die(1, "could not write the plan's copy %s" % path)
+    return old is not None
+
+
+def newest_copy(slug, n):
+    """(path, rev) of this Discussion's copy with the highest revision under the root, or None."""
+    found = []
+    for path in glob.glob(os.path.join(glob.escape(plans_root()), "*", "plan-%s-d%d-r*.md" % (copy_key(slug), n))):
+        m = re.search(r"-r(\d+)\.md$", path)
+        if m:
+            found.append((int(m.group(1)), path))
+    return (max(found)[1], max(found)[0]) if found else None
 
 
 def plan_summary(canon):
@@ -766,7 +826,7 @@ def post_create(a, slug, home, title, body, canon):
     line = None
     if canon:
         d = shape(home, {"number": made["number"], "id": made["id"], "url": made["url"]}, "")
-        d["comments"] = []
+        d["comments"], d["body"] = [], body
         try:
             set_labels(d, info, add=["needs-human"])
             line = plan_send(d, plan_prep(d, canon))
@@ -810,7 +870,7 @@ def post_edit(a, ref, title, body, canon):
     if not (text_changed or move or label or plan_changed):
         print("%s\t%s\tunchanged" % (d["ref"], d["url"]))
         if prep:
-            print(plan_line(prep, "unchanged"))
+            print(plan_line(d, prep, "unchanged", canon, a.dry_run))
         return
     checks = []
     if text_changed:
@@ -833,7 +893,7 @@ def post_edit(a, ref, title, body, canon):
         mutate(owner, "updateDiscussion", change, "edit " + d["ref"])
     if label:
         set_labels(d, info, add=["needs-human"])
-    line = plan_line(prep, "unchanged") if prep else None
+    line = plan_line(d, prep, "unchanged", canon) if prep else None
     if plan_changed:
         line = plan_send(d, prep)
     print("%s\t%s\tupdated" % (d["ref"], d["url"]))
@@ -982,9 +1042,41 @@ def cmd_show(a):
     print("\n".join(frame_lines(d["title"], d["body"])))
     mine = [c for c in d["comments"] if c["mine"]]
     for c in mine:
+        if PART_RE.match(lines_of(c["body"])[0]):
+            continue
         print("comment by this account, %s" % c["date"])
         print("\n".join(frame_lines("", c["body"])[1:]))
+        data = summary_data(c["body"]) if is_summary(c["body"]) else None
+        if data:
+            print("plan: r%d, %d parts, %d characters; read it with: discussions plan %s" % (data[0], data[1], data[2], d["ref"]))
     print("comments by others: %d, not shown" % (d["comments_total"] - len(mine)))
+
+
+def cmd_plan(a):
+    slug, n = parse_ref(a.ref)
+    ref = full(slug, n)
+    try:
+        d = read_disc(slug, n)
+    except Die:
+        near = newest_copy(slug, n)
+        if not near:
+            die(1, "could not read %s and this machine has no copy of its plan" % ref)
+        print(near[0])
+        sys.stdout.flush()
+        die(7, "could not read %s; the copy is revision %d and may be behind" % (ref, near[1]))
+    try:
+        rev, _, text = read_plan(d)
+    except NoPlan:
+        die(1, "%s holds no plan" % ref)
+    except Damaged as e:
+        near = newest_copy(slug, n)
+        die(1, "the plan on %s does not verify (%s); %s" % (ref, e, "post the newest local copy again: discussions post --ref %s --plan %s" % (ref, near[0])
+                                                              if near else "this machine has no copy to post again"))
+    path = copy_path(d, rev)
+    if write_copy(path, text):
+        sys.stderr.write("discussions: replaced a differing copy %s\n" % path)
+    print(path)
+
 
 # ---- go: the plan becomes issues -------------------------------------------
 
@@ -1200,7 +1292,7 @@ def cmd_setup(a):
 def main(argv):
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
-    top = argparse.ArgumentParser(prog="discussions", description=__doc__.split("\n\n")[0], allow_abbrev=False)
+    top = argparse.ArgumentParser(prog="discussions", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = top.add_subparsers(dest="verb", required=True)
 
     def verb(name, fn, *positional):
@@ -1231,6 +1323,7 @@ def main(argv):
     p.add_argument("--state", choices=("open", "all"), default="open")
     p.add_argument("--all-authors", action="store_true")
     verb("show", cmd_show, ("ref", {}))
+    verb("plan", cmd_plan, ("ref", {}))
     p = verb("go", cmd_go, ("ref", {}))
     p.add_argument("--plan", required=True)
     p.add_argument("--type", choices=("Feature", "Task"), default="Feature")

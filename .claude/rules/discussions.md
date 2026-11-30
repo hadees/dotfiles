@@ -184,6 +184,45 @@ posted; run the same command again`: the summary still holds the old revision,
 so the rerun takes the same new number and finishes. A closed Discussion gets
 its comments and neither the label nor the category move.
 
+## `plan` reads it back, and the copy
+
+`discussions plan <ref>` reads GitHub first, for any owner as `show` does,
+verifies the plan the way `read_plan` does and writes the plan's copy,
+`plan-<key>-d<n>-r<rev>.md`, under `$DISCUSSIONS_PLANS` (else the
+`claude-reports` directory of `$XDG_STATE_HOME`) in the directory named for the
+repository the idea concerns: the directory that repository's reports already
+use, so a profile's rule about that directory covers the copy too. Its path is
+the only thing on standard output, so `plan-ready "$(discussions plan <ref>)"`
+works. `<key>` is six hex characters of the sha256 of the Discussion's
+`<owner>/<repo>`: the file's name holds no repository's name, and two owners'
+Discussions of one number do not collide. A character of the directory name
+outside `A-Za-z0-9._-` is made `-`, and a name of dots alone becomes `-`, so a
+`Concerns:` line cannot walk the copy out of the root.
+
+**Remote first, one file a revision.** A worker is handed the copy's path, so a
+revision's file never changes under it; the next revision is a new file, and the
+revision a worker builds is in the name it was given. A file already there with
+the same bytes is left alone, and one that differs is replaced through a
+temporary file and a rename, with one line on standard error. `post --plan` writes the copy of what it
+verified (and of an unchanged plan), so a posted revision is always on the
+machine that posted it; `--dry-run` writes none.
+
+**Exit 7 means GitHub was not read.** The newest copy on the machine (the
+highest revision among that key's and number's copies under any directory of
+the root) is printed with one line on standard error saying the copy may be
+behind; nothing checks it, since there is no digest to check it against. With no
+copy it is exit 1. Nothing is tallied: each time the reader does not use
+GitHub's text it says so with a status that is not 0, as the command's other
+refusals do. A plan that does not verify is exit 1 with nothing on standard
+output and nothing written, and the line names the newest local copy and the
+`post --ref <ref> --plan <that copy>` that puts it back; the copy is the one
+place a damaged plan can be repaired from.
+
+**`show` leaves the parts out.** The Ideas pane's session runs `show` on a pick,
+and a plan is up to 40 parts of 56,000 characters. `show` prints the summary
+comment, then `plan: r<rev>, <n> parts, <c> characters; read it with:
+discussions plan <ref>`, and no part and no retired part.
+
 ## `show` and `list` read other people's text
 
 `show` frames every line of a title, body and comment with `text  | ` after
@@ -196,7 +235,9 @@ so the pane loses no idea.
 
 ## What it cannot see, and the tells
 
-A Discussion changed on the web between two reads; a session using `gh api
+A Discussion changed on the web between two reads; a plan edited on the web,
+which shows as `the text does not match its sha256`; offline, the newest copy,
+which is trusted unchecked; a session using `gh api
 graphql` in a profile without the hook; whether the operator said yes before a
 `publish`. The tells: `discussions: no Plans category` on every plan (the
 category was never made); `hook refused` rising on `publicguard status`; a
