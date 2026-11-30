@@ -21,7 +21,7 @@ exec python3 -I - "$@" <<'PY'
     discussions list [-R <slug>] [--state open|all] [--all-authors]
     discussions show <ref>
     discussions plan <ref>
-    discussions go <ref> --plan <path> [--type Feature|Task] [--parent <n>] [--leave-discussion] [--dry-run]
+    discussions go <ref> [-R <slug>] [--type Feature|Task] [--parent <n>] [--leave-discussion] [--dry-run]
 
 <slug> is -R, else the lowercased origin of the current directory: the
 repository an idea concerns. <ref> is d<n> (in <slug>) or <owner>/<repo>#d<n>.
@@ -33,10 +33,10 @@ Discussion, never a public one: the Sign-off rows in one summary comment and the
 text in part comments the command writes; a changed plan edits the same
 comments and takes the next revision. `plan` reads it back from GitHub, checks
 its sha256, and prints the path of a local copy named for the revision.
-`go` is run from a checkout of the repository
-the issues go to: it makes a parent issue and one sub-issue a step from the
-committed plan, then closes the Discussion; run again with --parent <n> it
-makes only what is missing.
+`go` reads the plan from its Discussion and makes a parent issue and one
+sub-issue a step in -R, else the Discussion's own repository (never the current
+directory), then closes the Discussion; run again with --parent <n> it makes
+only what is missing.
 
 Exit codes: 0 done; 1 failed (one fixed sentence, never gh's words); 2 usage or
 a body over 60,000 characters; 3 list with no rows; 5 refused by publicguard,
@@ -1149,27 +1149,29 @@ def make_issue(slug, title, body, kind, labels, parent):
 
 
 def cmd_go(a):
-    here = the_slug(None)
     dslug, dn = parse_ref(a.ref)
+    here = the_slug(a.R) if a.R else dslug
     need_optin(dslug, here)
-    rc, out, _ = run(["git", "ls-files", "--full-name", "--error-unmatch", "--", a.plan])
-    if rc != 0 or not out.strip():
-        die(1, "commit the plan first")
-    path = out.splitlines()[0]
-    steps = plan_steps(a.plan)
-    text = read_text(a.plan)
+    d = read_disc(dslug, dn)
+    try:
+        rev, _, text = read_plan(d)
+    except NoPlan:
+        die(1, "%s holds no plan; nothing made" % d["ref"])
+    except Damaged as e:
+        die(1, "the plan on %s does not verify (%s); nothing made" % (d["ref"], e))
+    path = copy_path(d, rev)
+    write_copy(path, text)
+    steps = plan_steps(path)
     m = re.search(r"^# (.+)$", text, re.M)
     if not m:
-        die(2, "%s has no title line (a line starting \"# \")" % a.plan)
+        die(2, "the plan on %s has no title line (a line starting \"# \")" % d["ref"])
     plan_title = folded(re.sub(r"^Plan:\s*", "", m.group(1).strip()))[:80]
-    d = read_disc(dslug, dn)
-    names = True
     if dslug != here:
         vd, vw = vis(dslug), vis(here)
         if "unknown" in (vd, vw):
             die(1, "could not read the visibility of %s; nothing made" % (dslug if vd == "unknown" else here))
         if vw == "public" and vd != "public":
-            names = False
+            die(1, "%s is not public and %s is; for now a plan's issues are filed where its Discussion is" % (d["ref"], here))
         elif vd == "public" and vw != "public":
             if not a.leave_discussion:
                 die(1, "%s is public and this plan's repository is not; a public Discussion never names private work. "
@@ -1180,19 +1182,18 @@ def cmd_go(a):
     if a.parent:
         parent_url, kept = existing(here, a.parent)
     owner = owner_of(here)
-    mark = "<!-- discussions:plan %s -->" % re.sub(r"\.md$", "", os.path.basename(path))
     concerns = concerns_of(d["body"])
-    where = ("Concerns: %s\n" % concerns if concerns and here == home_of(owner) else "") + path
-    why = d["url"] if names else "The signed plan at %s." % path
-    parent_body = stamped("### What and why\n\n%s\n\n### Where\n\n%s\n\n### Done when\n\nEvery sub-issue is closed.\n\n%s"
-                          % (why, where, mark), owner)
+    where = ("Concerns: %s\n" % concerns if concerns and here == home_of(owner) else "") + d["url"]
+    parent_body = stamped("### What and why\n\n%s\n\n### Where\n\n%s\n\n### Done when\n\nEvery sub-issue is closed.\n\n"
+                          "<!-- discussions:plan r%d -->" % (d["url"], where, rev), owner)
     bodies = {}
     for s in steps:
         bodies[s["id"]] = stamped(
-            "### What and why\n\nStep %s of %s: %s.\n\n### Where\n\n%s, section \"Step %s\": its files, interfaces, "
-            "checks and what going wrong looks like.\n\n### Done when\n\nThat section's checks pass.\n\n### Not in scope\n\n"
+            "### What and why\n\nStep %s of the plan at %s: %s.\n\n### Where\n\n%s, section \"Step %s\": its files, interfaces, "
+            "checks and what going wrong looks like. Its summary comment says which part holds the step.\n\n"
+            "### Done when\n\nThat section's checks pass.\n\n### Not in scope\n\n"
             "Anything outside that section. A step that cannot land as written goes back to the planner.\n\n"
-            "<!-- discussions:plan-step %s -->" % (s["id"], path, s["title"], path, s["id"], s["id"]), owner)
+            "<!-- discussions:plan-step %s -->" % (s["id"], d["url"], s["title"], d["url"], s["id"], s["id"]), owner)
     todo = [s for s in steps if s["id"] not in kept]
     late = [s for s in steps if s["other"] and "blocked" not in (kept.get(s["id"]) or {}).get("labels", ())]
     for title, body in ([] if a.parent else [(plan_title, parent_body)]) + [(s["title"][:80], bodies[s["id"]]) for s in todo]:
@@ -1325,7 +1326,7 @@ def main(argv):
     verb("show", cmd_show, ("ref", {}))
     verb("plan", cmd_plan, ("ref", {}))
     p = verb("go", cmd_go, ("ref", {}))
-    p.add_argument("--plan", required=True)
+    p.add_argument("-R")
     p.add_argument("--type", choices=("Feature", "Task"), default="Feature")
     p.add_argument("--parent", type=int)
     p.add_argument("--leave-discussion", action="store_true")

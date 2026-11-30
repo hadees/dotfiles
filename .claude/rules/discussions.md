@@ -96,15 +96,20 @@ account's token comes from the credential pin of the target's owner,
 
 ## `go`: the plan becomes issues
 
-Run from a checkout of the repository the issues go to, which holds the
-committed plan; the Discussion's repository is D and this one is W. It reads the
-steps from `plan-ready <plan> --steps` (never a second parser), makes a parent
-issue and one `Task` sub-issue a step labelled `agent-ready` (the go is the
-operator's word; the parent is not a brief and has no label), turns step needs
-into GitHub's blocked-by, labels `blocked` and comments on a step whose need is
-not a step, and closes the Discussion `RESOLVED` last, so a failure never
-leaves a closed Discussion with missing issues. Every body is checked first and
-nothing is made if one is refused.
+The plan is read from its Discussion (`read_plan`, written as its copy, as in
+"`plan` reads it back"): GitHub not read, no plan, or a plan that does not
+verify is exit 1 with nothing made, even when an older copy is on disk, so the
+issues are never made from a revision GitHub no longer holds. The Discussion's
+repository is D; the issues go to `-R` when it is given, else to D, and the
+current directory is never looked at (a checkout of a public repository must
+not decide where a private plan's issues go); call that repository W. It reads
+the steps from `plan-ready <copy> --steps` (never a second parser), makes a
+parent issue and one `Task` sub-issue a step labelled `agent-ready` (the go is
+the operator's word; the parent is not a brief and has no label), turns step
+needs into GitHub's blocked-by, labels `blocked` and comments on a step whose
+need is not a step, and closes the Discussion `RESOLVED` last, so a failure
+never leaves a closed Discussion with missing issues. Every body is checked
+first and nothing is made if one is refused. `--plan` is gone (exit 2).
 
 Which way the links run is decided before anything is created, from the
 visibility of D and W (never cached; `unknown` is exit 1):
@@ -113,28 +118,37 @@ visibility of D and W (never cached; `unknown` is exit 1):
 | --- | --- | --- |
 | the same repository | yes | yes |
 | both public, or neither public | yes | yes |
-| D not public, W public | no | yes |
+| D not public, W public | exit 1, nothing made | |
 | D public, W not public | exit 1, nothing made | |
 | D public, W not public, `--leave-discussion` | yes | no: left as it is |
 
-The two bottom-row cases are the two leaks the table exists to stop: a public
-parent that names a private Discussion, and a public Discussion commented with
-a private issue's URL. `--leave-discussion` elsewhere only skips the close.
+For now a plan's issues are filed where its Discussion is: nothing of a plan is
+public until the operator says so, so public issues for a Discussion that is
+not public are refused (a public parent that names a private Discussion is the
+leak the row exists to stop), and the opposite row stays as the other leak, a
+public Discussion commented with a private issue's URL. `--leave-discussion`
+elsewhere only skips the close. A plan about a public repository only is posted
+in the personal overlay, its issues beside it; a work-overlay plan's are in the
+work overlay, never in the personal one; a plan that would name the inside of
+both is two plans. A pull request in a public repository names no sub-issue
+(Lead closes it after the merge).
 
-A sub-issue points into the committed plan (`### Where` names the file and the
-step's section) and never copies the step: the plan file is what passed the push
-guard, and copied text would not. Each issue ends with a hidden line (`<!--
-discussions:plan <file> -->`, `<!-- discussions:plan-step <id> -->`). A rerun
+A sub-issue points into the Discussion (`### What and why` names its URL and
+the step, `### Where` names the URL and the step's section, and says the
+summary comment gives the part that holds it) and never copies the step: the
+plan's text is the Discussion's, and a body is a place a public watcher could
+read. Each issue ends with a hidden line (`<!-- discussions:plan r<rev> -->` on
+the parent, the revision the go was given on; `<!-- discussions:plan-step <id>
+-->` on a step). That line does not change on a rerun, or the steps would be
+made twice. The go covers a later revision only while its Sign-off rows are
+unchanged: a changed row needs the operator's word. A rerun
 with `--parent <n>`, which a failure prints, reads the parent's sub-issues, keeps
 those carrying a step's hidden line and makes only the rest; blocked-by edges,
 the `blocked` label and the Discussion's close are likewise only done when
 missing, so a finished plan changes nothing. Creates are one second apart
 (`$DISCUSSIONS_PACE`), for GitHub's limit on content creation and for the
 watchers of a public repository. `gh issue create` takes a title only as an
-argument, so a step's title (never its body) is in the argument vector. A pull
-request in a public repository never names a private sub-issue, whose number
-would say private work exists: that is the pull request's author's rule, not this
-command's.
+argument, so a step's title (never its body) is in the argument vector.
 
 ## Plans, and the category fallback
 
