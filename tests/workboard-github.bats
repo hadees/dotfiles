@@ -237,7 +237,7 @@ q = github.build_query([P])
 assert "assigned: issues(" in q and "created: issues(" in q and "assignee: $login" in q and "createdBy: $login" in q'
 }
 
-@test "the query declares and passes $login only when a repository has intake mine" {
+@test "the query declares and passes \$login only when a repository has intake mine" {
   drive '
 q = github.build_query([W])
 assert "$login" not in q and q.startswith("query {"), q

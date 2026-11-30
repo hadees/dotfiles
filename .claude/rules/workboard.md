@@ -127,7 +127,8 @@ change to it is four edits.
 and merged ones (first 30), then one aliased `repository` per repository with
 the default branch and the issues its `intake` selects (`mine` is two lists,
 assigned and created, `all` and `label:<name>` one, `none` none);
-`github.build_query` has the field lists; it declares `$login` (and the call passes it) only when a repository's intake is `mine`, since GitHub refuses a variable declared and unused. Owner, name and label reach it only as
+`github.build_query` has the field lists, and declares and passes `$login`
+only for an intake of `mine`. Owner, name and label reach it only as
 JSON string literals. Over 50 open pull requests puts `more than 50 open pull
 requests; some are not shown` on the account. An `ideas` repository adds an alias (`workboard-ideas.md`).
 
