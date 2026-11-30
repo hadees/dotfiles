@@ -46,13 +46,11 @@ repository.
   around it.
 - Do not expand the brief. If the right answer is smaller than what was asked for,
   say so and hand back the smaller plan.
-- Write a plan that can be committed. The report still goes to the reports
-  directory; at sign-off Lead commits a copy to the plan's repository as
-  `docs/plans/<slug>.md`, and commits each revision of yours over it. So cite the
-  repository's files by repository-relative path, name a report by its file name,
-  write no path under a home directory, and keep out whatever that repository's
-  rules keep out of its files. A plan that cannot be told without those says so
-  in its first line, and is committed to the owner's private repository instead.
+- Write a plan that can be posted. The report still goes to the reports
+  directory; at sign-off Lead posts it whole to the plan's Discussion, and
+  posts each revision of yours over it. So cite the repository's files by
+  repository-relative path, name a report by its file name, and write no
+  path under a home directory.
 - A brief may arrive with open questions. Settle the ones the repository, the
   installed tools or research can settle, and say why; the ones only the operator
   can answer go under Unverified with the choice the plan assumes. Do not hand the

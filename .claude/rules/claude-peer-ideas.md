@@ -45,7 +45,7 @@ are in `claude-peer-bar.md`, the generic pane in `claude-peer.md`.
   session started from a pick of a Discussion no card names runs (below). A ref of any other
   shape is exit 2.
 - **`queue publish <card>`** is the only door to a public Discussion: the card must be an
-  `idea` whose `disc` is in the home (`git config gh.<owner>.private-issues`), else exit 1.
+  `idea` whose `disc` is in the home (`discussions.md` has the key lookup), else exit 1.
   It runs `discussions publish <idea file> --ref <disc>`; on success the next `shape` line
   carries the new `disc`, and a card is *published* when its `disc` is outside the home.
   It has no `--yes` and asks nothing: the operator's yes is the seat's to have, by the note.
@@ -110,8 +110,8 @@ The Ideas pane shows its ideas, not the generic picker's contexts.
   are read as 3; 0 means no row ever). No model is involved, and it never refuses a new idea.
 
 - **The Discussions.** Where the `discussions` command is there and
-  `gh.<owner>.discussions` is true for the queue repository's owner (`disc_cache` reads that
-  from git config itself, with no network; otherwise it runs nothing, writes no cache and
+  the queue repository has opted in (the key lookup is in `discussions.md`; `disc_cache` reads
+  it from git config itself, with no network; otherwise it runs nothing, writes no cache and
   reads none left from before, and every row is as it was), the reader also
   reads a cache of `discussions list --state all`, `<git common dir>/claude-peer.discussions`,
   refreshed when older than `git config claude-peer.discussions-ttl` seconds (120; not a

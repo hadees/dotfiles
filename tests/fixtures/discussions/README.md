@@ -17,5 +17,15 @@ name belongs here.
   (`octo`) beside it: node ids, a body opening `Concerns: octo/demo`, no labels,
   two comments, one by `octo` and one by `stranger`.
 
+- `plan/`: one plan and what posting it must leave on a Discussion, for
+  `tests/discussions-plan.bats`. `plan.md` is canonical (758 characters, three
+  `Step` headings, a code fence holding a run of two empty lines). Posted with
+  `DISCUSSIONS_PART_MAX=400` to `octo/private#d7`, as the first plan comment
+  that discussion holds, it leaves four comments: `summary.md` (the Sign-off
+  rows, the index and the data line; its part links are the stand-in's counted
+  `https://example.invalid/c/<k>`) and `part-1.md` to `part-3.md`. Each file is
+  a comment's body and one newline. They were written by hand from the format,
+  not pasted from the program's output.
+
 The stand-ins are `tests/helpers/discussions-stub` and
 `tests/helpers/publicguard-stub`.

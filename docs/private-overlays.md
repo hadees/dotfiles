@@ -217,6 +217,20 @@ and says that owner has not opted in, while `list`, `show` and `setup` still
 read. The tally is in `~/.local/state/gh-issue-stamp/`; `gh-doctor`'s
 `issues:` and `private:` lines show the state.
 
+`discussions` and `private-issues` may also be set for one repository, in a
+`[gh "<owner>/<repo>"]` section (owner and repository in lower case). A
+repository's own key beats its owner's, `discussions = false` included, and
+that is how one repository of an owner opts in alone, or stays out while its
+owner is in. Only `discussions` and the Ideas pane (`claude-peer`) read the
+per-repository keys; `gh()`'s private check, `gh-doctor`'s `private:` line and
+publicguard's refusal hint keep reading `gh.<owner>.private-issues`:
+
+```gitconfig
+[gh "<owner>/<repo>"]
+	discussions = true
+	private-issues = <owner>/<repo>
+```
+
 ### Claude Code profile per account
 
 ```gitconfig

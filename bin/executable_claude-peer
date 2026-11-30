@@ -3617,7 +3617,9 @@ queue_publish() {
   queue_file >/dev/null || die "not inside a git repository"
   queue_card_load "$1" || { warn "queue: unknown card '$1'"; exit 3; }
   qpu_slug=$(origin_slug 2>/dev/null) || qpu_slug=
-  qpu_home=$(git config --get "gh.${qpu_slug%%/*}.private-issues" 2>/dev/null | LC_ALL=C tr 'A-Z' 'a-z')
+  qpu_home=$(git config --get "gh.$qpu_slug.private-issues" 2>/dev/null ||
+    git config --get "gh.${qpu_slug%%/*}.private-issues" 2>/dev/null) || qpu_home=
+  qpu_home=$(printf '%s' "$qpu_home" | LC_ALL=C tr 'A-Z' 'a-z')
   qpu_d=$(printf '%s' "${qc_disc%%#*}" | LC_ALL=C tr 'A-Z' 'a-z')
   if [ "$qc_kind" != idea ] || [ -z "$qc_idea" ] || [ -z "$qc_disc" ] || [ -z "$qpu_home" ] || [ "$qpu_d" != "$qpu_home" ]; then
     die "$1 has no private Discussion to publish"
@@ -3688,7 +3690,7 @@ queue_add() {
     log_add "$qa_who" note "queue: $qa_id is waiting and nothing is in flight"
     tell_lead "$(repo_root_q)" - -
   fi
-  # a plan from a card with a Discussion: the plan's Sign-off goes to it as a comment
+  # a plan from a card with a Discussion: the plan goes to it, its Sign-off rows as a comment and the text as parts
   if [ "$qa_kind" = plan ] && queue_card_load "$qa_id" && [ -n "$qc_disc" ] && [ -n "$qc_idea" ]; then
     disc_run post "$qc_idea" --ref "$qc_disc" --plan "$qa_file" || [ $? -eq 6 ] || warn "$qc_disc could not be given the plan; the card is added"
   fi
@@ -3869,15 +3871,18 @@ ideas_live() {
 # <git common dir>/claude-peer.discussions, refreshed when older than git config
 # claude-peer.discussions-ttl seconds (120; not a number is 120; 0 never reads GitHub; force
 # ignores it) with a 5-second limit. Prints the cache's path when there is one to read: none
-# when the command is not there or `git config --type=bool gh.<owner>.discussions` is not true
-# for the queue repository's origin owner (read here, no network: `discussions list` itself
-# answers anywhere, so exit 6 is not how a read learns it), as today's rows. A refresh that
+# when the command is not there or `git config --type=bool gh.<owner>/<repo>.discussions`, else
+# `gh.<owner>.discussions`, is not true for the queue repository's origin (the repository's own
+# key first; read here, no network: `discussions list` itself answers anywhere, so exit 6 is not
+# how a read learns it), as today's rows. A refresh that
 # fails leaves the old cache in use, with one line on standard error.
 disc_cache() {
   dc_cmd=${CLAUDE_PEER_DISCUSSIONS:-$HOME/bin/discussions}
   [ -x "$dc_cmd" ] || return 0
   dc_o=$(origin_slug 2>/dev/null) || return 0
-  [ "$(git config --type=bool --get "gh.${dc_o%%/*}.discussions" 2>/dev/null)" = true ] || return 0
+  dc_v=$(git config --type=bool --get "gh.$dc_o.discussions" 2>/dev/null) ||
+    dc_v=$(git config --type=bool --get "gh.${dc_o%%/*}.discussions" 2>/dev/null)
+  [ "$dc_v" = true ] || return 0
   dc_q=$(queue_file) || return 0
   dc_f=${dc_q%/*}/claude-peer.discussions
   dc_ttl=$(git config --get claude-peer.discussions-ttl 2>/dev/null)
