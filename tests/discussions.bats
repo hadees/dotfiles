@@ -727,12 +727,6 @@ print(json.dumps([l.rstrip("\n").split("\t") for l in sys.stdin if l.strip()]))'
   [ "$stderr" = "discussions: could not list octo/none" ]
 }
 
-@test "go is not built yet: exit 2" {
-  d go octo/private#d7 --plan x.md
-  [ "$status" -eq 2 ]
-  [ "$stderr" = "discussions: go is not built yet" ]
-}
-
 @test "usage: no verb, an unknown verb and a bad ref are exit 2" {
   d
   [ "$status" -eq 2 ]

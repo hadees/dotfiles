@@ -2,6 +2,7 @@
 paths:
   - "**/bin/executable_discussions"
   - "**/tests/discussions.bats"
+  - "**/tests/discussions-go.bats"
 ---
 
 # Discussions: the one writer (`discussions`)
@@ -11,9 +12,8 @@ code that writes a GitHub Discussion for the idea and plan practice: python
 behind `sh` like `plan-ready`, standard library only, clean on 3.9, tested
 alone against a stand-in `gh` (`tests/discussions.bats`). `claude-peer` calls it
 and so may a session. This file is why it is built as it is, not what its verbs
-print: `discussions --help` and the header of the program say that. `go`, the
-verb that turns a plan into issues, answers `go is not built yet` until its
-own step lands. No account, organisation or repository is named here.
+print: `discussions --help` and the header of the program say that. `go`
+turns a signed plan into issues (below). No account, organisation or repository is named here.
 
 ## The three homes
 
@@ -64,8 +64,9 @@ has not agreed must see no change. `docs/private-overlays.md` has the key.
 
 ## Everything goes through `publicguard`
 
-Every title, body and comment is piped to `publicguard check --repo <target>
---kind discussion|comment` before it is sent; 66 and 67 are exit 5 with its
+This command is a caller of `publicguard`, one of its doors. Every title, body
+and comment is piped to `publicguard check --repo <target> --kind
+discussion|comment` (`issue` for what `go` files) before it is sent; 66 and 67 are exit 5 with its
 lines relayed and nothing sent. A write that would change nothing sends nothing
 and is not checked. Where `publicguard` is not executable, a target that is
 public or whose visibility cannot be read is exit 5 and a private or internal
@@ -85,6 +86,48 @@ sentence and its own words are never relayed (they can quote a response). The
 account's token comes from the credential pin of the target's owner,
 `gh auth token --user <account>`, in the child's environment only; no pin runs
 `gh` plain.
+
+## `go`: the plan becomes issues
+
+Run from a checkout of the repository the issues go to, which holds the
+committed plan; the Discussion's repository is D and this one is W. It reads the
+steps from `plan-ready <plan> --steps` (never a second parser), makes a parent
+issue and one `Task` sub-issue a step labelled `agent-ready` (the go is the
+operator's word; the parent is not a brief and has no label), turns step needs
+into GitHub's blocked-by, labels `blocked` and comments on a step whose need is
+not a step, and closes the Discussion `RESOLVED` last, so a failure never
+leaves a closed Discussion with missing issues. Every body is checked first and
+nothing is made if one is refused.
+
+Which way the links run is decided before anything is created, from the
+visibility of D and W (never cached; `unknown` is exit 1):
+
+| D and W | The parent names the Discussion | The Discussion is commented and closed |
+| --- | --- | --- |
+| the same repository | yes | yes |
+| both public, or neither public | yes | yes |
+| D not public, W public | no | yes |
+| D public, W not public | exit 1, nothing made | |
+| D public, W not public, `--leave-discussion` | yes | no: left as it is |
+
+The two bottom-row cases are the two leaks the table exists to stop: a public
+parent that names a private Discussion, and a public Discussion commented with
+a private issue's URL. `--leave-discussion` elsewhere only skips the close.
+
+A sub-issue points into the committed plan (`### Where` names the file and the
+step's section) and never copies the step: the plan file is what passed the push
+guard, and copied text would not. Each issue ends with a hidden line (`<!--
+discussions:plan <file> -->`, `<!-- discussions:plan-step <id> -->`). A rerun
+with `--parent <n>`, which a failure prints, reads the parent's sub-issues, keeps
+those carrying a step's hidden line and makes only the rest; blocked-by edges,
+the `blocked` label and the Discussion's close are likewise only done when
+missing, so a finished plan changes nothing. Creates are one second apart
+(`$DISCUSSIONS_PACE`), for GitHub's limit on content creation and for the
+watchers of a public repository. `gh issue create` takes a title only as an
+argument, so a step's title (never its body) is in the argument vector. A pull
+request in a public repository never names a private sub-issue, whose number
+would say private work exists: that is the pull request's author's rule, not this
+command's.
 
 ## Plans, and the category fallback
 

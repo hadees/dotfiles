@@ -19,21 +19,25 @@ exec python3 -I - "$@" <<'PY'
     discussions resolve <ref> <url>
     discussions list [-R <slug>] [--state open|all] [--all-authors]
     discussions show <ref>
-    discussions go <ref> --plan <path> ...        (not built yet)
+    discussions go <ref> --plan <path> [--type Feature|Task] [--parent <n>] [--leave-discussion] [--dry-run]
 
 <slug> is -R, else the lowercased origin of the current directory: the
 repository an idea concerns. <ref> is d<n> (in <slug>) or <owner>/<repo>#d<n>.
 `post` creates only in the owner's private repository (git config
 gh.<owner>.private-issues); `publish` is the one verb that makes a public
 Discussion. A writing verb does nothing for an owner that has not opted in
-(git config gh.<owner>.discussions).
+(git config gh.<owner>.discussions). `go` is run from a checkout of the repository
+the issues go to: it makes a parent issue and one sub-issue a step from the
+committed plan, then closes the Discussion; run again with --parent <n> it
+makes only what is missing.
 
 Exit codes: 0 done; 1 failed (one fixed sentence, never gh's words); 2 usage or
 a body over 60,000 characters; 3 list with no rows; 5 refused by publicguard,
 or publicguard missing for a public target; 6 the owner has not opted in.
 
-Handles: $DISCUSSIONS_GH, $DISCUSSIONS_PUBLICGUARD, $DISCUSSIONS_ISSUE_PRACTICE
-replace gh, ~/bin/publicguard and ~/bin/issue-practice.
+Handles: $DISCUSSIONS_GH, $DISCUSSIONS_PUBLICGUARD, $DISCUSSIONS_ISSUE_PRACTICE,
+$DISCUSSIONS_PLAN_READY replace gh, ~/bin/publicguard, ~/bin/issue-practice and
+~/bin/plan-ready; $DISCUSSIONS_PACE is the seconds between two issue creates (1).
 """
 import argparse
 import calendar
@@ -48,6 +52,8 @@ import unicodedata
 GH = os.environ.get("DISCUSSIONS_GH") or "gh"
 PG = os.environ.get("DISCUSSIONS_PUBLICGUARD") or os.path.expanduser("~/bin/publicguard")
 IP = os.environ.get("DISCUSSIONS_ISSUE_PRACTICE") or os.path.expanduser("~/bin/issue-practice")
+PR = os.environ.get("DISCUSSIONS_PLAN_READY") or os.path.expanduser("~/bin/plan-ready")
+PACE = float(os.environ.get("DISCUSSIONS_PACE") or 1)
 
 BODY_MAX = 60000
 SHOW_MAX = 20000
@@ -718,6 +724,176 @@ def cmd_show(a):
         print("\n".join(frame_lines("", c["body"])[1:]))
     print("comments by others: %d, not shown" % (d["comments_total"] - len(mine)))
 
+# ---- go: the plan becomes issues -------------------------------------------
+
+STEP_MARK = re.compile(r"<!-- discussions:plan-step (\S+) -->")
+
+
+def plan_steps(path):
+    rc, out, _ = run([PR, path, "--steps"])
+    steps = []
+    for line in out.splitlines() if rc == 0 else []:
+        sid, title, needs, other = (line.split("\t") + ["", "", "", ""])[:4]
+        steps.append({"id": sid, "title": folded(title) or "Step " + sid,
+                      "needs": [x for x in needs.split(",") if x and x != "-"],
+                      "other": "" if other in ("", "-") else other})
+    if not steps:
+        die(1, "could not read the steps of %s" % path)
+    ids = [s["id"] for s in steps]
+    for s in steps:
+        for need in s["needs"]:
+            if need not in ids:
+                die(1, "step %s needs %s, which the plan does not have; nothing made" % (s["id"], need))
+    return steps
+
+
+def issue_json(slug, n, fields):
+    rc, out, _ = gh(owner_of(slug), ["issue", "view", str(n), "-R", slug, "--json", fields])
+    try:
+        doc = json.loads(out) if rc == 0 else None
+    except ValueError:
+        doc = None
+    if not isinstance(doc, dict):
+        die(1, "could not read issue #%d in %s" % (n, slug))
+    return doc
+
+
+def listed(value):
+    return value.get("nodes") or [] if isinstance(value, dict) else value or []
+
+
+def existing(slug, parent):
+    """(the parent's url, {step id: {number, url, blocked_by, labels}}) of an issue a run left behind."""
+    doc = issue_json(slug, parent, "url,subIssues")
+    kept = {}
+    for sub in listed(doc.get("subIssues")):
+        one = issue_json(slug, sub["number"], "body,blockedBy,labels")
+        m = STEP_MARK.search(one.get("body") or "")
+        if m:
+            kept[m.group(1)] = {"n": sub["number"], "url": sub.get("url") or "",
+                                "blocked_by": {x["number"] for x in listed(one.get("blockedBy"))},
+                                "labels": {x["name"] for x in listed(one.get("labels"))}}
+    return doc.get("url") or "", kept
+
+
+def blocked_note(step):
+    return "Blocked by: " + step["other"]
+
+
+def make_issue(slug, title, body, kind, labels, parent):
+    # `gh issue create` takes a title only as an argument; the body stays on standard input.
+    args = ["issue", "create", "-R", slug, "--title", title, "--type", kind]
+    for label in labels:
+        args += ["--label", label]
+    if parent:
+        args += ["--parent", str(parent)]
+    rc, out, _ = gh(owner_of(slug), args + ["--body-file", "-"], body)
+    m = re.search(r"https://\S+/issues/(\d+)", out)
+    if rc != 0 or not m:
+        die(1, "could not create an issue in %s" % slug)
+    return int(m.group(1)), m.group(0)
+
+
+def cmd_go(a):
+    here = the_slug(None)
+    dslug, dn = parse_ref(a.ref)
+    need_optin(dslug, here)
+    rc, out, _ = run(["git", "ls-files", "--full-name", "--error-unmatch", "--", a.plan])
+    if rc != 0 or not out.strip():
+        die(1, "commit the plan first")
+    path = out.splitlines()[0]
+    steps = plan_steps(a.plan)
+    text = read_text(a.plan)
+    m = re.search(r"^# (.+)$", text, re.M)
+    if not m:
+        die(2, "%s has no title line (a line starting \"# \")" % a.plan)
+    plan_title = folded(re.sub(r"^Plan:\s*", "", m.group(1).strip()))[:80]
+    d = read_disc(dslug, dn)
+    names = True
+    if dslug != here:
+        vd, vw = vis(dslug), vis(here)
+        if "unknown" in (vd, vw):
+            die(1, "could not read the visibility of %s; nothing made" % (dslug if vd == "unknown" else here))
+        if vw == "public" and vd != "public":
+            names = False
+        elif vd == "public" and vw != "public":
+            if not a.leave_discussion:
+                die(1, "%s is public and this plan's repository is not; a public Discussion never names private work. "
+                       "Nothing was made. Run it again with --leave-discussion to make the issues and leave %s as it is."
+                       % (d["ref"], d["ref"]))
+    close = not a.leave_discussion
+    kept, parent_url = {}, ""
+    if a.parent:
+        parent_url, kept = existing(here, a.parent)
+    owner = owner_of(here)
+    mark = "<!-- discussions:plan %s -->" % re.sub(r"\.md$", "", os.path.basename(path))
+    concerns = concerns_of(d["body"])
+    where = ("Concerns: %s\n" % concerns if concerns and here == home_of(owner) else "") + path
+    why = d["url"] if names else "The signed plan at %s." % path
+    parent_body = stamped("### What and why\n\n%s\n\n### Where\n\n%s\n\n### Done when\n\nEvery sub-issue is closed.\n\n%s"
+                          % (why, where, mark), owner)
+    bodies = {}
+    for s in steps:
+        bodies[s["id"]] = stamped(
+            "### What and why\n\nStep %s of %s: %s.\n\n### Where\n\n%s, section \"Step %s\": its files, interfaces, "
+            "checks and what going wrong looks like.\n\n### Done when\n\nThat section's checks pass.\n\n### Not in scope\n\n"
+            "Anything outside that section. A step that cannot land as written goes back to the planner.\n\n"
+            "<!-- discussions:plan-step %s -->" % (s["id"], path, s["title"], path, s["id"], s["id"]), owner)
+    todo = [s for s in steps if s["id"] not in kept]
+    late = [s for s in steps if s["other"] and "blocked" not in (kept.get(s["id"]) or {}).get("labels", ())]
+    for title, body in ([] if a.parent else [(plan_title, parent_body)]) + [(s["title"][:80], bodies[s["id"]]) for s in todo]:
+        guard(here, "issue", title + "\n" + body)
+    for s in late:
+        guard(here, "comment", blocked_note(s))
+    left = "left" if not close else "resolved"
+    if a.dry_run:
+        print("parent\t%s\t%s" % (a.parent or "-", parent_url or "-"))
+        for s in steps:
+            k = kept.get(s["id"])
+            print("step\t%s\t%s\t%s" % (s["id"], k["n"] if k else "-", k["url"] if k else "-"))
+        print("discussion\t%s\t%s" % (d["ref"], left))
+        return
+    lines = []
+    pn = a.parent
+    try:
+        if not a.parent:
+            pn, parent_url = make_issue(here, plan_title, parent_body, a.type, [], None)
+        lines.append("parent\t%d\t%s" % (pn, parent_url))
+        number = {}
+        made = 0 if a.parent else 1
+        for s in steps:
+            k = kept.get(s["id"])
+            if not k:
+                if made:
+                    time.sleep(PACE)
+                made += 1
+                n, url = make_issue(here, s["title"][:80], bodies[s["id"]], "Task", ["agent-ready"], pn)
+                k = kept[s["id"]] = {"n": n, "url": url, "blocked_by": set(), "labels": {"agent-ready"}}
+            number[s["id"]] = k["n"]
+            lines.append("step\t%s\t%d\t%s" % (s["id"], k["n"], k["url"]))
+        for s in steps:
+            k = kept[s["id"]]
+            for need in s["needs"]:
+                if number[need] not in k["blocked_by"]:
+                    rc, _, _ = gh(owner, ["issue", "edit", str(k["n"]), "-R", here, "--add-blocked-by", str(number[need])])
+                    if rc != 0:
+                        die(1, "could not link step %s to step %s" % (s["id"], need))
+            if s["other"] and "blocked" not in k["labels"]:
+                rc, _, _ = gh(owner, ["issue", "comment", str(k["n"]), "-R", here, "--body-file", "-"], blocked_note(s))
+                if rc == 0:
+                    rc, _, _ = gh(owner, ["issue", "edit", str(k["n"]), "-R", here, "--add-label", "blocked"])
+                if rc != 0:
+                    die(1, "could not mark step %s blocked" % s["id"])
+        if close and not d["closed"]:
+            close_with(d, "RESOLVED", "Went to " + parent_url)
+    except Die as e:
+        if pn:
+            print("\n".join(lines))
+            raise Die(e.args[0], e.args[1].rstrip("\n") + "; run it again with --parent %d\n" % pn)
+        raise
+    lines.append("discussion\t%s\t%s" % (d["ref"], left))
+    print("\n".join(lines))
+
 
 def cmd_setup(a):
     slug = the_slug(a.R)
@@ -759,16 +935,9 @@ def cmd_setup(a):
     sys.exit(0 if info["on"] and not missing and labs == "labels: current" else 1)
 
 
-def die_now(code, text):
-    sys.stderr.write("discussions: %s\n" % text)
-    sys.exit(code)
-
-
 def main(argv):
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
-    if argv[:1] == ["go"]:
-        die_now(2, "go is not built yet")
     top = argparse.ArgumentParser(prog="discussions", description=__doc__.split("\n\n")[0], allow_abbrev=False)
     sub = top.add_subparsers(dest="verb", required=True)
 
@@ -800,6 +969,12 @@ def main(argv):
     p.add_argument("--state", choices=("open", "all"), default="open")
     p.add_argument("--all-authors", action="store_true")
     verb("show", cmd_show, ("ref", {}))
+    p = verb("go", cmd_go, ("ref", {}))
+    p.add_argument("--plan", required=True)
+    p.add_argument("--type", choices=("Feature", "Task"), default="Feature")
+    p.add_argument("--parent", type=int)
+    p.add_argument("--leave-discussion", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
     a = top.parse_args(argv)
     try:
         a.fn(a)
