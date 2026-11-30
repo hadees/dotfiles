@@ -7,6 +7,8 @@
 #   issue-practice install <tree> [--dry-run]    write the core's forms under <tree>/.github/ISSUE_TEMPLATE/
 #   issue-practice labels                        the core's labels, one per line: name, colour, description (tabs)
 #   issue-practice labels check                  compare a repository's labels, read on standard input, with the core's
+#   issue-practice categories                    the core's Discussion categories, one per line: key, name, format, match (tabs)
+#   issue-practice categories check              match a repository's categories, read on standard input as slug and name (tabs), to the core's
 #   issue-practice help | -h | --help            this text
 #
 # Exit codes: 0 done; 1 check found drift (the answer is the line on standard
@@ -14,7 +16,7 @@
 # somebody's decision; nothing is changed); 4 no usable core.
 #
 # The core is the directory $ISSUE_PRACTICE_HOME, else ~/.local/share/issue-practice:
-# `version` (one positive integer), `forms/` and `labels.tsv`. A form's first
+# `version` (one positive integer), `forms/`, `labels.tsv` and `categories.tsv`. A form's first
 # line is its marker. The caller owns every network call and every commit; this
 # script reads the core, reads and writes files under one tree, reads standard
 # input for one call, and does nothing else.
@@ -28,7 +30,7 @@ NL='
 
 die() { printf 'issue-practice: %s\n' "$1" >&2; exit "${2:-1}"; }
 
-usage() { sed -n '4,10p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,12p' "$0" | sed 's/^# \{0,1\}//'; }
 
 usage_die() { usage >&2; exit 2; }
 
@@ -57,6 +59,9 @@ validate_core() {
 $(core_labels)
 EOF
 }
+
+# core_categories: the category lines, comments and blanks skipped, fields split by $US.
+core_categories() { sed -e '/^#/d' -e '/^$/d' "$CORE/categories.tsv" | tr '\t' "$US"; }
 
 core_forms() {
   for f in "$CORE"/forms/*; do [ -f "$f" ] && printf '%s\n' "${f##*/}"; done | LC_ALL=C sort
@@ -186,6 +191,36 @@ EOF
   printf 'labels: current\n'
 }
 
+# cmd_categories_check: one line on standard output, exit 1 when a category is missing.
+cmd_categories_check() {
+  [ -t 0 ] && usage_die
+  validate_core
+  [ -f "$CORE/categories.tsv" ] || bad_core
+  input=$(tr '\t' "$US")
+  out= miss=
+  while IFS="$US" read -r key _ _ match; do
+    [ -n "$key" ] || continue
+    found=
+    while IFS="$US" read -r slug name; do
+      [ -n "$slug$name" ] || continue
+      case "$match" in
+        slug:*) [ "$slug" = "${match#slug:}" ] && found=$slug ;;
+        name-prefix:*)
+          case "$(lower "$name")" in "$(lower "${match#name-prefix:}")"*) found=$slug ;; esac ;;
+      esac
+      [ -z "$found" ] || break
+    done <<EOF
+$input
+EOF
+    [ -n "$found" ] || { found=missing; miss=1; }
+    out="$out $key=$found"
+  done <<EOF
+$(core_categories)
+EOF
+  printf 'categories:%s\n' "$out"
+  [ -z "$miss" ]
+}
+
 case "${1-}" in
   help | -h | --help) usage; exit 0 ;;
 esac
@@ -199,6 +234,12 @@ case "${1-}" in
     case "$#${2-}" in
       1) validate_core; core_labels | tr "$US" '\t' ;;
       2check) cmd_labels_check ;;
+      *) usage_die ;;
+    esac ;;
+  categories)
+    case "$#${2-}" in
+      1) validate_core; [ -f "$CORE/categories.tsv" ] || bad_core; core_categories | tr "$US" '\t' ;;
+      2check) cmd_categories_check ;;
       *) usage_die ;;
     esac ;;
   *) usage_die ;;
