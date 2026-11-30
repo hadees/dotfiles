@@ -23,7 +23,8 @@ STAGES = ("inbox", "building", "review", "landed")
 MOVES = {"inbox": None, "done": "completed", "dropped": "not planned"}
 
 # The `writes` status; a process-lifetime tally, never written to disk.
-_counts = {"done": 0, "forced": 0, "refused_rule": 0, "refused_write_off": 0, "refused_profile": 0}
+_counts = {"done": 0, "forced": 0, "refused_rule": 0, "refused_write_off": 0, "refused_profile": 0,
+           "refused_private": 0}
 # The `shows` status; the same kind of tally.
 _shows = {"shown": 0, "failed": 0, "removed_comments": 0, "removed_invisible": 0}
 
@@ -109,6 +110,21 @@ def _gh(ctx, repo, args, stdin=None):
     return True, p.stdout
 
 
+def _publicguard_refuses(slug, text):
+    """True when publicguard answers 66 or 67 for this text, or cannot be run; its own lines are
+    never relayed. No executable is no check: a machine without the guard has nothing to ask."""
+    exe = os.environ.get("WORKBOARD_PUBLICGUARD") or os.path.expanduser("~/bin/publicguard")
+    if not os.access(exe, os.X_OK):
+        return False
+    try:
+        p = subprocess.run([exe, "check", "--repo", slug, "--kind", "issue"], input=text,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
+                           universal_newlines=True)
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    return p.returncode in (66, 67)
+
+
 def _links(ctx, change):
     """Rewrite links.tsv: drop lines whose worktree is gone or whose issue is not a
     card any more, apply `change(rows)`, write through a temporary file and a rename."""
@@ -162,7 +178,8 @@ def list_cards(ctx, dir, stage=None, profile=None):
         return " ".join(str(s).split())
     lines = [DATA_LINE, "key\tstage\ttakeable\tholder\tscore\torigin\ttitle"]
     for c in ctx.board()["cards"]:
-        if c["slug"] != found[0]["slug"] or (stage and c["stage"] != stage):
+        # an idea card is on the page only: the signed stages and kinds name no such card
+        if c["slug"] != found[0]["slug"] or c["form"] == "idea" or (stage and c["stage"] != stage):
             continue
         holder = ",".join(h["label"] or h["name"] for h in c["holders"]) or "-"
         score = (c["queue"] or {}).get("score") or "-"
@@ -219,6 +236,9 @@ def add(ctx, dir, title, body="", take=False, profile=None):
     off = _off(repo, shown)
     if off:
         return off
+    if _publicguard_refuses(repo["slug"], title + "\n" + (body or "")):
+        _bump("refused_private")
+        return 5, "refused: this text names something kept private; file it in the owner's private repository"
     # A session is a profile; a person at a shell sends none and the body goes as typed.
     issue = {"title": title, "body": origin.stamp(body or "") if profile is not None else body or ""}
     if take:

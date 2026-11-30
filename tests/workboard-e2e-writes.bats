@@ -185,7 +185,7 @@ writes() {
   hreq --local GET /status.json
   [ "$(bget 'sorted({"verbs", "mcp_endpoint", "service"} & set(d["plugins"]))')" = "['mcp_endpoint', 'service', 'verbs']" ]
   [ "$(bget 'd["plugin_errors"]')" = 0 ]
-  [ "$(bget 'sorted(d["writes"])')" = "['done', 'forced', 'refused_profile', 'refused_rule', 'refused_write_off']" ]
+  [ "$(bget 'sorted(d["writes"])')" = "['done', 'forced', 'refused_private', 'refused_profile', 'refused_rule', 'refused_write_off']" ]
 }
 
 @test "take in a repository with writing off exits 6 with a would: line, runs no gh issue call, and status counts one write-off refusal" {
