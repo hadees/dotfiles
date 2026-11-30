@@ -32,6 +32,29 @@ are in `claude-peer-bar.md`, the generic pane in `claude-peer.md`.
   lines, each an `ideas similar` row (below), and `similar=<n>` counts them. It wakes nobody,
   escalates nothing and writes nothing to the log. `/clear` inside a session gives it a new
   id, and the card keeps the old one until `queue shape` is run again.
+- **`disc=` is the idea's Discussion.** Where the `discussions` command is there and the
+  owner has opted in (`$CLAUDE_PEER_DISCUSSIONS`, else `~/bin/discussions`; exit 6 and a
+  missing command change nothing), `queue shape` runs `discussions post <idea file>` after
+  its own line, which creates the Discussion in the owner's private repository; on success
+  the card's next `shape` line ends `:disc=<owner>/<repo>#d<n>`. A card that has a `disc`
+  has it edited by `post --ref` on every `shape`, and a line is written only when the
+  session, the title or the `disc` changed. `shape` never fails because GitHub did: exit 1
+  and 6 are silent, exit 5 (publicguard's refusal, relayed) says the idea stays the local
+  draft.
+- **`queue publish <card>`** is the only door to a public Discussion: the card must be an
+  `idea` whose `disc` is in the home (`git config gh.<owner>.private-issues`), else exit 1.
+  It runs `discussions publish <idea file> --ref <disc>`; on success the next `shape` line
+  carries the new `disc`, and a card is *published* when its `disc` is outside the home.
+  It has no `--yes` and asks nothing: the operator's yes is the seat's to have, by the note.
+- `park`, `drop` and `reopen` of a card with a `disc` run `discussions park|drop|reopen`
+  first and write their line only when it worked (or exit 6): GitHub and the list never
+  disagree for want of a repair. `done` on an idea card with a `disc` only prints the
+  `discussions resolve` command. `queue add --kind plan` on one posts the plan to it after
+  the card is written; a failure is one line and the add stands.
+- **`queue post <card or idea file>`** posts or edits as `shape` does and records `disc`,
+  and changes nothing else on the card (its session, title and state stay); a file no card
+  names makes the card, session `-`. Lead uses it for ideas that are not its own (the
+  migration): `shape` would write Lead's session over the idea's.
 - A `shaping` card is no reading of Lead's: `list`, `next`, `take`, the hook and the wake
   start from `waiting` cards, so it shows only in `queue list --all` (`shaping` in the first
   column), `queue show` and `queue set`. A reader for Lead or the work board uses `queue
@@ -146,7 +169,7 @@ new under Open in that idea's file, `queue drop` its own card as a duplicate, te
 type /exit and pick the earlier idea in the list, and stop). It says the session is for this
 one idea and the pane lists the others, each with a session of its own.
 
-Tests: `tests/claude-peer.bats` ("queue shape: ...", "ideas: ...", "ideas similar: ...",
+Tests: `tests/claude-peer.bats` ("queue shape: ...", "queue publish: ...", "queue post: ...", "ideas: ...", "ideas similar: ...",
 "ideas pane: ...") and `tests/claude-peer-screen.bats` ("ideas: ..."). `ideafile`, `qshape`
 and `idea_live` write the fixtures; `chars` counts characters the way the screen file's `flat`
 does, so a width is measured the same under every locale.
