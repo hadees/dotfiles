@@ -1,0 +1,291 @@
+#!/usr/bin/env bash
+# git-scan — refuse to publish a forbidden string. The engine behind
+# `publicguard push` and `publicguard audit`; it holds no list of its own.
+#
+#   git-scan <deny-file> [<remote> [<url>]]   pre-push: ref lines on stdin
+#   git-scan <deny-file> --all                audit every branch and tag
+#   git-scan <deny-file> --worktree           sweep the checkout, untracked included
+#
+# The deny file is a bash source an overlay registers (`publicguard.deny`). It
+# names the families that apply to $PUBLICGUARD_REPO, each with a pattern and a
+# canary, and may set IDENTITIES, EXCLUDES, ACCEPTED_COMMITS, ACCEPTED_PATHS
+# or NO_OPINION; .claude/rules/publicguard-git.md is the contract.
+#
+# Environment: PUBLICGUARD_REPO (the owner/repo being judged), PUBLICGUARD_LABEL
+# (names this source in messages, default "scan"), PUBLICGUARD_SCAN_COUNT (a
+# file that receives the number of hit lines, or "skip" under NO_OPINION).
+#
+# It checks what is being PUSHED, never the checkout it is standing in. A
+# guard that greps the main checkout's working tree misses a leak pushed from
+# a worktree while that checkout sits on some other branch: the pushed content
+# is never what got grepped. git hands a pre-push hook `<local ref> <local sha>
+# <remote ref> <remote sha>` per ref on stdin, and everything here is keyed off
+# that: the tree at the local sha, the paths in it, the ref names, and —
+# because `git log -p` serves a deleted blob forever — the messages, touched
+# paths and added lines of every commit the remote does not have yet.
+#
+# "Does not have yet" is answered by asking the remote (`git ls-remote`), not
+# by the local remote-tracking refs: those go stale in the wrong direction
+# after a branch is deleted or rewound on the server, or a repo is recreated,
+# and would vouch for commits the server no longer holds. Unreachable remote
+# → nothing excluded → the whole ancestry is checked, which is slow and safe
+# rather than fast and wrong.
+#
+# Fails closed. The composed pattern is proven against a canary string per
+# family before a zero-hit result is believed, and a git error inside any
+# check is a scan failure (exit 2), never a clean result. One regex engine is
+# used for every check — PCRE2, via `git grep -P`, for a concrete reason: git's
+# `-E` (libc regex) does not honour `\b` on macOS, so the word-bounded
+# families were blind under `git grep -E`; `git log -G` has no PCRE path at
+# all, so history is extracted as text and grepped the same way. A boundary
+# probe at startup catches a git that disagrees.
+#
+# A stdin of /dev/null is also a failure: it is what a hook shim hands a
+# command when it does not replay the ref list, and a scan fed nothing would
+# pass everything.
+#
+# Exit: 0 clean (or no opinion), 1 forbidden strings found, 2 the scan cannot
+# be trusted. No `set -u`: a deny file leaves variables unset, and bash 3.2
+# treats an empty array as unset.
+
+# shellcheck disable=SC2153  # the deny source sets FAMILIES, IDENTITIES, EXCLUDES
+set -o pipefail
+
+label=${PUBLICGUARD_LABEL:-scan}
+die() { echo "publicguard[$label]: $*" >&2; exit 2; }
+
+deny_file=$1
+[ -n "$deny_file" ] || die "usage: git-scan <deny-file> [--all | --worktree | <remote> [<url>]]"
+shift
+mode=push
+case "$1" in --all) mode=all; shift ;; --worktree) mode=worktree; shift ;; esac
+remote=$1
+
+[ -r "$deny_file" ] || die "deny source not readable"
+bash -n "$deny_file" 2>/dev/null || die "deny source is malformed"
+unset FAMILIES NO_OPINION IDENTITIES EXCLUDES ACCEPTED_COMMITS ACCEPTED_PATHS IDENTITY_DENY IDENTITY_CANARY
+export PUBLICGUARD_REPO
+# shellcheck disable=SC1090
+. "$deny_file"
+
+if [ "$NO_OPINION" = 1 ]; then
+  [ -z "$PUBLICGUARD_SCAN_COUNT" ] || echo skip > "$PUBLICGUARD_SCAN_COUNT"
+  echo "publicguard[$label]: no opinion on ${PUBLICGUARD_REPO:-this repository}; not scanned." >&2
+  exit 0
+fi
+
+read -r -a families <<< "$FAMILIES"
+[ "${#families[@]}" -gt 0 ] || die "the deny source names no families"
+identities=0
+[ "$IDENTITIES" = 1 ] && identities=1
+excludes=("${EXCLUDES[@]}")
+for w in $ACCEPTED_COMMITS; do
+  [[ $w =~ ^[0-9a-f]{7}$ ]] || die "ACCEPTED_COMMITS holds a word that is not 7 lowercase hex characters"
+done
+
+DENY=
+for fam in "${families[@]}"; do
+  [[ $fam =~ ^[A-Z][A-Z0-9_]*$ ]] || die "family name $fam is not an upper-case identifier"
+  pat="${fam}_DENY"; pat=${!pat}
+  [ -n "$pat" ] || die "family $fam has no pattern"
+  DENY="${DENY:+$DENY|}$pat"
+done
+if [ "$identities" = 1 ]; then
+  [ -n "$IDENTITY_DENY" ] && [ -n "$IDENTITY_CANARY" ] || die "IDENTITY pattern or canary missing"
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/git-scan.XXXXXX") || die "mktemp failed"
+trap 'rm -rf "$work"' EXIT
+
+# scan <file> [pattern]: the engine. Prints `line-number:line` for each hit
+# in the file (which lives in the scratch dir, outside any repo, so
+# --no-index is exact), returns 0 on a hit, 1 on none, dies on an error —
+# git grep can fail mid-file (a PCRE2 match limit, for one) and a failure
+# that looked like "no hits" is the one outcome this must never produce.
+scan() {
+  local rc
+  git -C "$work" grep --no-index -naiP "${2:-$DENY}" -- "${1##*/}" | sed 's/^[^:]*://'
+  rc=${PIPESTATUS[0]}
+  [ "$rc" -le 1 ] || die "git grep failed (exit $rc) scanning ${1##*/}"
+  return "$rc"
+}
+
+# --- self-test: the engine must fire on each family's canary and must
+# honour a word boundary in both directions.
+for fam in "${families[@]}"; do
+  text="${fam}_CANARY"; text=${!text}
+  [ -n "$text" ] || die "family $fam has no canary"
+  printf '%s\n' "$text" > "$work/canary"
+  scan "$work/canary" >/dev/null || die "self-test failed: the $fam canary does not fire; the pattern or the engine is broken"
+done
+if [ "$identities" = 1 ]; then
+  printf '%s\n' "$IDENTITY_CANARY" > "$work/canary"
+  scan "$work/canary" "$IDENTITY_DENY" >/dev/null || die "self-test failed: the IDENTITY canary does not fire"
+fi
+printf 'x gitscanprobe y\n' > "$work/canary"
+scan "$work/canary" '\bgitscanprobe\b' >/dev/null || die "self-test failed: the engine does not honour \\b"
+printf 'xgitscanprobe\n' > "$work/canary"
+scan "$work/canary" '\bgitscanprobe\b' >/dev/null && die "self-test failed: the engine matches \\b inside a word"
+
+cd "$(git rev-parse --show-toplevel)" || die "not inside a git work tree"
+
+# --- checks. Each writes what git says to a file (a git failure dies
+# there, before anything is scanned), scans it, and reports the hits with
+# their context. Hit lines are appended to a file because report runs at the
+# end of a pipeline, in a subshell, where a variable would be lost.
+report() { # report <what> <context> ; hit lines on stdin
+  local lines; lines=$(cat)
+  [ -n "$lines" ] || return 0
+  printf '%s\n' "$lines" >> "$work/hit"
+  echo "publicguard[$label]: forbidden strings in $1 ($2):" >&2
+  printf '%s\n' "$lines" | sed 's/^/  /' >&2
+}
+
+capture() { # capture <file> <git args...>: run git, keep its output, die on error
+  local out=$1 rc; shift
+  git "$@" > "$out"; rc=$?
+  [ "$rc" -eq 0 ] || die "git $1 failed (exit $rc) — refusing to guess"
+}
+capture_grep() { # same for git grep, whose exit 1 is "no match", not an error
+  local out=$1 rc; shift
+  git grep "$@" > "$out"; rc=$?
+  [ "$rc" -le 1 ] || die "git grep failed (exit $rc) — refusing to guess"
+}
+
+# scan_labelled <what> <context> <labels> <content>: content and its
+# per-line label (commit, path) are kept apart so a denied term in a PATH
+# does not make an innocent line look like the offender; paths get their
+# own check.
+scan_labelled() {
+  scan "$4" | awk -F: -v labels="$3" '
+    BEGIN { while ((getline l < labels) > 0) lab[++n] = l }
+    { i = $1; sub(/^[0-9]+:/, ""); print lab[i] ": " $0 }' | report "$1" "$2"
+}
+
+check_name() { # check_name <label> <string>
+  printf '%s\n' "$2" > "$work/name"
+  scan "$work/name" | sed 's/^[0-9]*://' | report "$1" "$2"
+}
+
+check_trees() { # check_trees <label> <sha...>: the trees, then the paths in them
+  local what=$1; shift
+  capture_grep "$work/tree" -nIiP "$DENY" "$@" -- . "${excludes[@]}"
+  [ -s "$work/tree" ] && report "the tree at $what" "$*" < "$work/tree"
+  : > "$work/paths"
+  local sha
+  for sha in "$@"; do git ls-tree -r --name-only "$sha" | sed "s|^|$sha:|" >> "$work/paths" || die "git ls-tree $sha failed"; done
+  scan "$work/paths" | sed 's/^[0-9]*://' | report "paths at $what" "$*"
+}
+
+check_commits() { # check_commits <context> <rev-list args...>
+  local context=$1; shift
+  # Messages: the record header is `commit <40 hex>` on a line of its own,
+  # which no message line can imitate (`%B` lines are unprefixed).
+  capture "$work/log" log --format='commit %H%n%B' "$@"
+  awk '/^commit [0-9a-f]{40}$/ { c = substr($2, 1, 7); next } { print c > "'"$work/lab"'"; print }' "$work/log" > "$work/msg"
+  [ -s "$work/msg" ] && scan_labelled "commit messages" "$context" "$work/lab" "$work/msg"
+  # Paths touched (a bad path added and renamed away lives on in history).
+  capture "$work/touched" log --format= --name-only --full-history --diff-merges=first-parent "$@" -- . "${excludes[@]}"
+  sort -u "$work/touched" | grep . | grep -vxF -- "$ACCEPTED_PATHS" > "$work/paths" || true
+  scan "$work/paths" | sed 's/^[0-9]*://' | report "paths touched by commits" "$context"
+  # Added lines. --full-history: with a pathspec, git would otherwise walk
+  # only the TREESAME parent at a merge and skip a side branch that added
+  # and scrubbed a line before merging. --diff-merges=remerge: a merge's
+  # own diff is what its resolution added beyond the automatic merge — an
+  # evil merge shows up, an ordinary merge of published work does not.
+  # Commits in ACCEPTED_COMMITS have their added lines skipped, never their
+  # messages: they are already published, so a rewrite would break every
+  # clone and take nothing back.
+  capture "$work/patch" log -p -U0 --no-color --no-ext-diff --full-history --diff-merges=remerge --format='commit %H' "$@" -- . "${excludes[@]}"
+  awk -v acc=" $ACCEPTED_COMMITS " '
+    /^commit [0-9a-f]{40}$/ { c = substr($2, 1, 7); hdr = 0; skip = index(acc, " " c " ") > 0; next }
+    skip                     { next }
+    /^diff --git /           { hdr = 1; next }
+    hdr && /^\+\+\+ /        { f = substr($0, 7); next }
+    hdr && /^@@/             { hdr = 0 }
+    hdr                      { next }
+    /^\+/                    { print c ":" f > "'"$work/lab"'"; print substr($0, 2) }' "$work/patch" > "$work/added"
+  [ -s "$work/added" ] && scan_labelled "lines added by commits" "$context" "$work/lab" "$work/added"
+  if [ "$identities" = 1 ]; then
+    capture "$work/ids" log --format='%h %ae %ce' "$@"
+    scan "$work/ids" "$IDENTITY_DENY" | sed 's/^[0-9]*://' | report "commit author/committer emails" "$context"
+  fi
+}
+
+zero=0000000000000000000000000000000000000000
+case "$mode" in
+worktree)
+  # A path with a clean filter is excluded here, and only here. `git grep`
+  # reads working-tree files raw, so it sees what the filter was written to
+  # remove — and for a file its owning application rewrites on every save
+  # that is a permanent false positive no amount of scrubbing clears. What a
+  # filtered path would actually publish is the cleaned blob, which `--all`
+  # and the push gate both check as stored. So this loses no coverage: it
+  # moves the question from "what is on disk" to "what would be added", which
+  # is what --worktree is for. A filter that fails to clean something is
+  # still caught at push.
+  wt_excludes=("${excludes[@]}")
+  if capture "$work/filtered-paths" ls-files -z --cached --others --exclude-standard 2>/dev/null; then
+    while IFS= read -r line; do
+      case "$line" in
+        *": filter: unspecified"|*": filter: unset"|"") continue ;;
+        *": filter: "*) wt_excludes+=(":(exclude)${line%%: filter: *}") ;;
+      esac
+    done <<< "$(tr '\0' '\n' < "$work/filtered-paths" | git check-attr --stdin filter 2>/dev/null)"
+  fi
+  # --untracked is load-bearing: a file not yet added is exactly what you
+  # have while writing code, and plain `git grep` cannot see it.
+  capture_grep "$work/tree" --untracked -nIiP "$DENY" -- . "${wt_excludes[@]}"
+  [ -s "$work/tree" ] && report "the working tree" "$PWD" < "$work/tree"
+  capture "$work/paths" ls-files --cached --others --exclude-standard
+  scan "$work/paths" | sed 's/^[0-9]*://' | report "tracked or new paths" "$PWD"
+  ;;
+all)
+  # One ref set for every check — branches and tags, what a push can carry.
+  # Not --all: that adds refs/stash (never pushed) and remote-tracking
+  # refs (already published).
+  capture "$work/refs" for-each-ref --format='%(objectname) %(refname)' refs/heads refs/tags
+  while read -r sha ref; do check_name "ref name" "$ref"; done < "$work/refs"
+  if [ -s "$work/refs" ]; then
+    # shellcheck disable=SC2046
+    check_trees "every branch and tag" $(cut -d' ' -f1 "$work/refs" | sort -u)
+    check_commits "all history" --branches --tags
+  fi
+  ;;
+push)
+  [ /dev/fd/0 -ef /dev/null ] && die "stdin is /dev/null, not the ref list: the hook that called this does not replay it"
+  # What the server holds right now, for the history range. Asked once.
+  published=()
+  if [ -n "$remote" ]; then
+    if git ls-remote --quiet --refs "$remote" > "$work/remote" 2>/dev/null; then
+      while read -r sha _; do
+        git cat-file -e "$sha^{commit}" 2>/dev/null && published+=("^$sha")
+      done < "$work/remote"
+    else
+      echo "publicguard[$label]: cannot list $remote; checking the whole ancestry of each pushed ref" >&2
+    fi
+  fi
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    [ -n "$local_sha" ] || continue
+    [ "$local_sha" = "$zero" ] && continue     # deleting a remote ref: nothing goes up
+    git cat-file -e "$local_sha^{commit}" 2>/dev/null || die "pushed sha $local_sha is not a commit here"
+    check_name "ref name" "$local_ref"
+    check_name "ref name" "$remote_ref"
+    check_trees "$local_ref" "$local_sha"
+    range=("$local_sha" "${published[@]}")
+    if [ "$remote_sha" != "$zero" ] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+      range+=("^$remote_sha")
+    fi
+    check_commits "$local_ref" "${range[@]}"
+  done
+  ;;
+esac
+
+n=0
+[ -e "$work/hit" ] && n=$(wc -l < "$work/hit" | tr -d ' ')
+[ -z "$PUBLICGUARD_SCAN_COUNT" ] || echo "$n" > "$PUBLICGUARD_SCAN_COUNT"
+if [ "$n" -gt 0 ]; then
+  echo "publicguard[$label]: refusing: $n hit lines." >&2
+  exit 1
+fi
+exit 0
