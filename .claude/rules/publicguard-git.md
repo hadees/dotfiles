@@ -16,7 +16,7 @@ thing: the commits, trees and names a `git push` would publish. The lists of
 private strings stay in overlays and are registered the way text checkers are;
 the engine and the door are public and hold no name. Nothing in a public file,
 test or fixture says which repository has hits or names anything but invented
-terms (`octo/dots`, `octo/crawler`, `octo/silent`). The contracts below are
+terms (`octo/dots`, `octo/tool`, `octo/silent`). The contracts below are
 what the pieces were built to and what they do. The overlay's side (register a
 deny source, the class keys, the `audit` run, the checklist before a flip) is in
 `docs/private-overlays.md`.

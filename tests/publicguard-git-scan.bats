@@ -8,7 +8,7 @@
 # must not reach the remote.
 #
 # Every term comes from tests/fixtures/publicguard-git/deny.bash and is
-# invented. octo/crawler is the repository with the date family and a lockfile
+# invented. octo/tool is the repository with the date family and a lockfile
 # exclude; octo/dots has the home-path and personal families and checks
 # identities; octo/silent has no opinion.
 
@@ -26,7 +26,7 @@ setup() {
   git config --file "$GIT_CONFIG_GLOBAL" user.name Fixture
   git config --file "$GIT_CONFIG_GLOBAL" user.email fixture@example.org
   git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
-  export PUBLICGUARD_REPO=octo/crawler
+  export PUBLICGUARD_REPO=octo/tool
 
   # A remote, a clone with a clean main pushed, and a worktree the way
   # Claude Code makes them (<repo>/.claude/worktrees/<name>).
@@ -84,7 +84,7 @@ push_refs() { # push_refs <local sha> [<remote sha>]: the engine as a hook, one 
   [ "$status" -eq 0 ]
 }
 
-@test "the deny source's excludes apply: a lockfile is not scanned in octo/crawler" {
+@test "the deny source's excludes apply: a lockfile is not scanned in octo/tool" {
   commit_in "$WT" uv.lock "upload-time = \"${BAD}T00:00:00Z\""
   run git -C "$WT" push -q origin feat/task
   [ "$status" -eq 0 ]
@@ -148,7 +148,7 @@ push_refs() { # push_refs <local sha> [<remote sha>]: the engine as a hook, one 
   [ "$status" -eq 0 ]
 }
 
-@test "an absolute home path is refused in octo/dots, passes in octo/crawler, and the tilde spelling passes" {
+@test "an absolute home path is refused in octo/dots, passes in octo/tool, and the tilde spelling passes" {
   # The value is private because it is the machine's, not because it is on a
   # list: it spells an account name and pins the file to one person's disk.
   # ~ is the published spelling, so the remedy is a rewrite, never an exception.
@@ -159,7 +159,7 @@ push_refs() { # push_refs <local sha> [<remote sha>]: the engine as a hook, one 
   PUBLICGUARD_REPO=octo/dots push_refs "$sha"
   [ "$status" -eq 1 ]
   [[ "$output" == *"the tree at refs/heads/feat/task"* ]]
-  PUBLICGUARD_REPO=octo/crawler push_refs "$sha"
+  PUBLICGUARD_REPO=octo/tool push_refs "$sha"
   [ "$status" -eq 0 ]
 
   printf '%s\n' '~/Library/Application Support/x' > "$WT/prefs.md"
@@ -239,7 +239,7 @@ push_refs() { # push_refs <local sha> [<remote sha>]: the engine as a hook, one 
   PUBLICGUARD_REPO=octo/dots push_refs "$sha"
   [ "$status" -eq 1 ]
   [[ "$output" == *"commit author/committer emails"* ]]
-  PUBLICGUARD_REPO=octo/crawler push_refs "$sha"
+  PUBLICGUARD_REPO=octo/tool push_refs "$sha"
   [ "$status" -eq 0 ]
 }
 

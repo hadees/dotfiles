@@ -104,7 +104,7 @@ email_hits() {
         -e 's/git@[A-Za-z0-9.-]+//g' \
         -e 's/git@(gist\.)?github\.com//g' \
         -e 's/[A-Za-z0-9._%+-]+@example\.(com|net|org)//g' \
-        -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(test|invalid)//g' \
+        -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(test|invalid)([^A-Za-z0-9.-]|$)/\2/g' \
         "$dir/$f" \
       | LC_ALL=C grep -InE "$EMAIL_PAT" | sed "s|^|$f:|"
   done < <(git -C "$dir" ls-files -z)
@@ -205,6 +205,16 @@ make_tree() {
 @test "seeded: an email in a non-allowlisted file is caught" {
   dir=$(make_tree)
   printf 'export EMAIL=%s@%s\n' "someone" "somewhere-real.net" \
+    > "$dir/dot_exports"
+  git -C "$dir" add -A
+  run email_hits "$dir"
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "${lines[0]}" == dot_exports:1:* ]]
+}
+
+@test "seeded: an address under .testing.io is still caught" {
+  dir=$(make_tree)
+  printf 'export EMAIL=%s@%s\n' "a.person" "corp.testing.io" \
     > "$dir/dot_exports"
   git -C "$dir" add -A
   run email_hits "$dir"

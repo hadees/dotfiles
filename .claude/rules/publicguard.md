@@ -43,28 +43,10 @@ answers the post and not the question, and a second try clears it. A repository
 an overlay calls private is not trusted to be private: one made public by
 mistake is the case this exists for.
 
-**A repository marked to go public is judged as public.** The git config
-`publicguard.<owner>/<repo>.class`, else `publicguard.<owner>.class` (owner and
-repository lowercase; the repository key wins), holds `prepublic` or
-`private`; any other value is `invalid` and is guarded. An overlay supplies
-them, as it supplies the credential pins. One rule decides a post or a push:
-guarded when the class says `prepublic` (or `invalid`), or when GitHub says
-public; the live word is never written down. `check` still reads the visibility
-first, so an unreadable one is 67; a repository that reads private is then
-judged anyway when its class is `prepublic`, and the refusal says `<slug> is
-marked to go public` where it says `<slug> is public`. `private` passes, even
-under an owner default of `prepublic`. The check is inert until an overlay
-writes a class key.
-
-`publicguard target (--url <url> | --repo <owner>/<repo>) [--dir <path>]
-[--live auto|always|never]` prints the verdict for a slug or a remote URL as
-one line of six tab-separated fields (`verdict slug class source scope
-visibility`), exit 67 for an unreadable visibility, 2 for usage; it never
-tallies. `publicguard count <event>` appends to one tally; `publicguard push`
-and `publicguard audit` hand over to `${PUBLICGUARD_LIBEXEC:-$HOME/.local/libexec/publicguard}`
-(`push` is a silent exit 0, before python starts, while no `publicguard.deny`
-is registered). All four, and the contracts they are built to, are in
-`publicguard-git.md`.
+**A repository marked to go public is judged as public**, by a class key an
+overlay writes in git config; that key, `publicguard target`, `count`, `push`
+and `audit` and the tally events they add are specified in `publicguard-git.md`
+only.
 
 **A failing checker is never read as clean.** A checker that exits other than
 0 or 1, runs past the limit or is malformed is 67.
@@ -72,12 +54,9 @@ is registered). All four, and the contracts they are built to, are in
 **The tally** is one byte an event in
 `${XDG_STATE_HOME:-$HOME/.local/state}/publicguard/<event>.count` (directory
 0700): `passed`, `private`, `refused`, `broken`, `unknown`, `bypassed`,
-`hook-refused`, `hook-unseen`, and the push door's `push-passed`, `push-private`,
-`push-refused`, `push-broken`, `push-unknown`, `push-elsewhere`. No text, slug or label is stored, and a tally
-that cannot be written changes no verdict. `publicguard status` prints two
-lines: the first is the text door's, unchanged (`gh-doctor`'s `public:` line
-reads it with `head -n1`); the second counts the registered deny sources and
-the push tallies.
+`hook-refused`, `hook-unseen`. No text, slug or label is stored, and a tally
+that cannot be written changes no verdict. `publicguard status` prints one line
+of them.
 
 `publicguard settings` prints the PreToolUse entry for an overlay to paste into
 a profile's `settings.json`; it edits nothing. The entry ends in `|| true`, so a

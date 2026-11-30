@@ -33,7 +33,7 @@ IDENTITY_DENY='@fixture\.invalid$'
 IDENTITY_CANARY='ghost@fixture.invalid'
 
 case "${PUBLICGUARD_REPO:-}" in
-  octo/crawler)
+  octo/tool)
     FAMILIES='WORK MISC PROJECT SITE DATE'
     IDENTITIES=0
     EXCLUDES=(':(exclude)*.lock')

@@ -38,8 +38,8 @@ by decision. `git-doctor` shows it as `branch-gate:` (`on`, `on — WOULD
 REFUSE: …`, `off (…)`, `inert (…)`).
 
 `pre-push` is the other real gate there, and it refuses two publications
-that cannot be taken back once a ref is on the remote: a commit still
-marked **unfinished**, and a **non-fast-forward push of a protected
+that cannot be taken back once a ref is on the remote (a third, content, is
+below): a commit still marked **unfinished**, and a **non-fast-forward push of a protected
 branch**. Mechanism here, policy in machine-local git config like
 everything else opinionated in this repo — `hook.pre-push.wip = false`
 turns the marker gate off, repeatable `hook.pre-push.protect` replaces the
@@ -59,18 +59,9 @@ that key. A force-push is not visible
 to a hook as a flag, so it is inferred the way git decides one is needed:
 the remote's commit is no longer an ancestor of what is being pushed.
 
-The third thing `pre-push` stops is git **content** bound for a public repository.
-`chain()` first runs `${PUBLICGUARD_BIN:-$HOME/bin/publicguard} push` with the
-hook's arguments and the ref list (looked for at that path only, never on
-`PATH`; absent means no opinion), and a failure blocks the push. It sits in
-`chain()`, not above the bypass, for the same reason `hook.pre-push.run` does:
-`GIT_PUSH_CHECK=0` is not this door's to switch off, and the door has no bypass
-variable of its own (`--no-verify` is git's). With no `publicguard.deny` source
-registered it exits before anything else starts. The door is
-`dot_local/libexec/publicguard/executable_push` (contract C7 in
-`publicguard-git.md`), and an **unreadable visibility refuses the push**: a
-target that cannot be told from a public repository is treated as one. The
-refusal asks to try again once `gh` can read it.
+`pre-push` also runs `publicguard push` from `chain()` and refuses git
+**content** bound for a public repository, an unreadable visibility included;
+the door has no bypass of its own. Contract C7 in `publicguard-git.md`.
 
 Two details are load-bearing. git hands the hook the remote's **live** sha,
 read over the push connection, so on a shared branch it is routinely a
