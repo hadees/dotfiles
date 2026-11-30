@@ -98,7 +98,7 @@ def build_query(repos: list) -> str:
              "closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number url state "
              "isDraft merged mergedAt headRefName author { login } } }")
     parts = [
-        "query($login: String!) {",
+        "query($login: String!) {" if any(r.get("intake") == "mine" for r in repos) else "query {",
         "rateLimit { cost remaining }",
         "viewer {",
         "open: pullRequests(first: %d, states: OPEN, %s) { totalCount nodes { number url title isDraft "
@@ -269,7 +269,7 @@ def _request(account: str, query: str, login: Optional[str] = None):
                 return None, "no token for " + account
             _TOKENS[account] = token
         argv = [_gh(), "api", "graphql", "-f", "query=" + query]
-        if login:
+        if login and "$login" in query:  # build_query declares it only for an intake mine
             argv += ["-f", "login=" + login]
         env = dict(os.environ)
         if token:
