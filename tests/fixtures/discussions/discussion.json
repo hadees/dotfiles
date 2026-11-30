@@ -1,0 +1,51 @@
+{
+  "data": {
+    "repository": {
+      "discussion": {
+        "number": 9,
+        "title": "Pane idea list",
+        "url": "https://example.invalid/d/9",
+        "body": "Concerns: octo/demo\n\n## Goal\n\nIdea list opens in the pane, repository name leads, then session age.\n",
+        "createdAt": "2026-11-20T09:00:00Z",
+        "updatedAt": "2026-11-25T09:00:00Z",
+        "closed": false,
+        "stateReason": null,
+        "author": {
+          "login": "octo",
+          "__typename": "User"
+        },
+        "authorAssociation": "OWNER",
+        "category": {
+          "slug": "ideas",
+          "name": "Ideas"
+        },
+        "labels": {
+          "nodes": []
+        },
+        "comments": {
+          "totalCount": 2,
+          "nodes": [
+            {
+              "body": "Worth doing once the pane reads Discussions.",
+              "createdAt": "2026-11-21T09:00:00Z",
+              "author": {
+                "login": "octo",
+                "__typename": "User"
+              },
+              "authorAssociation": "OWNER"
+            },
+            {
+              "body": "A passing remark from someone else.",
+              "createdAt": "2026-11-22T09:00:00Z",
+              "author": {
+                "login": "stranger",
+                "__typename": "User"
+              },
+              "authorAssociation": "NONE"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

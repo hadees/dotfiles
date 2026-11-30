@@ -1,0 +1,6 @@
+open	idea	-	octo/private#d1	1795000000	own	Show ideas by repository	https://example.invalid/d/1	Pane lists each idea under its repository with a session label.
+open	plan	needs-human	octo/private#d2	1794900000	own	Plan for the board's ideas column	https://example.invalid/d/2	Draw an ideas column left of the inbox.
+parked	idea	-	octo/private#d3	1794800000	own	Wake the queue from a hook	https://example.invalid/d/3	Wake a waiting card without a network call.
+resolved	plan	-	octo/private#d4	1794700000	own	Plan for the label list	https://example.invalid/d/4	Add one label and retire another.
+dropped	idea	-	octo/private#d5	1794600000	own	Cache the rate limit	https://example.invalid/d/5	Remember the rate limit between calls.
+open	idea	-	octo/demo#d9	1794500000	own	Pane idea list	https://example.invalid/d/9	Idea list opens in the pane, repository name leads, then session age.

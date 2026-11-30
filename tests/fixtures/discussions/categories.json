@@ -1,0 +1,38 @@
+{
+  "data": {
+    "repository": {
+      "discussionCategories": {
+        "nodes": [
+          {
+            "slug": "announcements",
+            "name": "Announcements"
+          },
+          {
+            "slug": "general",
+            "name": "General"
+          },
+          {
+            "slug": "ideas",
+            "name": "Ideas"
+          },
+          {
+            "slug": "plans",
+            "name": "Plans"
+          },
+          {
+            "slug": "polls",
+            "name": "Polls"
+          },
+          {
+            "slug": "q-a",
+            "name": "Q&A"
+          },
+          {
+            "slug": "show-and-tell",
+            "name": "Show and tell"
+          }
+        ]
+      }
+    }
+  }
+}

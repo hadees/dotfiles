@@ -3,6 +3,7 @@ paths:
   - "**/dot_local/libexec/workboard/origin.py"
   - "**/tests/workboard-origin.bats"
   - "**/tests/gh-issue-stamp.bats"
+  - "**/tests/gh-public-text.bats"
   - "**/dot_claude-shared/topics/issues.md"
   - "**/dot_claude-shared/topics/issue-reading.md"
   - "**/bin/executable_issue-practice"
@@ -103,9 +104,9 @@ is deployed.
 
 `gh_private_check` keys on `gh.<owner>.private-issues`, the one private
 repository an owner has for what cannot go on its public ones. It runs on a
-session's `issue create` or `new` and `pr create` or `new`, for an owner with
-the key, when the target is not that private repository. The wrapper asks
-GitHub once, as that owner's account, whether the target is public. **On
+session's `issue create` or `new`, `pr create` or `new` and `discussion
+create`, for an owner with the key, when the target is not that private
+repository. The wrapper asks GitHub once, as that owner's account, whether the target is public. **On
 `public` the first such create in a session and repository is refused once,
 exit 65**, with two lines; the retry passes. Its marker is an empty file,
 `gh-issue-stamp/asked/<session>__<owner>__<repo>`, whose name holds the session
@@ -123,9 +124,27 @@ pass); a visibility answer that is not `public`, or a failed call, runs gh
 unchanged. When it and the stamp guard would both refuse, both print and the
 status is 64.
 
-It does not cover a comment, an edit, `gh api`, `command gh`, a script or the
-MCP tools. The rule itself is the topic's. The tell: `bypassed` rising beside
-`asked` on `gh-doctor`'s `private:` line means sessions are stepping round it.
+It does not cover `gh api`, `command gh`, a script or the MCP tools, and the
+question is not asked for an edit or a comment. The rule itself is the
+topic's. The tell: `bypassed` rising beside `asked` on `gh-doctor`'s `private:`
+line means sessions are stepping round it.
+
+**The text check.** `gh_public_text` runs on a session's `issue`, `pr` or
+`discussion` `create`, `new`, `edit` or `comment` for a pinned owner, and pipes
+the title (`--title`, `-t`) and the body (`--body`, `-b`, `--body-file`, `-F`;
+`-` is standard input) to `publicguard check --repo <target> --kind
+<issue|pr|discussion|comment>` (`$GH_PUBLICGUARD`, else `~/bin/publicguard`;
+not executable, nothing is asked). Standard input is read once, by whichever
+of it and the stamp guard comes first, and given back to `gh` whole. A call
+with no title and no body to read (an editor, a prompt, `--web` or an
+unreadable body file) runs and is counted `public-unseen` in the same tally,
+shown on `gh-doctor`'s `public:` line as `wrapper unseen`; an `edit` that names
+only options (`--add-label`, `--milestone`) posts no text and is not counted.
+`wrapper unseen` rising means sessions are posting through an editor or a body
+the wrapper cannot read, and that text was not checked. When more than one
+guard refuses the status is 64, then 66 or 67 (`publicguard`'s), then 65, and
+each prints. A target that is an edit's or a comment's URL is read from the
+URL. What `publicguard` reads and refuses is `publicguard.md`.
 
 ## The issue core
 
