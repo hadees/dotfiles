@@ -306,7 +306,7 @@ shared_templates() {
 # moved into a shared fragment (sha256 of everything after the frontmatter).
 # plan-gpt's one permitted difference is the marked block below, so a change to
 # the shared body that is meant to reach both seats means updating this pin.
-FABLE_BODY_SHA256=f2f65bed29c5b92de43322b66142b71472f7889f72319b1a720e7a60197d6db9
+FABLE_BODY_SHA256=f50b8e467aff6470f15e3eef2a7b91768eafa6380cb23eea535d2ad3774b176d
 GPT_BLOCK_START='<!-- gpt-assumptions:start -->'
 GPT_BLOCK_END='<!-- gpt-assumptions:end -->'
 

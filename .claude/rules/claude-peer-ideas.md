@@ -15,7 +15,7 @@ are in `claude-peer-bar.md`, the generic pane in `claude-peer.md`.
 
 ## The idea cards
 
-- `queue shape [--session SID] [--as NAME] -- <idea file>` records an idea before it has a
+- `queue shape [--session SID] [--as NAME] [--ref <ref>] -- <idea file>` records an idea before it has a
   verdict: the session runs it once the idea file has its Goal, and it writes a `shape`
   line, `<value>` being `session=<SID or ->:by=session:similar=<n or ->`, the text the
   idea's title, the file the idea file (absolute; it must be a readable regular file, else
@@ -32,6 +32,32 @@ are in `claude-peer-bar.md`, the generic pane in `claude-peer.md`.
   lines, each an `ideas similar` row (below), and `similar=<n>` counts them. It wakes nobody,
   escalates nothing and writes nothing to the log. `/clear` inside a session gives it a new
   id, and the card keeps the old one until `queue shape` is run again.
+- **`disc=` is the idea's Discussion.** Where the `discussions` command is there and the
+  owner has opted in (`$CLAUDE_PEER_DISCUSSIONS`, else `~/bin/discussions`; exit 6 and a
+  missing command change nothing), `queue shape` runs `discussions post <idea file>` after
+  its own line, which creates the Discussion in the owner's private repository; on success
+  the card's next `shape` line ends `:disc=<owner>/<repo>#d<n>`. A card that has a `disc`
+  has it edited by `post --ref` on every `shape`, and a line is written only when the
+  session, the title or the `disc` changed. `shape` never fails because GitHub did: exit 1
+  and 6 are silent, exit 5 (publicguard's refusal, relayed) says the idea stays the local
+  draft. **`--ref <owner>/<repo>#d<n>`** sets the card's `disc` to a Discussion that exists
+  (a `shape` line is written when it differs from the card's) and posts nothing; it is what a
+  session started from a pick of a Discussion no card names runs (below). A ref of any other
+  shape is exit 2.
+- **`queue publish <card>`** is the only door to a public Discussion: the card must be an
+  `idea` whose `disc` is in the home (`git config gh.<owner>.private-issues`), else exit 1.
+  It runs `discussions publish <idea file> --ref <disc>`; on success the next `shape` line
+  carries the new `disc`, and a card is *published* when its `disc` is outside the home.
+  It has no `--yes` and asks nothing: the operator's yes is the seat's to have, by the note.
+- `park`, `drop` and `reopen` of a card with a `disc` run `discussions park|drop|reopen`
+  first and write their line only when it worked (or exit 6): GitHub and the list never
+  disagree for want of a repair. `done` on an idea card with a `disc` only prints the
+  `discussions resolve` command. `queue add --kind plan` on one posts the plan to it after
+  the card is written; a failure is one line and the add stands.
+- **`queue post <card or idea file>`** posts or edits as `shape` does and records `disc`,
+  and changes nothing else on the card (its session, title and state stay); a file no card
+  names makes the card, session `-`. Lead uses it for ideas that are not its own (the
+  migration): `shape` would write Lead's session over the idea's.
 - A `shaping` card is no reading of Lead's: `list`, `next`, `take`, the hook and the wake
   start from `waiting` cards, so it shows only in `queue list --all` (`shaping` in the first
   column), `queue show` and `queue set`. A reader for Lead or the work board uses `queue
@@ -55,7 +81,7 @@ The Ideas pane shows its ideas, not the generic picker's contexts.
 - **Rows.** One row per idea of the repository holding `<dir>` (default `$PWD`; from a slot
   worktree, the main checkout's), seven tab-separated columns: `state<TAB>id<TAB>age<TAB>session<TAB>live<TAB>title<TAB>file`.
   `state` is `shaping`, `waiting`, `taken`, `unfinished` (a waiting card of kind
-  `unfinished`), `parked`, `done` or `dropped`. `id` is `Q<n>`, or `-` for an idea file no
+  `unfinished`), `posted`, `parked`, `done` or `dropped`. `id` is `Q<n>`, or `-` for an idea file no
   card names; `session` and `file` are `-` for none. `age` is `dur_of` form since the newer
   of the card's last event and the file's modification time. `live` is the `name` of a live
   registry record whose `sessionId` is the row's session (the pid passing `session_same`,
@@ -69,7 +95,7 @@ The Ideas pane shows its ideas, not the generic picker's contexts.
   first; `--all` adds `done` and `dropped`. `--width N` (N at least 30) adds an eighth
   column, `display`: `<title> · <state word> · <age>`, the title padded and cut with `…` so
   that no display is wider than N characters. The state word is `open` when `live` is set,
-  `with Lead` for `waiting` and `taken`, else the state. Without python3 it prints no rows,
+  `with Lead` for `waiting` and `taken`, `on GitHub` for `posted`, else the state. Without python3 it prints no rows,
   one stderr line, exit 0; outside a repository exit 1.
 - **The match.** `claude-peer ideas similar (--file <idea file> | -- <words...>)` prints up
   to three rows (`score<TAB>` and the seven columns), most words in common first, then the
@@ -82,6 +108,25 @@ The Ideas pane shows its ideas, not the generic picker's contexts.
   paragraph, at most 300 characters), nothing else. A row needs
   `git config claude-peer.idea-match` words in common (default 3; not a number is 3; 1 and 2
   are read as 3; 0 means no row ever). No model is involved, and it never refuses a new idea.
+
+- **The Discussions.** Where the `discussions` command is there and
+  `gh.<owner>.discussions` is true for the queue repository's owner (`disc_cache` reads that
+  from git config itself, with no network; otherwise it runs nothing, writes no cache and
+  reads none left from before, and every row is as it was), the reader also
+  reads a cache of `discussions list --state all`, `<git common dir>/claude-peer.discussions`,
+  refreshed when older than `git config claude-peer.discussions-ttl` seconds (120; not a
+  number is 120; 0 never reads GitHub; `ideas sync` refreshes at once, whatever it says) with
+  a 5-second limit, the only time the list waits on the network. A refresh that fails or runs
+  out keeps the old cache and says `claude-peer: GitHub was not reached; the list may be
+  old`; with no cache at all there is no line and no extra row. Each Discussion of the cache
+  that no card's `disc` names is a row of its own (the join is `disc`, compared without
+  case): `id` its full ref, `session`, `live` and `file` `-`, title and age from the cache,
+  state `posted` (open), `parked`, and with `--all` `done` (resolved) or `dropped` (dropped
+  or duplicate). **GitHub wins over a card:** a card whose Discussion the cache says is
+  parked, resolved or dropped reads `parked`, `done` or `dropped` whatever its last local
+  event; an open one keeps the card's own state. `ideas similar` takes the same rows, a
+  Discussion's text being its title and its `gist` column. `ideas sync` prints `ideas: <n> on
+  GitHub, <m> local only` over every row, a card with a `disc` counting as on GitHub.
 
 ## The Ideas pane
 
@@ -112,8 +157,12 @@ cannot be picked there, and `n new idea, typed · q shell`. Return in it is `New
   `profile_dirs` directory) starts `claude --resume <id>`, with the seat's arguments and no
   `--model`. A resume passes the seat note again, so a resumed old idea gets the current note;
   only a session still open when the note changed keeps the old one. Any other row starts a
-  fresh session with one of two first prompts: a row with an idea file names it and tells the
-  session to read it and run `claude-peer queue shape` on it; a row with no file (a card only)
+  fresh session with one of three first prompts: a row with an idea file names it and tells the
+  session to read it and run `claude-peer queue shape` on it; a row with no file whose id is a
+  Discussion's ref (a `posted` or `parked` row no card names) says "Continue this idea from its
+  Discussion <ref>. Read it with discussions show <ref>, start its idea file from it as the seat
+  note says, and run claude-peer queue shape --ref <ref> <the idea file>." (`--ref` is what
+  keeps the new card from posting a second Discussion); any other row with no file (a card only)
   says "Continue this idea from the queue (card <id>) ... Start its idea file as the seat note
   says." A resume that exits non-zero within 15 seconds (a Ctrl-C included) is remembered for
   that pane (`pn_nores`), says so once, and the next pick of the row starts fresh. Resuming
@@ -140,13 +189,26 @@ cannot be picked there, and `n new idea, typed · q shell`. Return in it is `New
 The operator signed this wording with the ideas-picker go (2026-11-26); it is in
 `ideas_note` (`claude-peer-bar.md`). It tells the session that its idea file's first
 line is `# ` and the idea in a few words (the name the list shows), to run `claude-peer queue
-shape <idea file>` once the file has its Goal, and, for a line that starts `similar`, to ask
+shape <idea file>` once the file has its Goal and again after a turn that changed what the file
+decides, and, for a line that starts `similar`, to ask
 the operator "You had this already: <title> (<state> <age>). Resume it?" (on yes: add what is
 new under Open in that idea's file, `queue drop` its own card as a duplicate, tell them to
 type /exit and pick the earlier idea in the list, and stop). It says the session is for this
 one idea and the pane lists the others, each with a session of its own.
 
-Tests: `tests/claude-peer.bats` ("queue shape: ...", "ideas: ...", "ideas similar: ...",
-"ideas pane: ...") and `tests/claude-peer-screen.bats` ("ideas: ..."). `ideafile`, `qshape`
+Four sentences about the Discussion replaced the one that only named the card id and the earlier
+ideas (the plans-in-Discussions go, 2026-11-29): `queue shape` posts the idea as a private
+Discussion where the owner has opted in; the Discussion is private and public only when the
+operator says to publish that idea, after they are told that anyone will be able to read it and
+that an edit does not take it back, and then the session runs `claude-peer queue publish <this
+card>`; from then on `queue shape` edits the public text, so a published idea's file holds
+nothing about spend or payment, a home network, a person's identity, an account or an
+organisation, or the insides of a private repository, and no path under a home directory, and
+the session tells the operator before it shapes again when the idea cannot go on without one.
+Every other sentence of the note is as signed. The test compares the note with those sentences
+taken out.
+
+Tests: `tests/claude-peer.bats` ("queue shape: ...", "queue publish: ...", "queue post: ...", "ideas: ...", "ideas similar: ...", "ideas sync: ...",
+"ideas pane: ...", "ideas seat: ...") and `tests/claude-peer-screen.bats` ("ideas: ..."). `ideafile`, `qshape`
 and `idea_live` write the fixtures; `chars` counts characters the way the screen file's `flat`
 does, so a width is measured the same under every locale.

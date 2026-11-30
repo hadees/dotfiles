@@ -10,6 +10,7 @@ exec python3 -I - "$@" <<'PY'
 """plan-ready - the candidate steps of a plan.
 
     plan-ready <plan.md> [verified ids...] [--running ids...]
+    plan-ready <plan.md> --steps
 
 Prints "<id><TAB><title>" for every candidate, in step order: a step whose every
 stated need is a step of this plan in the verified list, and which is neither
@@ -56,6 +57,12 @@ every step section: it may belong to a step this did not recognise.
 
 Not read: a need written as plain prose in a step's body, under none of those
 labels. The Needs cell is where the planner's format puts every need.
+
+--steps prints what was parsed instead, one line for every recognised step in
+step order, withheld ones too: "<id><TAB><title><TAB><needs><TAB><other>".
+<needs> is the step ids it waits for, comma-separated, or "-"; <other> is each
+need the arguments cannot establish (the words of an "also needs:" line),
+joined by "; ", or "-". Exit 0 when a line was printed, 2 when no steps are found.
 
 Exit 0: something was printed. 1: steps found, no candidates. 2: no steps found,
 or nothing printed and stderr says why (read the plan's needs yourself).
@@ -260,6 +267,8 @@ def main(argv):
     if "-h" in argv or "--help" in argv:
         print(__doc__)
         return 0
+    dump = "--steps" in argv
+    argv = [a for a in argv if a != "--steps"]
     running = []
     if "--running" in argv:
         i = argv.index("--running")
@@ -280,9 +289,9 @@ def main(argv):
     if stop:
         sys.stderr.write("".join("%s\n" % s for s in stop))
         return 2
-    info = {}
+    info, detail = {}, {}
     for n in sorted(steps, key=order):
-        if n in verified or n in running:
+        if (n in verified or n in running) and not dump:
             continue
         lines = steps[n][1]
         deps, rest, stated, empty = set(), [], False, False
@@ -295,6 +304,7 @@ def main(argv):
                 rest.append(r)
             elif d is None and kind == "strict":
                 empty = True
+        detail[n] = (deps, rest)
         if len({t for t, _ in cells.get(n, [])}) > 1:
             info[n] = (["rows in more than one table with a Needs column"], None)
         elif rest:
@@ -305,6 +315,11 @@ def main(argv):
             info[n] = (["needs unknown step %s" % m for m in sorted(deps - known, key=order)], None)
         else:
             info[n] = ([], deps)
+    if dump:
+        for n in sorted(detail, key=order):
+            deps, rest = detail[n]
+            print("%s\t%s\t%s\t%s" % (n, steps[n][0], ",".join(sorted(deps, key=order)) or "-", "; ".join(dict.fromkeys(rest)) or "-"))
+        return 0 if detail else 2
     graph = {n: d & set(info) for n, (why, d) in info.items() if not why}
     reach = {}
     for n in graph:

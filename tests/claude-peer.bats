@@ -7123,3 +7123,459 @@ dup_ask() {
   pane_says alpha 'claude-peer: 2 conversations are open (aa-ideas, bb-ideas); Return again opens another'
   [ "$(shell_runs)" -eq 0 ]
 }
+
+# --- the queue reaches the Discussion ------------------------------------------------
+# discsetup: the fixture repository as octo/demo with octo/private as its home, and the
+# discussions stand-in (C3) in front of the command, logging each call to $DL.
+discsetup() {
+  git -C "$REPO" remote add origin https://github.com/octo/demo.git
+  git config gh.octo.private-issues octo/private
+  export CLAUDE_PEER_DISCUSSIONS="$BATS_TEST_DIRNAME/helpers/discussions-stub"
+  export DISCUSSIONS_STUB_LOG="$BATS_TEST_TMPDIR/disc.log"
+  DL=$DISCUSSIONS_STUB_LOG
+  # no cache of the Discussions list (the reading tests below turn it on with discread)
+  git config claude-peer.discussions-ttl 0
+  qpb
+}
+
+# qlast <field>: a field of the queue's last line
+qlast() { tail -n 1 "$REPO/$Q" | cut -f"$1"; }
+qlines() { wc -l <"$REPO/$Q" | tr -d ' '; }
+
+@test "queue shape: a new idea is posted after its local line and the next shape line carries disc; posting again edits that Discussion and writes a line only when something changed" {
+  discsetup
+  f=$(ideafile one "A first idea")
+  run --separate-stderr sh "$BIN" queue shape --session s-1 -- "$f"
+  [ "$status" -eq 0 ]; [ "$output" = Q1 ]; [ -z "$stderr" ]
+  # A: no --ref and no repository option
+  [ "$(cat "$DL")" = "post $f" ]
+  [ "$(qlines)" -eq 2 ]
+  [ "$(sed -n 1p "$REPO/$Q" | cut -f5)" = "session=s-1:by=session:similar=0" ]
+  [ "$(qlast 5)" = "session=s-1:by=session:similar=0:disc=octo/private#d7" ]
+  # B: the Discussion is edited by its ref; the same session and title write no line
+  run sh "$BIN" queue shape --session s-1 -- "$f"
+  [ "$output" = Q1 ]
+  [ "$(tail -n 1 "$DL")" = "post $f --ref octo/private#d7" ]
+  [ "$(qlines)" -eq 2 ]
+  # another session writes a line, and it keeps the disc
+  run sh "$BIN" queue shape --session s-2 -- "$f"
+  [ "$(qlines)" -eq 3 ]
+  [ "$(qlast 5)" = "session=s-2:by=session:similar=-:disc=octo/private#d7" ]
+  [ "$(tail -n 1 "$DL")" = "post $f --ref octo/private#d7" ]
+}
+
+@test "queue shape: a stand-in at exit 6 or 1 or no command at all is silent and exits 0; exit 5 relays and says the idea stays the local draft; a failed edit says the Discussion was not changed" {
+  discsetup
+  n=0
+  for rc in 6 1; do
+    n=$((n + 1))
+    DISCUSSIONS_STUB_EXIT=$rc run --separate-stderr sh "$BIN" queue shape --session s-1 -- "$(ideafile "rc$rc" "Idea $rc")"
+    [ "$status" -eq 0 ]; [ "$output" = "Q$n" ]; [ -z "$stderr" ]
+    [ "$(qlines)" -eq "$n" ]; [[ "$(qlast 5)" != *disc=* ]]
+  done
+  CLAUDE_PEER_DISCUSSIONS="$BATS_TEST_TMPDIR/nothing" run --separate-stderr sh "$BIN" queue shape --session s-1 -- "$(ideafile none "No command")"
+  [ "$status" -eq 0 ]; [ "$output" = Q3 ]; [ -z "$stderr" ]
+  [ "$(qlines)" -eq 3 ]; [[ "$(qlast 5)" != *disc=* ]]
+  DISCUSSIONS_STUB_EXIT=5 run --separate-stderr sh "$BIN" queue shape --session s-1 -- "$(ideafile five "Refused")"
+  [ "$status" -eq 0 ]; [ "$output" = Q4 ]
+  [ "$stderr" = "claude-peer: the Discussion was not posted; the idea stays as the local draft" ]
+  [ "$(qlines)" -eq 4 ]; [[ "$(qlast 5)" != *disc=* ]]
+  # a card that has its disc: exit 5 on an edit
+  f=$(ideafile ok "Posted")
+  run sh "$BIN" queue shape --session s-1 -- "$f"
+  [ "$output" = Q5 ]; n=$(qlines)
+  DISCUSSIONS_STUB_EXIT=5 run --separate-stderr sh "$BIN" queue shape --session s-1 -- "$f"
+  [ "$status" -eq 0 ]
+  [ "$stderr" = "claude-peer: the Discussion was not changed; the idea stays as the local draft" ]
+  [ "$(qlines)" -eq "$n" ]
+}
+
+@test "queue publish: a card with a private Discussion runs publish with its ref and the next shape line carries the new disc; anything else is exit 1 and writes nothing" {
+  discsetup
+  f=$(ideafile one "A first idea")
+  run sh "$BIN" queue shape --session s-1 -- "$f"
+  : >"$DL"
+  run --separate-stderr sh "$BIN" queue publish Q1
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'octo/demo#d9\thttps://example.invalid/d/9\tpublished')" ]
+  [ "$(cat "$DL")" = "publish $f --ref octo/private#d7" ]
+  [ "$(qlast 5)" = "session=s-1:by=session:similar=-:disc=octo/demo#d9" ]
+  # it is public now, so it is not in the home and cannot be published again
+  : >"$DL"; n=$(qlines)
+  run --separate-stderr sh "$BIN" queue publish Q1
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "claude-peer: Q1 has no private Discussion to publish" ]
+  [ ! -s "$DL" ]; [ "$(qlines)" -eq "$n" ]
+  # a card with no disc
+  DISCUSSIONS_STUB_EXIT=6 run sh "$BIN" queue shape --session s-2 -- "$(ideafile two Second)"
+  run --separate-stderr sh "$BIN" queue publish Q2
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "claude-peer: Q2 has no private Discussion to publish" ]
+  run sh "$BIN" queue publish Q9
+  [ "$status" -eq 3 ]
+  # a failure relays its standard error, writes no line and is exit 1
+  run sh "$BIN" queue shape --session s-3 -- "$(ideafile three Third)"
+  n=$(qlines)
+  DISCUSSIONS_STUB_EXIT=6 run --separate-stderr sh "$BIN" queue publish Q3
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"octo has not opted in"* ]]
+  [ "$(qlines)" -eq "$n" ]
+  # only queue publish runs publish: shape never does
+  run sh "$BIN" queue shape --session s-4 -- "$f"
+  [ "$(grep -c '^publish ' "$DL")" -eq 1 ]
+}
+
+@test "queue verbs: park, drop and reopen of a card with a Discussion go to GitHub first and write no local line when that fails; a card with none behaves as before" {
+  discsetup
+  f=$(ideafile one "A first idea")
+  run sh "$BIN" queue shape --session s-1 -- "$f"
+  : >"$DL"; n=$(qlines)
+  run sh "$BIN" queue park Q1 not now
+  [ "$status" -eq 0 ]
+  [ "$(cat "$DL")" = "park octo/private#d7 not now" ]
+  [ "$(qlast 3)" = park ]
+  run sh "$BIN" queue reopen Q1
+  [ "$(tail -n 1 "$DL")" = "reopen octo/private#d7" ]
+  [ "$(qlast 3)" = reopen ]
+  # a failure: one line, exit 1, no local line, and the state is as it was
+  n=$(qlines)
+  DISCUSSIONS_STUB_EXIT=1 run --separate-stderr sh "$BIN" queue drop Q1 gone
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "claude-peer: octo/private#d7 could not be changed on GitHub; nothing changed here" ]
+  [ "$(qlines)" -eq "$n" ]
+  DISCUSSIONS_STUB_EXIT=5 run --separate-stderr sh "$BIN" queue park Q1 gone
+  [ "$status" -eq 1 ]; [ "$(qlines)" -eq "$n" ]
+  # exit 6 is as if there were no Discussion
+  DISCUSSIONS_STUB_EXIT=6 run --separate-stderr sh "$BIN" queue drop Q1 gone
+  [ "$status" -eq 0 ]; [ -z "$stderr" ]; [ "$(qlast 3)" = drop ]
+  run sh "$BIN" queue list --all
+  [ "$(printf '%s\n' "$output" | cut -f1 | head -n 1)" = dropped ]
+  # a verb that does not apply never reaches GitHub
+  : >"$DL"
+  run sh "$BIN" queue take Q1
+  run sh "$BIN" queue done Q1
+  [ "$status" -eq 3 ]; [ ! -s "$DL" ]
+  # a card with no disc
+  DISCUSSIONS_STUB_EXIT=6 run sh "$BIN" queue shape --session s-2 -- "$(ideafile two Second)"
+  : >"$DL"
+  run sh "$BIN" queue park Q2 later
+  [ "$status" -eq 0 ]; [ ! -s "$DL" ]
+}
+
+@test "queue verbs: add --kind plan on a card with a Discussion posts the plan to it and a failure leaves the add standing; done on an idea card with one only says how to close it" {
+  discsetup
+  f=$(ideafile one "A first idea")
+  p=$(ideafile plan "The plan")
+  run sh "$BIN" queue shape --session s-1 -- "$f"
+  : >"$DL"
+  run --separate-stderr sh "$BIN" queue add --kind plan --session s-1 -- "build it" "$p"
+  [ "$status" -eq 0 ]; [ "$output" = Q1 ]; [ -z "$stderr" ]
+  [ "$(cat "$DL")" = "post $f --ref octo/private#d7 --plan $p" ]
+  run sh "$BIN" queue list
+  [ "$(qids)" = "Q1 " ]
+  # a failing post is one line and the card is still added
+  : >"$REPO/$Q"
+  f2=$(ideafile two "Second")
+  run sh "$BIN" queue shape --session s-2 -- "$f2"
+  DISCUSSIONS_STUB_EXIT=1 run --separate-stderr sh "$BIN" queue add --kind plan --session s-2 -- "build it" "$p"
+  [ "$status" -eq 0 ]; [ "$output" = Q1 ]
+  [ "$stderr" = "claude-peer: octo/private#d7 could not be given the plan; the card is added" ]
+  [ "$(qlast 3)" = add ]
+  # G: done on an idea card with a Discussion changes nothing remote
+  f3=$(ideafile three "Third")
+  run sh "$BIN" queue shape --session s-3 -- "$f3"
+  run sh "$BIN" queue add --kind idea --session s-3 -- "do it" "$f3"
+  [ "$output" = Q2 ]
+  run sh "$BIN" queue take Q2
+  : >"$DL"
+  run --separate-stderr sh "$BIN" queue done Q2
+  [ "$status" -eq 0 ]
+  [ "$stderr" = "claude-peer: close its Discussion with: discussions resolve octo/private#d7 <the issue or pull request>" ]
+  [ ! -s "$DL" ]; [ "$(qlast 3)" = done ]
+}
+
+@test "queue post: a file no card names makes a card with session -, an idea's own card keeps its session, title and state; it records disc and nothing else" {
+  discsetup
+  f=$(ideafile one "A first idea")
+  DISCUSSIONS_STUB_EXIT=6 run sh "$BIN" queue shape --session s-1 --as Ideas -- "$f"
+  [ "$output" = Q1 ]; [ "$(qlines)" -eq 1 ]
+  : >"$DL"
+  run sh "$BIN" queue post Q1
+  [ "$status" -eq 0 ]; [ "$output" = Q1 ]
+  [ "$(cat "$DL")" = "post $f" ]
+  [ "$(qlast 3)" = shape ]; [ "$(qlast 4)" = Ideas ]
+  [ "$(qlast 5)" = "session=s-1:by=session:similar=-:disc=octo/private#d7" ]
+  [ "$(qlast 6)" = "A first idea" ]
+  run sh "$BIN" queue list --all
+  [ "$(printf '%s\n' "$output" | cut -f1,2 | head -n 1 | tr '\t' ' ')" = "shaping Q1" ]
+  # by the idea file, a card that has its disc is edited by ref
+  run sh "$BIN" queue post "$f"
+  [ "$output" = Q1 ]
+  [ "$(tail -n 1 "$DL")" = "post $f --ref octo/private#d7" ]
+  # a file no card names
+  g=$(ideafile two "Another idea")
+  run sh "$BIN" queue post "$g"
+  [ "$status" -eq 0 ]; [ "$output" = Q2 ]
+  [ "$(tail -n 1 "$DL")" = "post $g" ]
+  [ "$(sed -n '$p' "$REPO/$Q" | cut -f5)" = "session=-:by=session:similar=-:disc=octo/private#d7" ]
+  run sh "$BIN" queue post Q9
+  [ "$status" -eq 3 ]
+}
+
+# --- the ideas list reads the Discussions ----------------------------------------------
+# discread: discsetup with the cache on, the stand-in's list the fixture one (C3's nine
+# columns: octo/private#d1 open idea, d2 open plan, d3 parked, d4 resolved, d5 dropped,
+# octo/demo#d9 a published open idea)
+discread() {
+  discsetup
+  git config --unset claude-peer.discussions-ttl
+  git config gh.octo.discussions true
+  export DISCUSSIONS_STUB_LIST="$BATS_TEST_DIRNAME/fixtures/discussions/list.tsv"
+  CACHE="$REPO/.git/claude-peer.discussions"
+}
+
+# qdisc <hours ago> <id> <SID> <title> <file> <disc>: a shape line that carries disc
+qdisc() {
+  printf '%s\t%s\tshape\tIdeas\tsession=%s:by=session:similar=-:disc=%s\t%s\t%s\n' "$(ago $(( $1 * 3600 + 600 )))" "$2" "$3" "$6" "$4" "$5" >>"$REPO/$Q"
+}
+
+@test "ideas: a Discussion no card names is a row, posted or parked, with its ref as the id and - for session, live and file; --all adds the resolved and the dropped; the cache is written" {
+  discread
+  run --separate-stderr sh "$BIN" ideas
+  [ "$status" -eq 0 ]; [ -z "$stderr" ]
+  [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t' ' ' | tr '\n' ',')" = "posted octo/private#d1,posted octo/private#d2,posted octo/demo#d9,parked octo/private#d3," ]
+  [ "$(printf '%s\n' "$output" | awk -F'\t' '{ print NF }' | sort -u)" = 7 ]
+  [ "$(printf '%s\n' "$output" | cut -f4,5,7 | sort -u)" = "$(printf -- '-\t-\t-')" ]
+  [ "$(printf '%s\n' "$output" | cut -f6 | head -n 1)" = "Show ideas by repository" ]
+  printf '%s\n' "$output" | cut -f3 | grep -Eqv '^[0-9]+[smhd]$' && false
+  [ "$(cat "$DL")" = "list --state all" ]
+  [ -s "$CACHE" ]
+  run sh "$BIN" ideas --all
+  [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t' ' ' | tr '\n' ',')" = "posted octo/private#d1,posted octo/private#d2,posted octo/demo#d9,parked octo/private#d3,done octo/private#d4,dropped octo/private#d5," ]
+}
+
+@test "ideas: a card whose Discussion is the cache's reads parked, done or dropped whatever its last local event, an open one keeps its own state, and no Discussion is shown twice" {
+  discread
+  for n in 1 2 3 4; do eval "f$n=\$(ideafile c$n \"Card $n\")"; oldfile 10 "$(eval echo \$f$n)"; done
+  qdisc 9 Q1 s-1 "Card 1" "$f1" octo/private#d3
+  qdisc 8 Q2 s-2 "Card 2" "$f2" octo/private#d4
+  qline 7 Q2 "idea:w=0:u=0:p=0:s=?" "Card 2 for Lead" "$f2"
+  qdisc 6 Q3 s-3 "Card 3" "$f3" octo/private#d5
+  qdisc 5 Q4 s-4 "Card 4" "$f4" octo/private#d1
+  run sh "$BIN" ideas --all
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t' ' ' | tr '\n' ',')" = "shaping Q4,posted octo/private#d2,posted octo/demo#d9,parked Q1,dropped Q3,done Q2," ]
+  run sh "$BIN" ideas
+  [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t' ' ' | tr '\n' ',')" = "shaping Q4,posted octo/private#d2,posted octo/demo#d9,parked Q1," ]
+}
+
+@test "ideas --width: a posted row's state word is on GitHub, and every display is the same number of characters and none over the width" {
+  discread
+  run sh "$BIN" ideas --width 60
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | awk -F'\t' '{ print NF }' | sort -u)" = 8 ]
+  [ "$(printf '%s\n' "$output" | cut -f8 | chars | sort -u | wc -l | tr -d ' ')" -eq 1 ]
+  [ "$(printf '%s\n' "$output" | cut -f8 | chars | sort -u)" -le 60 ]
+  printf '%s\n' "$output" | cut -f8 | grep -Eq '^Show ideas by repository  *· on GitHub  *· +[0-9]+[smhd]$'
+  printf '%s\n' "$output" | cut -f8 | grep -Eq '^Wake the queue from a hook  *· parked  *· +[0-9]+[smhd]$'
+}
+
+@test "queue shape: --ref records the Discussion as the card's disc and posts nothing; the next shape edits that Discussion; a bad ref is exit 2" {
+  discsetup
+  f=$(ideafile one "A first idea")
+  run --separate-stderr sh "$BIN" queue shape --session s-1 --ref octo/private#d1 -- "$f"
+  [ "$status" -eq 0 ]; [ "$output" = Q1 ]; [ -z "$stderr" ]
+  [ ! -s "$DL" ]
+  [ "$(qlines)" -eq 1 ]
+  [ "$(qlast 5)" = "session=s-1:by=session:similar=0:disc=octo/private#d1" ]
+  run sh "$BIN" queue shape --session s-1 -- "$f"
+  [ "$output" = Q1 ]
+  [ "$(cat "$DL")" = "post $f --ref octo/private#d1" ]
+  [ "$(qlines)" -eq 1 ]
+  # a card that has no disc gets one from --ref, with no post
+  g=$(ideafile two "A second idea")
+  DISCUSSIONS_STUB_EXIT=6 run sh "$BIN" queue shape --session s-2 -- "$g"
+  [ "$output" = Q2 ]; : >"$DL"
+  run sh "$BIN" queue shape --session s-2 --ref octo/demo#d9 -- "$g"
+  [ "$status" -eq 0 ]; [ ! -s "$DL" ]
+  [ "$(qlast 5)" = "session=s-2:by=session:similar=-:disc=octo/demo#d9" ]
+  run sh "$BIN" queue shape --ref d1 -- "$f"
+  [ "$status" -eq 2 ]
+  run sh "$BIN" queue shape --ref 'octo/private#d1 x' -- "$f"
+  [ "$status" -eq 2 ]
+}
+
+@test "ideas pane: a pick of a Discussion no card names starts fresh from the Discussion, with no resume, and the prompt names the ref and --ref" {
+  discread
+  git config --global claude-peer.picker list
+  export CLAUDE_CONFIG_DIR=$BATS_TEST_TMPDIR/cfg
+  mkdir -p "$CLAUDE_CONFIG_DIR"
+  raw=$BATS_TEST_TMPDIR/raw
+  FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane ideas
+  hold_tty ideas
+  pane_says ideas "$ISLHINT"
+  grep -qE '^ 2  Show ideas by repository +· on GitHub +· ' "$BATS_TEST_TMPDIR/pane-ideas.out"
+  typeline ideas 2
+  isl_n "$raw" 7
+  no grep -q -e '--resume' "$raw"
+  [ "$(isl_args "$raw" | tail -n 1)" = "A:Continue this idea from its Discussion octo/private#d1. Read it with discussions show octo/private#d1, start its idea file from it as the seat note says, and run claude-peer queue shape --ref octo/private#d1 <the idea file>." ]
+}
+
+@test "ideas seat: the note holds the Discussion sentences, and every other sentence it had" {
+  raw=$BATS_TEST_TMPDIR/raw
+  FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  seat_n "$raw" 6
+  note=$(seat_args "$raw" | sed -n 6p)
+  new="posts the idea as a private GitHub Discussion where the repository's owner has turned that on, and prints the idea's card id and any earlier idea that reads like this one. Run it again after a turn that changed what the file decides, so the Discussion follows the file. The Discussion is in the owner's private repository and becomes public only when the operator says to publish this idea: tell them then that anyone will be able to read it and that an edit does not take it back, and on their yes run claude-peer queue publish <this card>. From then on queue shape edits the public text, so a published idea's file holds nothing about spend or payment, a home network, a person's identity, an account or an organisation, or the insides of a private repository, and no path under a home directory; when the idea cannot go on without one of those, tell the operator before you run queue shape again."
+  [[ "$note" == *"so the pane's list can bring it back, $new For a line that starts \`similar\`"* ]]
+  # with those sentences taken out, the old text is what is left
+  old="As soon as the file has its Goal, run claude-peer queue shape <the idea file>: it records this session against the idea, so the pane's list can bring it back, and it prints the idea's card id and any earlier idea that reads like this one."
+  rest=${note/"$new"/"and it prints the idea's card id and any earlier idea that reads like this one."}
+  [[ "$rest" == *"$old For a line that starts"* ]]
+  [[ "$rest" == *"Ideas seat. The operator opened this pane"*"Shape the idea with the operator in chat"*"On yes, add what is new here under Open"* ]]
+  ! printf '%s' "$note" | grep -Eiw 'he|his|him|she|her'
+}
+
+@test "ideas: a title with a tab in the cache is one row of seven columns" {
+  discread
+  printf 'open\tidea\t-\tocto/private#d20\t1795000000\town\tTab\there  twice\thttps://example.invalid/d/20\t-\n' >"$BATS_TEST_TMPDIR/tab.tsv"
+  export DISCUSSIONS_STUB_LIST="$BATS_TEST_TMPDIR/tab.tsv"
+  run sh "$BIN" ideas
+  [ "$(printf '%s\n' "$output" | awk -F'\t' '{ print NF }' | sort -u)" = 7 ]
+  [ "$(printf '%s\n' "$output" | cut -f6)" = "Tab here twice" ]
+}
+
+@test "ideas: a fresh cache is read without asking GitHub, a stale one is refreshed, ttl 0 never asks and not a number is 120" {
+  discread
+  run sh "$BIN" ideas
+  run sh "$BIN" ideas
+  [ "$(wc -l <"$DL" | tr -d ' ')" -eq 1 ]
+  touch -t 202001010000 "$CACHE"
+  run sh "$BIN" ideas
+  [ "$(wc -l <"$DL" | tr -d ' ')" -eq 2 ]
+  git config claude-peer.discussions-ttl many
+  run sh "$BIN" ideas
+  [ "$(wc -l <"$DL" | tr -d ' ')" -eq 2 ]
+  git config claude-peer.discussions-ttl 0
+  touch -t 202001010000 "$CACHE"
+  run --separate-stderr sh "$BIN" ideas
+  [ "$(wc -l <"$DL" | tr -d ' ')" -eq 2 ]; [ -z "$stderr" ]
+  [ "$(printf '%s\n' "$output" | grep -c posted)" -eq 3 ]
+}
+
+@test "ideas: a cache that cannot be refreshed is used as it is with one line on standard error; no cache gives today's rows, and so does an owner not opted in even over an old cache" {
+  discread
+  f=$(ideafile one "Local idea"); oldfile 10 "$f"
+  DISCUSSIONS_STUB_EXIT=1 run --separate-stderr sh "$BIN" ideas
+  [ "$status" -eq 0 ]; [ -z "$stderr" ]
+  [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t' ' ')" = "shaping -" ]
+  [ ! -e "$CACHE" ]
+  run sh "$BIN" ideas
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 5 ]
+  touch -t 202001010000 "$CACHE"
+  DISCUSSIONS_STUB_EXIT=1 run --separate-stderr sh "$BIN" ideas
+  [ "$status" -eq 0 ]
+  [ "$stderr" = "claude-peer: GitHub was not reached; the list may be old" ]
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 5 ]
+  git config gh.octo.discussions false
+  run --separate-stderr sh "$BIN" ideas
+  [ -z "$stderr" ]
+  [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t' ' ')" = "shaping -" ]
+  CLAUDE_PEER_DISCUSSIONS="$BATS_TEST_TMPDIR/nothing" run --separate-stderr sh "$BIN" ideas
+  [ -z "$stderr" ]
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 1 ]
+}
+
+@test "ideas, ideas similar and ideas sync: an owner whose key is not true is never read, no cache is written or read, and nothing is printed" {
+  discread
+  f=$(ideafile one "Local idea"); oldfile 10 "$f"
+  run sh "$BIN" ideas
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 5 ]
+  rm -f "$DL"
+  for key in unset false; do
+    if [ "$key" = unset ]; then git config --unset gh.octo.discussions; else git config gh.octo.discussions false; fi
+    # a cache left from an earlier time is not read
+    run --separate-stderr sh "$BIN" ideas
+    [ "$status" -eq 0 ]; [ -z "$stderr" ]
+    [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t' ' ')" = "shaping -" ]
+    run --separate-stderr sh "$BIN" ideas similar -- Local idea
+    [ -z "$stderr" ]
+    [[ "$output" != *octo/* ]]
+    run --separate-stderr sh "$BIN" ideas sync
+    [ "$status" -eq 0 ]; [ -z "$stderr" ]
+    [ "$output" = "ideas: 0 on GitHub, 1 local only" ]
+    [ ! -e "$DL" ] || ! grep -q '^list' "$DL"
+  done
+  rm -f "$CACHE"
+  run sh "$BIN" ideas
+  run sh "$BIN" ideas sync
+  [ ! -e "$CACHE" ]
+  [ ! -e "$DL" ]
+  git config gh.octo.discussions true
+  rm -f "$CACHE"
+  run sh "$BIN" ideas
+  [ -e "$CACHE" ]
+}
+
+@test "ideas: with the key unset a slow discussions command is not waited for" {
+  discread
+  git config --unset gh.octo.discussions
+  printf '#!/bin/sh\nsleep 10\n' >"$BATS_TEST_TMPDIR/slow"; chmod +x "$BATS_TEST_TMPDIR/slow"
+  start=$SECONDS
+  CLAUDE_PEER_DISCUSSIONS="$BATS_TEST_TMPDIR/slow" run sh "$BIN" ideas
+  [ $((SECONDS - start)) -lt 2 ]
+  [ "$status" -eq 0 ]
+}
+
+@test "ideas: a refresh that runs past five seconds is stopped, the old cache is used and the line is said" {
+  discread
+  run sh "$BIN" ideas
+  touch -t 202001010000 "$CACHE"
+  # The stand-in outlasts the bound by far, so a pass means it was stopped, not waited for;
+  # the bound leaves room for the rest of `ideas` on a loaded runner.
+  printf '#!/bin/sh\nsleep 30\n' >"$BATS_TEST_TMPDIR/slow"; chmod +x "$BATS_TEST_TMPDIR/slow"
+  start=$SECONDS
+  CLAUDE_PEER_DISCUSSIONS="$BATS_TEST_TMPDIR/slow" run --separate-stderr sh "$BIN" ideas
+  [ $((SECONDS - start)) -lt 20 ]
+  [ "$status" -eq 0 ]
+  [ "$stderr" = "claude-peer: GitHub was not reached; the list may be old" ]
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 4 ]
+}
+
+@test "ideas similar: a Discussion no card names is found by its title and gist, in any state, with the same three words needed" {
+  discread
+  run sh "$BIN" ideas similar -- pane idea list
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f1-3 | tr '\t' ' ' | tr '\n' ',')" = "3 posted octo/private#d1,3 posted octo/demo#d9," ]
+  run sh "$BIN" ideas similar -- plan label list
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f1-3 | tr '\t' ' ')" = "3 done octo/private#d4" ]
+  run sh "$BIN" ideas similar -- pane idea
+  [ "$status" -eq 3 ]
+  # a card with the Discussion is the card's row only
+  f=$(ideafile c1 "Show ideas by repository"); oldfile 10 "$f"
+  qdisc 9 Q1 s-1 "Show ideas by repository" "$f" octo/private#d1
+  run sh "$BIN" ideas similar -- show ideas repository
+  [ "$(printf '%s\n' "$output" | cut -f1-3 | tr '\t' ' ')" = "3 shaping Q1" ]
+}
+
+@test "ideas sync: refreshes the cache at once, ttl 0 included, and says how many are on GitHub and how many local only" {
+  discread
+  f=$(ideafile c1 "Card one"); oldfile 10 "$f"
+  qdisc 9 Q1 s-1 "Card one" "$f" octo/private#d1
+  ideafile loose "Loose idea" >/dev/null
+  git config claude-peer.discussions-ttl 0
+  run --separate-stderr sh "$BIN" ideas sync
+  [ "$status" -eq 0 ]; [ "$output" = "ideas: 6 on GitHub, 1 local only" ]
+  [ "$(cat "$DL")" = "list --state all" ]
+  run sh "$BIN" ideas sync
+  [ "$(wc -l <"$DL" | tr -d ' ')" -eq 2 ]
+  DISCUSSIONS_STUB_EXIT=1 run --separate-stderr sh "$BIN" ideas sync
+  [ "$output" = "ideas: 6 on GitHub, 1 local only" ]
+  [ "$stderr" = "claude-peer: GitHub was not reached; the list may be old" ]
+  run sh "$BIN" ideas sync extra
+  [ "$status" -eq 2 ]
+  CLAUDE_PEER_DISCUSSIONS="$BATS_TEST_TMPDIR/nothing" run sh "$BIN" ideas sync
+  [ "$output" = "ideas: 1 on GitHub, 1 local only" ]
+}

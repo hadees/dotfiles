@@ -192,12 +192,25 @@
 #                            and print its id (an idea or plan needs a finished
 #                            idea file, else exit 1); wakes Lead when nothing
 #                            is in flight
-#   queue shape [--session SID] [--as NAME] -- <idea file>
+#   queue shape [--session SID] [--as NAME] [--ref <ref>] -- <idea file>
 #                            record the idea's session as a card in state
 #                            shaping, which Lead is never offered, and print
 #                            its id, then (a new idea only) up to three lines
 #                            `similar<TAB>score<TAB>` and the ideas rows below
 #                            that read like it; a later queue add reuses the id
+#                            Where the owner has opted in (the discussions
+#                            command, git config gh.<owner>.discussions) the
+#                            idea is also posted, privately, as a Discussion:
+#                            the card's shape line then carries disc=<ref>;
+#                            GitHub's trouble never fails the call; --ref
+#                            records an existing Discussion's ref as the
+#                            card's disc and posts nothing
+#   queue post <card or idea file>
+#                            post or edit the idea's Discussion and record the
+#                            ref; nothing else on the card changes (a file no
+#                            card names gets a card, session -)
+#   queue publish <card>     the idea's private Discussion becomes a new public
+#                            one (only on the operator's yes for that idea)
 #   queue list [--all] [<dir>]
 #                            the waiting cards in pull order: order, id, tier,
 #                            score, lo, hi, terms, age, kind, who, cand, text,
@@ -217,6 +230,13 @@
 #                            (--width N, at least 30, adds a display column);
 #                            shaping, waiting, taken and unfinished ideas first,
 #                            then parked ones; --all adds done and dropped
+#                            A Discussion no card names (the discussions command, a cache
+#                            of its list refreshed every claude-peer.discussions-ttl
+#                            seconds) is a row too: state posted, id its ref, the
+#                            session, live and file columns -; parked, and with --all
+#                            done and dropped, follow the Discussion's own state
+#   ideas sync               refresh that cache now; prints `ideas: <n> on GitHub,
+#                            <m> local only`
 #   ideas similar (--file <idea file> | -- <words>...)
 #                            up to three ideas that share words with the file's
 #                            title and first Goal sentence, or with the words:
@@ -834,7 +854,7 @@ pane_idea_sessions() {
 # shellcheck disable=SC2016
 ideas_note() {
   sed "s|<rname>|$rname|" <<'NOTE'
-Ideas seat. The operator opened this pane to think one idea through with you. The repository's Lead is building and is not to be interrupted, so nothing you do reaches it except through the queue. Shape the idea with the operator in chat, research it (the web, scout-haiku), and keep one file for it, ${XDG_STATE_HOME:-$HOME/.local/state}/claude-reports/<rname>/idea-<slug>.md, whose first line is `# ` and the idea in a few words (the name the operator sees in this pane's list), with the headings Goal, Matters, Constraints, Decided, Open and Next, rewritten in the turn anything is decided. As soon as the file has its Goal, run claude-peer queue shape <the idea file>: it records this session against the idea, so the pane's list can bring it back, and it prints the idea's card id and any earlier idea that reads like this one. For a line that starts `similar`, ask the operator: "You had this already: <title> (<state> <age>). Resume it?" On yes, add what is new here under Open in that idea's file, run claude-peer queue drop <this card> duplicate of <that card or file>, tell them to type /exit and then pick it in this pane's list, and stop; on no, carry on. You do not edit the repository, commit, merge, dispatch work-sonnet, message another session, or write claude-peer log lines. This session is for this one idea; the pane lists the operator's others, each with a session of its own, and one that stops before a verdict comes back from that list. Your aim is to bring this idea to a verdict. A verdict is exactly one of: a big idea handed to plan-fable from here, with the file as its brief, and then claude-peer queue add --kind plan -- "<one line>" <the plan's path> (Lead builds the plan, not you, and only on the operator's go); something Lead should do, claude-peer queue add -- "<one line>" <the idea file>; parked or dropped, claude-peer queue park|drop <this card> <why>. Add --waiting when the operator says they are waiting on it, --unblocks N when N other cards or steps in flight wait for it, --prio 1 to 3 when the operator ranks it, --size S, M or L when you can tell (a plan: 1 to 2 steps S, 3 to 6 M, more L). A go the operator types here for work Lead must do is a `once` row in ~/.claude-shared/approvals-ledger.md, written by you, their words quoted. After the verdict say so in one line and stop: this pane ends the session by itself, and its list brings this idea back or starts a new one. For a question about what Lead is doing right now, tell the operator /btw in Lead's pane answers it without interrupting.
+Ideas seat. The operator opened this pane to think one idea through with you. The repository's Lead is building and is not to be interrupted, so nothing you do reaches it except through the queue. Shape the idea with the operator in chat, research it (the web, scout-haiku), and keep one file for it, ${XDG_STATE_HOME:-$HOME/.local/state}/claude-reports/<rname>/idea-<slug>.md, whose first line is `# ` and the idea in a few words (the name the operator sees in this pane's list), with the headings Goal, Matters, Constraints, Decided, Open and Next, rewritten in the turn anything is decided. As soon as the file has its Goal, run claude-peer queue shape <the idea file>: it records this session against the idea, so the pane's list can bring it back, posts the idea as a private GitHub Discussion where the repository's owner has turned that on, and prints the idea's card id and any earlier idea that reads like this one. Run it again after a turn that changed what the file decides, so the Discussion follows the file. The Discussion is in the owner's private repository and becomes public only when the operator says to publish this idea: tell them then that anyone will be able to read it and that an edit does not take it back, and on their yes run claude-peer queue publish <this card>. From then on queue shape edits the public text, so a published idea's file holds nothing about spend or payment, a home network, a person's identity, an account or an organisation, or the insides of a private repository, and no path under a home directory; when the idea cannot go on without one of those, tell the operator before you run queue shape again. For a line that starts `similar`, ask the operator: "You had this already: <title> (<state> <age>). Resume it?" On yes, add what is new here under Open in that idea's file, run claude-peer queue drop <this card> duplicate of <that card or file>, tell them to type /exit and then pick it in this pane's list, and stop; on no, carry on. You do not edit the repository, commit, merge, dispatch work-sonnet, message another session, or write claude-peer log lines. This session is for this one idea; the pane lists the operator's others, each with a session of its own, and one that stops before a verdict comes back from that list. Your aim is to bring this idea to a verdict. A verdict is exactly one of: a big idea handed to plan-fable from here, with the file as its brief, and then claude-peer queue add --kind plan -- "<one line>" <the plan's path> (Lead builds the plan, not you, and only on the operator's go); something Lead should do, claude-peer queue add -- "<one line>" <the idea file>; parked or dropped, claude-peer queue park|drop <this card> <why>. Add --waiting when the operator says they are waiting on it, --unblocks N when N other cards or steps in flight wait for it, --prio 1 to 3 when the operator ranks it, --size S, M or L when you can tell (a plan: 1 to 2 steps S, 3 to 6 M, more L). A go the operator types here for work Lead must do is a `once` row in ~/.claude-shared/approvals-ledger.md, written by you, their words quoted. After the verdict say so in one line and stop: this pane ends the session by itself, and its list brings this idea back or starts a new one. For a question about what Lead is doing right now, tell the operator /btw in Lead's pane answers it without interrupting.
 NOTE
 }
 
@@ -1818,6 +1838,9 @@ pane_idea_row() {
   if [ "$pi_sid" != - ] && idea_transcript "$pi_sid"; then
     PG_SID=$pi_sid
     pane_go resume - '' "$@"
+  elif [ "$pi_f" = - ] && printf '%s' "$pi_id" | grep -Eq '^[^/[:space:]]+/[^/[:space:]]+#d[0-9]+$'; then
+    # a Discussion no card names: no transcript and no file, so it starts from the Discussion
+    pane_go fresh - "Continue this idea from its Discussion $pi_id. Read it with discussions show $pi_id, start its idea file from it as the seat note says, and run claude-peer queue shape --ref $pi_id <the idea file>." "$@"
   elif [ "$pi_f" != - ]; then
     pane_go fresh - "Continue this idea. Its file is $pi_f: read it first, then run claude-peer queue shape $pi_f so this session is the one the pane's list brings back, and carry on from its Open and Next." "$@"
   else
@@ -3076,6 +3099,8 @@ cmd_jobs() {
 # file the idea file: it makes a card in state shaping, which no reading Lead makes sees,
 # and the add that follows reuses the card's id. similar is how many ideas the call named
 # as like this one, - when it did not look.
+# A shape line's value may end :disc=<owner>/<repo>#d<n>, the Discussion the idea is posted
+# as; the park, drop and reopen of a card that has one go to GitHub first.
 
 # [<dir>] -> the queue file of the repository holding dir (default $PWD); status 1 outside one
 queue_file() { qf_c=$(git -C "${1:-$PWD}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && printf '%s/claude-peer.queue\n' "$qf_c"; }
@@ -3097,10 +3122,11 @@ except Exception:
 # <mode> [<arg>]: the queue read in python, in integers (an awk's floating point
 # would order two scores differently): list [all], next, state <id>, taken, due
 # <minutes>, info <id>, title <idea file>, cardof <idea file> (id, state, session, title of
-# the card whose idea it is), shaped <SID><TAB><idea file> (id of the newest shaping, parked
+# the card whose idea it is), card <id> (idea file, disc, kind, session, who, title; - for none), shaped <SID><TAB><idea file> (id of the newest shaping, parked
 # or dropped card with that session or that idea file), ideas and similar (the idea rows and
 # the ones that read like a query; their inputs come in IDEAS_* environment variables, see
-# ideas_rows and ideas_similar). The weights are git config claude-peer.queue-weights.
+# ideas_rows and ideas_similar) and sync (how many rows have a Discussion and how many do not).
+# The weights are git config claude-peer.queue-weights.
 queue_py() {
   command -v python3 >/dev/null 2>&1 || die "queue needs python3"
   qp_f=$(queue_file) || return 1
@@ -3188,9 +3214,10 @@ for ln in data.split("\n"):
             if it is None:
                 items[i] = {"id": i, "n": int(i[1:]), "kind": "idea", "who": who, "w": 0, "u": 0, "p": 0, "s": "?",
                             "sid": sid, "text": text, "stitle": text, "file": fl, "idea": fl, "added": False, "state": "shaping",
-                            "since": t, "esc": False}
+                            "since": t, "esc": False, "disc": d.get("disc", "")}
             else:
                 it["sid"], it["who"], it["idea"], it["stitle"] = sid or it["sid"], who, fl, text
+                it["disc"] = d.get("disc") or it.get("disc", "")
                 if it["state"] == "shaping":
                     it["text"], it["file"] = text, fl
         elif ev == "add":
@@ -3199,7 +3226,8 @@ for ln in data.split("\n"):
             items[i] = {"id": i, "n": int(i[1:]), "kind": kind, "who": who, "w": int(d["w"]), "u": int(d["u"]),
                         "p": int(d["p"]), "s": d["s"], "sid": d.get("session", "") or (it or {}).get("sid", ""),
                         "text": text, "file": (f[6] if len(f) > 6 else "") or "-", "state": "waiting", "since": t,
-                        "esc": False, "idea": (it or {}).get("idea", ""), "stitle": (it or {}).get("stitle", ""), "added": True}
+                        "esc": False, "idea": (it or {}).get("idea", ""), "stitle": (it or {}).get("stitle", ""), "added": True,
+                        "disc": (it or {}).get("disc", "")}
         elif it is None:
             continue
         elif ev == "set":
@@ -3217,6 +3245,7 @@ for ln in data.split("\n"):
         items[i]["last"] = t
     except Exception:
         continue
+GH = {"open": "posted", "parked": "parked", "resolved": "done", "dropped": "dropped", "duplicate": "dropped"}
 def idea_rows(show_all):
     E = os.environ.get
     live = {}
@@ -3226,6 +3255,15 @@ def idea_rows(show_all):
             live[k] = n or "open"
     def readable(f):
         return f not in ("", "-") and os.path.isfile(f) and os.access(f, os.R_OK)
+    ghs = {}
+    try:
+        raw = open(E("IDEAS_DISC") or os.devnull, encoding="utf-8", errors="replace").read()
+    except OSError:
+        raw = ""
+    for l in raw.split("\n"):
+        g = l.split("\t")
+        if len(g) >= 9 and g[0] in GH and re.fullmatch("[0-9]+", g[4]):
+            ghs.setdefault(g[3].lower(), (g[0], re.sub(r"\s+", " ", " ".join(g[6:-2])), "" if g[-1] == "-" else g[-1], int(g[4]), g[3]))
     cards, held, named = [], set(), set()
     for it in items.values():
         for f in (it["idea"], it["file"]):
@@ -3243,9 +3281,12 @@ def idea_rows(show_all):
         t = it.get("last", it["since"])
         if readable(f):
             t = max(t, int(os.path.getmtime(f)))
-        rows.append({"state": "unfinished" if it["kind"] == "unfinished" and it["state"] == "waiting" else it["state"],
-                     "id": it["id"], "n": it["n"], "t": t, "sid": it["sid"] or "-", "live": live.get(it["sid"], "-"),
-                     "title": title_of(f) if readable(f) else it["text"], "file": f, "readable": readable(f)})
+        st = "unfinished" if it["kind"] == "unfinished" and it["state"] == "waiting" else it["state"]
+        g = ghs.get(it["disc"].lower())
+        if g and g[0] != "open":
+            st = GH[g[0]]
+        rows.append({"state": st, "id": it["id"], "n": it["n"], "t": t, "sid": it["sid"] or "-", "live": live.get(it["sid"], "-"),
+                     "title": title_of(f) if readable(f) else it["text"], "file": f, "readable": readable(f), "gh": bool(it["disc"])})
     d = E("IDEAS_DIR", "")
     try:
         names = sorted(os.listdir(d))
@@ -3255,13 +3296,21 @@ def idea_rows(show_all):
         f = os.path.join(d, nm)
         if nm.startswith("idea-") and nm.endswith(".md") and readable(f) and os.path.realpath(f) not in named:
             rows.append({"state": "shaping", "id": "-", "n": 0, "t": int(os.path.getmtime(f)), "sid": "-", "live": "-",
-                         "title": title_of(f), "file": f, "readable": True})
+                         "title": title_of(f), "file": f, "readable": True, "gh": False})
+    # a Discussion that no card holds in its disc is a row of its own
+    discs = {it["disc"].lower() for it in items.values() if it["disc"]}
+    for k, g in ghs.items():
+        if k not in discs:
+            rows.append({"state": GH[g[0]], "id": g[4], "n": 0, "t": g[3], "sid": "-", "live": "-", "title": g[1], "file": "-",
+                         "readable": False, "gist": g[2], "gh": True})
     grp = {"parked": 1, "done": 2, "dropped": 2}
     rows = [r for r in rows if show_all or grp.get(r["state"], 0) < 2]
     rows.sort(key=lambda r: (grp.get(r["state"], 0), -r["t"], -r["n"], r["file"]))
     for r in rows:
         r["age"] = dur(max(0, now - r["t"]))
     return rows
+def sw(r):
+    return "open" if r["live"] != "-" else "with Lead" if r["state"] in ("waiting", "taken") else "on GitHub" if r["state"] == "posted" else r["state"]
 def idea_cols(r):
     return [r["state"], r["id"], r["age"], r["sid"], r["live"], r["title"], r["file"] or "-"]
 D = {"S": 1, "M": 2, "L": 4}
@@ -3327,6 +3376,11 @@ elif mode == "cardof":
             print("\t".join([it["id"], it["state"], it["sid"] or "-", it["stitle"]]))
             sys.exit(0)
     sys.exit(3)
+elif mode == "card":
+    if arg not in items:
+        sys.exit(3)
+    it = items[arg]
+    print("\t".join((it.get(k) or "-") for k in ("idea", "disc", "kind", "sid", "who", "stitle")))
 elif mode == "shaped":
     sid, _, idea = arg.partition("\t")
     for it in sorted(items.values(), key=lambda x: -x["n"]):
@@ -3334,6 +3388,10 @@ elif mode == "shaped":
             print(it["id"])
             sys.exit(0)
     sys.exit(3)
+elif mode == "sync":
+    rs = idea_rows(True)
+    n = sum(1 for r in rs if r["gh"])
+    print(n, len(rs) - n)
 elif mode in ("ideas", "similar"):
     sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape")
     E = os.environ.get
@@ -3341,15 +3399,14 @@ elif mode in ("ideas", "similar"):
         rows = idea_rows(E("IDEAS_ALL") == "all")
         wd = E("IDEAS_WIDTH", "")
         if wd:
-            ws = max([len(("open" if r["live"] != "-" else "with Lead" if r["state"] in ("waiting", "taken") else r["state"])) for r in rows] or [0])
+            ws = max([len(sw(r)) for r in rows] or [0])
             wa = max([len(r["age"]) for r in rows] or [0])
             wt = min(max([len(r["title"]) for r in rows] or [0]), max(1, int(wd) - 6 - ws - wa))
         for r in rows:
             out = idea_cols(r)
             if wd:
-                sw = "open" if r["live"] != "-" else "with Lead" if r["state"] in ("waiting", "taken") else r["state"]
                 tl = r["title"] if len(r["title"]) <= wt else r["title"][:wt - 1] + "\u2026"
-                out.append("%s \u00b7 %s \u00b7 %s" % (tl.ljust(wt), sw.ljust(ws), r["age"].rjust(wa)))
+                out.append("%s \u00b7 %s \u00b7 %s" % (tl.ljust(wt), sw(r).ljust(ws), r["age"].rjust(wa)))
             print("\t".join(out))
     else:
         try:
@@ -3363,7 +3420,7 @@ elif mode in ("ideas", "similar"):
         for r in idea_rows(True):
             if me and os.path.realpath(r["file"]) == os.path.realpath(me):
                 continue
-            txt = r["title"] + " " + goal_sentence(r["file"]) if r["readable"] else r["title"]
+            txt = r["title"] + " " + (goal_sentence(r["file"]) if r["readable"] else r.get("gist", ""))
             sc_ = len(qw & words(txt))
             if need and sc_ >= need:
                 found.append((sc_, r))
@@ -3424,20 +3481,73 @@ queue_nextid() {
   printf 'Q%s\n' "${qn_n:-1}"
 }
 
+# <args...>: run the discussions command (C3), whose path is $CLAUDE_PEER_DISCUSSIONS, else
+# ~/bin/discussions. Sets dr_out and dr_err (standard output and error); the status is its own,
+# and 6 when it is not there, which is what an owner who has not opted in gets too.
+disc_run() {
+  dr_out= dr_err=
+  dr_cmd=${CLAUDE_PEER_DISCUSSIONS:-$HOME/bin/discussions}
+  [ -x "$dr_cmd" ] || return 6
+  dr_e=$(mktemp "${TMPDIR:-/tmp}/claude-peer-disc.XXXXXX") || return 6
+  dr_out=$("$dr_cmd" "$@" 2>"$dr_e"); dr_rc=$?
+  dr_err=$(cat "$dr_e"); rm -f "$dr_e"
+  return "$dr_rc"
+}
+
+# <id>: the card's fields into qc_idea qc_disc qc_kind qc_sid qc_who qc_title, empty for none;
+# status 3 for no such card
+queue_card_load() {
+  qc_l=$(queue_py card "$1") || return 3
+  IFS=$(printf '\t') read -r qc_idea qc_disc qc_kind qc_sid qc_who qc_title <<EOF
+$qc_l
+EOF
+  [ "$qc_idea" != - ] || qc_idea=; [ "$qc_disc" != - ] || qc_disc=; [ "$qc_sid" != - ] || qc_sid=
+  [ "$qc_title" != - ] || qc_title=
+  return 0
+}
+
+# <id> <who> <session or -> <similar> <disc or empty> <title> <idea file>: a shape line
+queue_shape_line() {
+  queue_append "$1" shape "$2" "session=$3:by=session:similar=$4${5:+:disc=$5}" "$6" "$7"
+}
+
+# <id> <idea file> <disc or empty> <who> <session> <similar> <title>: post the idea file as a
+# Discussion (the one in <disc>, else a new one in the home) and record the ref it answers with
+# in a shape line when the card did not hold it. Never fails: GitHub's trouble is a line on
+# standard error at most (5, which is publicguard's refusal), and the idea stays the local draft.
+queue_disc_sync() {
+  disc_run post "$2" ${3:+--ref "$3"}; ds_rc=$?
+  case $ds_rc in
+    0)
+      ds_ref=$(printf '%s' "$dr_out" | sed -n '1s/\t.*//p')
+      [ -z "$ds_ref" ] || [ "$ds_ref" = "$3" ] || queue_shape_line "$1" "$4" "$5" "$6" "$ds_ref" "$7" "$2";;
+    5)
+      [ -z "$dr_err" ] || printf '%s\n' "$dr_err" >&2
+      if [ -n "$3" ]; then warn "the Discussion was not changed; the idea stays as the local draft"
+      else warn "the Discussion was not posted; the idea stays as the local draft"; fi;;
+  esac
+  return 0
+}
+
 # [--session SID] [--as NAME] -- <idea file>: record the idea's session as a card in state
 # shaping (one card per idea file), and print its id, then for a new card the ideas that read
-# like it. Never wakes Lead, escalates or logs.
+# like it. Never wakes Lead, escalates or logs. Then the idea goes to its Discussion, if the
+# owner has opted in (queue_disc_sync); that never changes what is printed or the exit status.
+# With --ref <owner>/<repo>#d<n> the card's disc is that Discussion and nothing is posted (a
+# pane pick of a Discussion no card names starts from its text).
 queue_shape() {
-  qsh_sid= qsh_as= qsh_new= qsh_sim=-
+  qsh_sid= qsh_as= qsh_new= qsh_sim=- qsh_disc= qsh_wr=1 qsh_ref=
   while [ $# -gt 0 ]; do
     case $1 in
       --session) [ $# -ge 2 ] || usage; qsh_sid=$2; shift 2;;
       --as) [ $# -ge 2 ] || usage; qsh_as=$2; shift 2;;
+      --ref) [ $# -ge 2 ] || usage; qsh_ref=$2; shift 2;;
       --) shift; break;;
       *) usage;;
     esac
   done
   [ $# -eq 1 ] || usage
+  [ -z "$qsh_ref" ] || printf '%s' "$qsh_ref" | grep -Eq '^[^/[:space:]]+/[^/[:space:]]+#d[0-9]+$' || usage
   case $qsh_sid in *[!A-Za-z0-9._-]*) usage;; esac
   if [ -z "$qsh_sid" ]; then
     qsh_sid=${CLAUDE_CODE_SESSION_ID:--}
@@ -3453,20 +3563,74 @@ queue_shape() {
   if [ -n "$qsh_c" ]; then
     qsh_id=${qsh_c%%"$qsh_tab"*}; qsh_c=${qsh_c#*"$qsh_tab"}; qsh_c=${qsh_c#*"$qsh_tab"}
     qsh_csid=${qsh_c%%"$qsh_tab"*}; qsh_ctitle=${qsh_c#*"$qsh_tab"}
+    ! queue_card_load "$qsh_id" || qsh_disc=$qc_disc
     # a session of - leaves the card's as it is, so it is equal to any
-    if { [ "$qsh_sid" = - ] || [ "$qsh_sid" = "$qsh_csid" ]; } && [ "$qsh_title" = "$qsh_ctitle" ]; then
-      printf '%s\n' "$qsh_id"
-      return 0
-    fi
+    if { [ "$qsh_sid" = - ] || [ "$qsh_sid" = "$qsh_csid" ]; } && [ "$qsh_title" = "$qsh_ctitle" ]; then qsh_wr=; fi
   else
     qsh_id=$(queue_nextid)
     # a new idea: look for one that reads like it before this card is written
     qsh_new=$(ideas_similar --file "$qsh_f" | awk '{ print "similar\t" $0 }')
     qsh_sim=$(printf '%s' "$qsh_new" | grep -c .)
   fi
-  queue_append "$qsh_id" shape "${qsh_as:-$(log_who)}" "session=$qsh_sid:by=session:similar=$qsh_sim" "$qsh_title" "$qsh_f"
+  qsh_who=${qsh_as:-$(log_who)}
+  if [ -n "$qsh_ref" ] && [ "$qsh_ref" != "$qsh_disc" ]; then qsh_disc=$qsh_ref qsh_wr=1; fi
+  [ -z "$qsh_wr" ] || queue_shape_line "$qsh_id" "$qsh_who" "$qsh_sid" "$qsh_sim" "$qsh_disc" "$qsh_title" "$qsh_f"
   printf '%s\n' "$qsh_id"
   [ -z "$qsh_new" ] || printf '%s\n' "$qsh_new"
+  [ -n "$qsh_ref" ] || queue_disc_sync "$qsh_id" "$qsh_f" "$qsh_disc" "$qsh_who" "$qsh_sid" "$qsh_sim" "$qsh_title"
+}
+
+# <card or idea file>: post the idea to its Discussion and record the ref, and change nothing
+# else on the card (its session, title and state stay). A file no card names makes the card as
+# shape does, with the session -. What Lead uses for ideas that are not its own.
+queue_post() {
+  [ $# -eq 1 ] || usage
+  queue_file >/dev/null || die "not inside a git repository"
+  qpo_tab=$(printf '\t')
+  if printf '%s' "$1" | grep -Eq '^Q[0-9]+$'; then
+    queue_card_load "$1" || { warn "queue: unknown card '$1'"; exit 3; }
+    [ -n "$qc_idea" ] || die "queue post: $1 has no idea file"
+    qpo_id=$1 qpo_f=$qc_idea qpo_who=$qc_who qpo_sid=${qc_sid:--} qpo_disc=$qc_disc qpo_title=$qc_title
+    [ -n "$qpo_title" ] || qpo_title=$(log_clean "$(queue_py title "$qpo_f")")
+  else
+    qpo_f=$1
+    case $qpo_f in /*) ;; *) qpo_f=$PWD/$qpo_f;; esac
+    [ -f "$qpo_f" ] && [ -r "$qpo_f" ] || die "queue post: no such file: $qpo_f"
+    qpo_title=$(log_clean "$(queue_py title "$qpo_f")")
+    qpo_c=$(queue_py cardof "$qpo_f") || qpo_c=
+    if [ -n "$qpo_c" ] && queue_card_load "${qpo_c%%"$qpo_tab"*}"; then
+      qpo_id=${qpo_c%%"$qpo_tab"*} qpo_who=$qc_who qpo_sid=${qc_sid:--} qpo_disc=$qc_disc
+      [ -z "$qc_title" ] || qpo_title=$qc_title
+    else
+      qpo_id=$(queue_nextid) qpo_who=$(log_who) qpo_sid=- qpo_disc=
+      queue_shape_line "$qpo_id" "$qpo_who" "$qpo_sid" - "" "$qpo_title" "$qpo_f"
+    fi
+  fi
+  printf '%s\n' "$qpo_id"
+  queue_disc_sync "$qpo_id" "$qpo_f" "$qpo_disc" "$qpo_who" "$qpo_sid" - "$qpo_title"
+}
+
+# <card>: make the card's private Discussion a new public one. The only door to a public
+# Discussion, and the seat runs it only on the operator's yes for that idea; it asks nothing.
+queue_publish() {
+  [ $# -eq 1 ] || usage
+  queue_file >/dev/null || die "not inside a git repository"
+  queue_card_load "$1" || { warn "queue: unknown card '$1'"; exit 3; }
+  qpu_slug=$(origin_slug 2>/dev/null) || qpu_slug=
+  qpu_home=$(git config --get "gh.${qpu_slug%%/*}.private-issues" 2>/dev/null | LC_ALL=C tr 'A-Z' 'a-z')
+  qpu_d=$(printf '%s' "${qc_disc%%#*}" | LC_ALL=C tr 'A-Z' 'a-z')
+  if [ "$qc_kind" != idea ] || [ -z "$qc_idea" ] || [ -z "$qc_disc" ] || [ -z "$qpu_home" ] || [ "$qpu_d" != "$qpu_home" ]; then
+    die "$1 has no private Discussion to publish"
+  fi
+  qpu_id=$1 qpu_f=$qc_idea qpu_who=$qc_who qpu_sid=${qc_sid:--} qpu_title=$qc_title
+  if disc_run publish "$qpu_f" --ref "$qc_disc"; then
+    qpu_ref=$(printf '%s' "$dr_out" | sed -n '1s/\t.*//p')
+    [ -z "$qpu_ref" ] || queue_shape_line "$qpu_id" "$qpu_who" "$qpu_sid" - "$qpu_ref" "$qpu_title" "$qpu_f"
+    printf '%s\n' "$dr_out"
+  else
+    [ -z "$dr_err" ] || printf '%s\n' "$dr_err" >&2
+    exit 1
+  fi
 }
 
 queue_add() {
@@ -3524,6 +3688,10 @@ queue_add() {
     log_add "$qa_who" note "queue: $qa_id is waiting and nothing is in flight"
     tell_lead "$(repo_root_q)" - -
   fi
+  # a plan from a card with a Discussion: the plan's Sign-off goes to it as a comment
+  if [ "$qa_kind" = plan ] && queue_card_load "$qa_id" && [ -n "$qc_disc" ] && [ -n "$qc_idea" ]; then
+    disc_run post "$qc_idea" --ref "$qc_disc" --plan "$qa_file" || [ $? -eq 6 ] || warn "$qc_disc could not be given the plan; the card is added"
+  fi
   return 0
 }
 
@@ -3541,9 +3709,23 @@ queue_move() {
     *) qm_bad=1;;
   esac
   [ -z "$qm_bad" ] || { warn "queue: $qm_id is $qm_st; $qm_ev does not apply"; exit 3; }
+  # a card with a Discussion: GitHub first, so a failed call leaves both as they were
+  qm_disc=
+  case $qm_ev in
+    park|drop|reopen)
+      if queue_card_load "$qm_id" && [ -n "$qc_disc" ]; then
+        if [ "$qm_ev" = reopen ]; then disc_run reopen "$qc_disc"; else disc_run "$qm_ev" "$qc_disc" "$4"; fi
+        qm_rc=$?
+        [ "$qm_rc" -eq 0 ] || [ "$qm_rc" -eq 6 ] || { warn "$qc_disc could not be changed on GitHub; nothing changed here"; exit 1; }
+      fi;;
+    done)
+      if queue_card_load "$qm_id" && [ -n "$qc_disc" ] && [ "$qc_kind" = idea ]; then qm_disc=$qc_disc; fi;;
+  esac
   qm_val=${3--}
   [ "$qm_ev" != take ] || qm_val="order=$(queue_py list | awk -F'\t' -v i="$qm_id" '$2 == i { print $1 }')"
   queue_append "$qm_id" "$qm_ev" "$(log_who)" "$qm_val" "${4:--}"
+  [ -z "$qm_disc" ] || warn "close its Discussion with: discussions resolve $qm_disc <the issue or pull request>"
+  return 0
 }
 
 queue_show() {
@@ -3620,7 +3802,7 @@ context after a merge and nothing otherwise, and always exits 0.
 JSON
 }
 
-# queue add|shape|list|next|show|set|take|done|reopen|drop|park|link|hook|settings
+# queue add|shape|post|publish|list|next|show|set|take|done|reopen|drop|park|link|hook|settings
 cmd_queue() {
   [ $# -ge 1 ] || usage
   cq_v=$1; shift
@@ -3629,6 +3811,8 @@ cmd_queue() {
     settings) queue_settings; exit 0;;
     add) queue_add "$@"; exit 0;;
     shape) queue_shape "$@"; exit 0;;
+    post) queue_post "$@"; exit 0;;
+    publish) queue_publish "$@"; exit 0;;
     list|next)
       cq_all=
       if [ "$cq_v" = list ] && [ "${1-}" = --all ]; then cq_all=all; shift; fi
@@ -3681,13 +3865,63 @@ ideas_live() {
   return 0
 }
 
+# [force]: the Discussions of this repository's ideas (`discussions list --state all`, C3) in
+# <git common dir>/claude-peer.discussions, refreshed when older than git config
+# claude-peer.discussions-ttl seconds (120; not a number is 120; 0 never reads GitHub; force
+# ignores it) with a 5-second limit. Prints the cache's path when there is one to read: none
+# when the command is not there or `git config --type=bool gh.<owner>.discussions` is not true
+# for the queue repository's origin owner (read here, no network: `discussions list` itself
+# answers anywhere, so exit 6 is not how a read learns it), as today's rows. A refresh that
+# fails leaves the old cache in use, with one line on standard error.
+disc_cache() {
+  dc_cmd=${CLAUDE_PEER_DISCUSSIONS:-$HOME/bin/discussions}
+  [ -x "$dc_cmd" ] || return 0
+  dc_o=$(origin_slug 2>/dev/null) || return 0
+  [ "$(git config --type=bool --get "gh.${dc_o%%/*}.discussions" 2>/dev/null)" = true ] || return 0
+  dc_q=$(queue_file) || return 0
+  dc_f=${dc_q%/*}/claude-peer.discussions
+  dc_ttl=$(git config --get claude-peer.discussions-ttl 2>/dev/null)
+  case $dc_ttl in ''|*[!0-9]*) dc_ttl=120;; esac
+  dc_stale=
+  if [ "${1-}" = force ]; then dc_stale=1
+  elif [ "$dc_ttl" -gt 0 ]; then
+    dc_m=$(stat -c %Y "$dc_f" 2>/dev/null || stat -f %m "$dc_f" 2>/dev/null) || dc_m=
+    [ -n "$dc_m" ] && [ $(( $(date +%s) - dc_m )) -lt "$dc_ttl" ] || dc_stale=1
+  fi
+  if [ -n "$dc_stale" ]; then
+    dc_t=$dc_f.$$
+    "$dc_cmd" list --state all >"$dc_t" 2>/dev/null 3>&- &
+    dc_p=$!; dc_i=0
+    while kill -0 "$dc_p" 2>/dev/null && [ "$dc_i" -lt 50 ]; do sleep 0.1; dc_i=$((dc_i + 1)); done
+    if kill -0 "$dc_p" 2>/dev/null; then kill "$dc_p" 2>/dev/null; wait "$dc_p" 2>/dev/null; dc_rc=124
+    else wait "$dc_p"; dc_rc=$?; fi
+    case $dc_rc in
+      0|3) mv -f "$dc_t" "$dc_f";;
+      6) rm -f "$dc_t"; return 0;;
+      *) rm -f "$dc_t"; [ ! -f "$dc_f" ] || warn "GitHub was not reached; the list may be old";;
+    esac
+  fi
+  [ ! -f "$dc_f" ] || printf '%s\n' "$dc_f"
+  return 0
+}
+
 # [all] [<width>]: the ideas of $PWD's repository, one row each (see the usage header)
 ideas_rows() {
   command -v python3 >/dev/null 2>&1 || { warn "ideas: needs python3, so no rows"; return 0; }
   ir_d=$(ideas_dir) || return 1
   ir_l=$(ideas_live)
-  ( IDEAS_DIR=$ir_d IDEAS_LIVE=$ir_l IDEAS_ALL=${1-} IDEAS_WIDTH=${2-}; export IDEAS_DIR IDEAS_LIVE IDEAS_ALL IDEAS_WIDTH
+  ir_c=$(disc_cache)
+  ( IDEAS_DIR=$ir_d IDEAS_LIVE=$ir_l IDEAS_ALL=${1-} IDEAS_WIDTH=${2-} IDEAS_DISC=$ir_c; export IDEAS_DIR IDEAS_LIVE IDEAS_ALL IDEAS_WIDTH IDEAS_DISC
     queue_py ideas )
+}
+
+# refresh the cache now and print how many ideas are on GitHub and how many are local only
+ideas_sync() {
+  command -v python3 >/dev/null 2>&1 || { warn "ideas: needs python3"; return 1; }
+  isy_d=$(ideas_dir) || return 1
+  isy_c=$(disc_cache force)
+  isy_n=$( IDEAS_DIR=$isy_d IDEAS_DISC=$isy_c; export IDEAS_DIR IDEAS_DISC; queue_py sync ) || return 1
+  printf 'ideas: %s on GitHub, %s local only\n' "${isy_n% *}" "${isy_n#* }"
 }
 
 # --file <idea file> | -- <words...>: up to three ideas that read like it; status 3 with none
@@ -3702,7 +3936,8 @@ ideas_similar() {
   is_d=$(ideas_dir) || return 1
   is_l=$(ideas_live)
   is_m=$(git config --get claude-peer.idea-match 2>/dev/null) || is_m=
-  ( IDEAS_DIR=$is_d IDEAS_LIVE=$is_l IDEAS_SELF=$is_f IDEAS_QUERY=$is_q IDEAS_MIN=$is_m; export IDEAS_DIR IDEAS_LIVE IDEAS_SELF IDEAS_QUERY IDEAS_MIN
+  is_c=$(disc_cache)
+  ( IDEAS_DIR=$is_d IDEAS_LIVE=$is_l IDEAS_SELF=$is_f IDEAS_QUERY=$is_q IDEAS_MIN=$is_m IDEAS_DISC=$is_c; export IDEAS_DIR IDEAS_LIVE IDEAS_SELF IDEAS_QUERY IDEAS_MIN IDEAS_DISC
     queue_py similar )
 }
 
@@ -3716,8 +3951,12 @@ idea_transcript() {
   return 1
 }
 
-# ideas [--all] [--width N] [<dir>] | ideas similar (--file <idea file> | -- <words...>)
+# ideas [--all] [--width N] [<dir>] | ideas similar (--file <idea file> | -- <words...>) | ideas sync
 cmd_ideas() {
+  if [ "${1-}" = sync ]; then
+    [ $# -eq 1 ] || usage
+    ideas_sync; exit $?
+  fi
   if [ "${1-}" = similar ]; then
     shift
     ideas_similar "$@"; ci_s=$?
