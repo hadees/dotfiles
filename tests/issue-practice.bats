@@ -252,7 +252,7 @@ print(h.hexdigest())' "$SRC"
   done <<EOF
 $output
 EOF
-  [ "$names" = " agent-ready needs-human blocked idea ai:claude ai:gpt ai:gemini" ]
+  [ "$names" = " agent-ready needs-human blocked parked ai:claude ai:gpt ai:gemini" ]
   [ "$(grep -c "$TAB" "$SRC/labels.tsv")" -eq 7 ]
 }
 
@@ -275,21 +275,88 @@ EOF
   ip labels check < "$BATS_TEST_TMPDIR/m"
   [ "$status" -eq 1 ]
   [ "$output" = "labels: missing needs-human ai:gpt" ]
-  sed 's/^idea\(.*\)$/idea\1 changed/' "$BATS_TEST_TMPDIR/l" > "$BATS_TEST_TMPDIR/d"
+  sed 's/^parked\(.*\)$/parked\1 changed/' "$BATS_TEST_TMPDIR/l" > "$BATS_TEST_TMPDIR/d"
   ip labels check < "$BATS_TEST_TMPDIR/d"
   [ "$status" -eq 1 ]
-  [ "$output" = "labels: differ idea" ]
-  sed '/^blocked/d; s/^idea\(.*\)$/idea\1 changed/' "$BATS_TEST_TMPDIR/l" > "$BATS_TEST_TMPDIR/b"
+  [ "$output" = "labels: differ parked" ]
+  sed '/^blocked/d; s/^parked\(.*\)$/parked\1 changed/' "$BATS_TEST_TMPDIR/l" > "$BATS_TEST_TMPDIR/b"
   ip labels check < "$BATS_TEST_TMPDIR/b"
   [ "$status" -eq 1 ]
   [ "$output" = "labels: missing blocked" ]
   ip labels check < /dev/null
   [ "$status" -eq 1 ]
-  [ "$output" = "labels: missing agent-ready needs-human blocked idea ai:claude ai:gpt ai:gemini" ]
-  sed 's/^idea.*$/idea/' "$BATS_TEST_TMPDIR/l" > "$BATS_TEST_TMPDIR/n"
+  [ "$output" = "labels: missing agent-ready needs-human blocked parked ai:claude ai:gpt ai:gemini" ]
+  sed 's/^parked.*$/parked/' "$BATS_TEST_TMPDIR/l" > "$BATS_TEST_TMPDIR/n"
   ip labels check < "$BATS_TEST_TMPDIR/n"
   [ "$status" -eq 1 ]
-  [ "$output" = "labels: differ idea" ]
+  [ "$output" = "labels: differ parked" ]
+}
+
+@test "categories: the two data lines, four fields" {
+  ip categories
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 2 ]
+  [ "${lines[0]}" = "ideas${TAB}Ideas${TAB}open${TAB}slug:ideas" ]
+  [ "${lines[1]}" = "plans${TAB}Plans${TAB}open${TAB}name-prefix:plan" ]
+}
+
+# cat_check <input...>: each argument is one "slug<TAB>name" line.
+cat_check() {
+  local f="$BATS_TEST_TMPDIR/cats"
+  : > "$f"
+  for l in "$@"; do printf '%s\n' "$l" >> "$f"; done
+  run sh "$IP" categories check < "$f"
+}
+
+@test "categories check: both present" {
+  cat_check "general${TAB}General" "ideas${TAB}Ideas" "plans${TAB}Plans"
+  [ "$status" -eq 0 ]
+  [ "$output" = "categories: ideas=ideas plans=plans" ]
+}
+
+@test "categories check: a name that starts with Plans and its own slug" {
+  cat_check "ideas${TAB}Ideas" "plans-and-proposals${TAB}Plans and proposals"
+  [ "$status" -eq 0 ]
+  [ "$output" = "categories: ideas=ideas plans=plans-and-proposals" ]
+}
+
+@test "categories check: a name in another case, and the first match wins" {
+  cat_check "ideas${TAB}Ideas" "x-plan${TAB}PLANNING" "plans${TAB}Plans"
+  [ "$status" -eq 0 ]
+  [ "$output" = "categories: ideas=ideas plans=x-plan" ]
+}
+
+@test "categories check: plans missing" {
+  cat_check "general${TAB}General" "ideas${TAB}Ideas"
+  [ "$status" -eq 1 ]
+  [ "$output" = "categories: ideas=ideas plans=missing" ]
+}
+
+@test "categories check: ideas missing" {
+  cat_check "general${TAB}General" "plans${TAB}Plans"
+  [ "$status" -eq 1 ]
+  [ "$output" = "categories: ideas=missing plans=plans" ]
+}
+
+@test "categories check: ideas matches the slug only, not a name" {
+  cat_check "show-and-tell${TAB}Ideas" "plans${TAB}Plans"
+  [ "$status" -eq 1 ]
+  [ "$output" = "categories: ideas=missing plans=plans" ]
+}
+
+@test "categories check: empty input" {
+  cat_check
+  [ "$status" -eq 1 ]
+  [ "$output" = "categories: ideas=missing plans=missing" ]
+}
+
+@test "categories: usage and a core without categories.tsv" {
+  ip categories bogus
+  [ "$status" -eq 2 ]
+  core_copy
+  rm "$ISSUE_PRACTICE_HOME/categories.tsv"
+  ip categories
+  [ "$status" -eq 4 ]
 }
 
 @test "a core with no labels but the comment line" {
