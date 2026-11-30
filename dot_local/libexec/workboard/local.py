@@ -47,6 +47,12 @@ def _bots(slug: str, cwd: str) -> list:
     return bots[:4]
 
 
+def _ideas(slug: str, cwd: str) -> str:
+    """Whose Discussions the board shows for slug: its own key, else its owner's; anything but mine or all is none."""
+    value = _config("workboard.%s.ideas" % slug, cwd=cwd) or _config("workboard.%s.ideas" % slug.split("/")[0], cwd=cwd)
+    return value if value in ("mine", "all") else "none"
+
+
 def _tool(env: str, default: str) -> Optional[str]:
     path = os.environ.get(env) or os.path.expanduser(default)
     return path if os.path.isfile(path) and os.access(path, os.X_OK) else None
@@ -146,7 +152,7 @@ def _repos(also: list) -> tuple:
             "write": _config(key + "write", cwd=dir) == "true",
             "take": take if take == "auto" or take.startswith("auto:") else "ask",
             "notify_lead": _config(key + "notify-lead", cwd=dir) == "true",
-            "bots": _bots(slug, dir)})
+            "bots": _bots(slug, dir), "ideas": _ideas(slug, dir)})
     return repos, skipped
 
 

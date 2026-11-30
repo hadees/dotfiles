@@ -195,6 +195,30 @@ claim_file() {
   wb_no_pycache
 }
 
+@test "ideas: unset and any other value are none, an owner key reaches its repositories, the repository key wins" {
+  mkrepo alpha https://github.com/octo-personal/proj-one
+  mkrepo beta https://github.com/octo-personal/proj-two
+  mkrepo gamma https://github.com/octo-work-org/proj-three
+  plan home alpha ok "$CODE/alpha"
+  plan home beta ok "$CODE/beta"
+  plan work gamma ok "$CODE/gamma"
+  export WB_LINKS='[]' WB_ALSO='[]'
+  readdoc
+  [ "$(field '[r["ideas"] for r in d["repos"]]')" = "['none', 'none', 'none']" ]
+  git config --file "$GIT_CONFIG_GLOBAL" workboard.octo-personal.ideas mine
+  readdoc
+  [ "$(field '[r["ideas"] for r in d["repos"]]')" = "['mine', 'mine', 'none']" ]
+  git -C "$CODE/alpha" config workboard.octo-personal/proj-one.ideas all
+  git -C "$CODE/beta" config workboard.octo-personal/proj-two.ideas none
+  readdoc
+  [ "$(field '[r["ideas"] for r in d["repos"]]')" = "['all', 'none', 'none']" ]
+  git -C "$CODE/alpha" config workboard.octo-personal/proj-one.ideas everything
+  git -C "$CODE/gamma" config workboard.octo-work-org/proj-three.ideas ALL
+  readdoc
+  [ "$(field '[r["ideas"] for r in d["repos"]]')" = "['none', 'none', 'none']" ]
+  wb_no_pycache
+}
+
 @test "bots: names are lower-cased, lose [bot], repeats, bad patterns and all past the fourth" {
   mkrepo alpha https://github.com/octo-personal/proj-one
   plan home alpha ok "$CODE/alpha"

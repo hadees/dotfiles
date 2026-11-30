@@ -185,7 +185,7 @@ writes() {
   hreq --local GET /status.json
   [ "$(bget 'sorted({"verbs", "mcp_endpoint", "service"} & set(d["plugins"]))')" = "['mcp_endpoint', 'service', 'verbs']" ]
   [ "$(bget 'd["plugin_errors"]')" = 0 ]
-  [ "$(bget 'sorted(d["writes"])')" = "['done', 'forced', 'refused_profile', 'refused_rule', 'refused_write_off']" ]
+  [ "$(bget 'sorted(d["writes"])')" = "['done', 'forced', 'refused_private', 'refused_profile', 'refused_rule', 'refused_write_off']" ]
 }
 
 @test "take in a repository with writing off exits 6 with a would: line, runs no gh issue call, and status counts one write-off refusal" {
@@ -271,6 +271,21 @@ writes() {
   run -0 "$WB" add "Fixture typed" --body "Fixture words" --dir "$P2"
   [ "$(sed -n 2p "$GH_STDIN")" = '{"title": "Fixture typed", "body": "Fixture words"}' ]
   [ "$(wc -l < "$GH_STDIN" | tr -d ' ')" = 2 ]
+}
+
+@test "add whose text the publicguard stand-in refuses is code 5 with the fixed sentence, over the shell and MCP, and gh is never run" {
+  export WORKBOARD_PUBLICGUARD="$BATS_TEST_TMPDIR/publicguard-stub"
+  cp "$BATS_TEST_DIRNAME/helpers/publicguard-stub" "$WORKBOARD_PUBLICGUARD"
+  export PUBLICGUARD_STUB_EXIT=66
+  boot
+  run -5 "$WB" add "Fixture refused" --body "Fixture words" --dir "$P2"
+  [ "$output" = "refused: this text names something kept private; file it in the owner's private repository" ]
+  key="$(tool_key "$HOME/.claude-personal")"
+  mcp "$key" "{\"jsonrpc\": \"2.0\", \"id\": 9, \"method\": \"tools/call\", \"params\": {\"name\": \"add\", \"arguments\": {\"dir\": \"$P2\", \"title\": \"Fixture refused\"}}}"
+  [ "$(bget 'd["result"]["isError"]')" = True ]
+  [ ! -s "$GH_LOG" ]
+  [ "$(writes 'd["writes"]["refused_private"]')" = 2 ]
+  [ "$(bget 'd["writes"]["done"]')" = 0 ]
 }
 
 @test "tools/call show and workboard show return the same frame for a canned issue" {
