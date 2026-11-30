@@ -272,8 +272,9 @@ is the operator's choice.
   own tab. The log says `restore: <n> sessions were still running and were left
   as they are`, and a restore in which every row was alive is `restore ok`.
 - `worktabs.md` records an older measurement of "restores nothing"; what iTerm2
-  restores by itself after a quit is not settled, and `claude-tab restore` fills
-  empty tabs of the front window first and makes new tabs after, either way.
+  restores by itself after a quit is not settled, and `claude-tab restore` uses
+  an empty tab of the front window only for a session of that tab's directory
+  and makes new tabs for the rest, either way (`claude-tab.md`).
 
 ## The log, `status`, state
 

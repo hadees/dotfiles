@@ -85,6 +85,7 @@ STUB
   # Automation-denied failure.
   export OSA_LOG="$BATS_TEST_TMPDIR/osa-log" OSA_SCRIPT="$BATS_TEST_TMPDIR/osa-script"
   export OSA_ALL="$BATS_TEST_TMPDIR/osa-all"
+  export RESTORE_N="$BATS_TEST_TMPDIR/restore-n"
   : > "$OSA_LOG"; : > "$OSA_ALL"
   cat > "$BIN/osascript" <<'STUB'
 #!/bin/sh
@@ -95,7 +96,11 @@ if [ -n "${FAKE_OSA_FAIL:-}" ]; then
   echo "execution error: Not authorised to send Apple events to iTerm2. (-1743)" >&2
   exit 1
 fi
-if grep -q '^-- restore:' "$OSA_SCRIPT"; then printf '%s\n' "${FAKE_RESTORE_TABS:-}"
+if grep -q '^-- restore:' "$OSA_SCRIPT"; then
+  # the n-th listing of a test is FAKE_RESTORE_TABS_<n> when set, else FAKE_RESTORE_TABS
+  n=$(( $(cat "$RESTORE_N" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$RESTORE_N"
+  eval "v=\${FAKE_RESTORE_TABS_$n-\${FAKE_RESTORE_TABS:-}}"
+  printf '%s\n' "$v"
 elif grep -q 'if not frontmost' "$OSA_SCRIPT"; then cat "$FAKE_FRONT" 2>/dev/null
 elif grep -q 'return out' "$OSA_SCRIPT"; then printf '%s\n' "${FAKE_TABS:-}"
 elif grep -q 'write text' "$OSA_SCRIPT"; then printf '%s\n' "${FAKE_WRITE-ok}"
@@ -549,20 +554,38 @@ idle_tty() {
 
 # restore_world : window 7 (current) holds the caller (ttys001), two empty tabs
 # (ttys002, ttys007), a tab running vim (ttys003) and a two-session tab
-# (ttys004, ttys005); window 8 holds one more empty tab (ttys006).
+# (ttys004, ttys005); window 8 holds one more empty tab (ttys006). Each tab sits
+# in a directory of its own, in no work tree; tab_at moves one.
 restore_world() {
   SAVED="$BATS_TEST_TMPDIR/saved.tsv"
   printf '# claude-tab save fixture\n' > "$SAVED"
   export FAKE_OWN_TTY=ttys001
-  export FAKE_RESTORE_TABS=$'7\t1\t1\t/dev/ttys001\t1\n7\t2\t1\t/dev/ttys002\t1\n7\t3\t1\t/dev/ttys003\t1\n7\t4\t2\t/dev/ttys004\t1\n7\t4\t2\t/dev/ttys005\t1\n7\t5\t1\t/dev/ttys007\t1\n8\t1\t1\t/dev/ttys006\t0'
+  mkdir -p "$BATS_TEST_TMPDIR/tabdir"
+  FAKE_RESTORE_TABS=''
+  for row in 7:1:1:ttys001:1 7:2:1:ttys002:1 7:3:1:ttys003:1 7:4:2:ttys004:1 7:4:2:ttys005:1 7:5:1:ttys007:1 8:1:1:ttys006:0; do
+    IFS=: read -r rw rt rn rtty rc <<EOF_ROW
+$row
+EOF_ROW
+    mkdir -p "$BATS_TEST_TMPDIR/tabdir/$rtty"
+    FAKE_RESTORE_TABS="$FAKE_RESTORE_TABS$(printf '%s\t%s\t%s\t/dev/%s\t%s\t%s' "$rw" "$rt" "$rn" "$rtty" "$rc" "$BATS_TEST_TMPDIR/tabdir/$rtty")"$'\n'
+  done
+  FAKE_RESTORE_TABS=${FAKE_RESTORE_TABS%$'\n'}
+  export FAKE_RESTORE_TABS
   for t in ttys001 ttys002 ttys004 ttys005 ttys006 ttys007; do idle_tty $t; done
   idle_tty ttys003 'S+ vim'
   mkdir -p "$HOME/.claude-personal"
 }
 
+# tab_at <tty> <dir> : the directory the listing gives that tab (- for none).
+tab_at() {
+  FAKE_RESTORE_TABS=$(printf '%s\n' "$FAKE_RESTORE_TABS" | D=$2 awk -F'\t' -v OFS='\t' -v t="/dev/$1" '$4 == t { $6 = ENVIRON["D"] } { print }')
+  export FAKE_RESTORE_TABS
+}
+
 @test "restore --dry-run fills empty tabs of the current window first, then makes new tabs" {
   restore_world
   a=$(make_repo alpha); b=$(make_repo beta); c=$(make_repo gamma)
+  tab_at ttys002 "$a"; tab_at ttys007 "$b"
   saved_row "$HOME/.claude-personal" sid-a "$a" alpha
   saved_row "$HOME/.claude-personal" sid-b "$b" beta
   saved_row "$HOME/.claude-personal" sid-c "$c" gamma
@@ -580,7 +603,10 @@ new - gamma" ]
   restore_world
   for i in 1 2 3 4 5; do
     r=$(make_repo "r$i"); saved_row "$HOME/.claude-personal" "sid-$i" "$r" "r$i"
+    case $i in 1) tab_at ttys002 "$r";; 2) tab_at ttys007 "$r";; esac
   done
+  # a busy tab, a shared tab and another window's tab sitting in a row's directory are no use either
+  tab_at ttys003 "$r"; tab_at ttys004 "$r"; tab_at ttys006 "$r"
   run sh "$CT" restore --dry-run "$SAVED"
   [ "$status" -eq 0 ]
   [ "$(col 1,2 | tr '\t' ' ')" = "fill /dev/ttys002
@@ -593,9 +619,10 @@ new -" ]
 @test "restore --window picks the window, and counts the empty tabs it leaves in others" {
   restore_world
   a=$(make_repo alpha); saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  tab_at ttys006 "$a"
   run sh "$CT" restore --dry-run --window 8 "$SAVED"
   [ "$status" -eq 0 ]
-  [ "$(col 1,2 | tr '\t' ' ')" = "fill /dev/ttys006" ]
+  [ "$(col 1,2 | tr '\t' ' ' | head -1)" = "fill /dev/ttys006" ]
   # no current window and no --window: refuse, never open one
   FAKE_RESTORE_TABS=$'7\t1\t1\t/dev/ttys002\t0' run --separate-stderr sh "$CT" restore --dry-run "$SAVED"
   [ "$status" -eq 1 ]
@@ -614,13 +641,15 @@ new -" ]
   # live in a different profile does not count: sessions are per profile
   live_pid; make_session "$HOME/.claude" "$LIVE" "$c" n idle sid-c2
   saved_row "$HOME/.claude-personal" sid-c2 "$c" gamma
+  tab_at ttys002 "$c"
   run sh "$CT" restore --dry-run "$SAVED"
   [ "$status" -eq 0 ]
   [ "$(col 1,3 | tr '\t' ' ')" = "skip:live alpha
 skip:live beta
 skip:cwd-gone gone
 skip:profile-gone nodir
-fill gamma" ]
+fill gamma
+leave -" ]
 }
 
 @test "the typed command survives a cwd with a space and a quote" {
@@ -629,9 +658,10 @@ fill gamma" ]
   printf '#!/bin/sh\nprintf "%%s|%%s\\n" "$PWD" "$*"\n' > "$BIN/claude"
   chmod +x "$BIN/claude"
   saved_row "$HOME/.claude-personal" sid-q "$r" quoted
+  tab_at ttys002 "$r"
   run sh "$CT" restore --dry-run "$SAVED"
   [ "$status" -eq 0 ]
-  cmd=$(col 4)
+  cmd=$(col 4 | head -1)
   run sh -c "$cmd"
   [ "$status" -eq 0 ]
   [ "$output" = "$r|--resume sid-q" ]
@@ -643,9 +673,10 @@ fill gamma" ]
     r=$(make_repo "r$i"); saved_row "$HOME/.claude-personal" "sid-$i" "$r" "r$i"
   done
   r4=$(make_repo "r\"4"); saved_row "$HOME/.claude-personal" sid-4 "$r4" r4
+  tab_at ttys002 "$BATS_TEST_TMPDIR/r1"; tab_at ttys007 "$BATS_TEST_TMPDIR/r2"
   run --separate-stderr sh "$CT" restore --delay 2 "$SAVED"
   [ "$status" -eq 0 ]
-  [ "$stderr" = "claude-tab: restored 2 into empty tabs, 2 in new tabs, 0 skipped; 1 empty tabs in other windows left alone" ]
+  [ "$stderr" = "claude-tab: restored 2 into empty tabs, 2 in new tabs, 0 skipped; 1 empty tabs in other windows left alone; 0 empty tabs here matched no session (0 with no directory)" ]
   [ "$(grep -c 'write text' "$OSA_ALL")" -eq 4 ]
   grep -qF "write text \"cd -- '$BATS_TEST_TMPDIR/r1' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-1\"" "$OSA_ALL"
   grep -qF "write text \"cd -- '$BATS_TEST_TMPDIR/r\\\"4' &&" "$OSA_ALL"
@@ -726,10 +757,11 @@ STUB
   a=$(make_repo alpha)
   saved_row "$HOME/.claude-personal" sid-a "$a" alpha
   [ "$(awk -F'\t' 'END { print NF }' "$SAVED")" -eq 8 ]
+  tab_at ttys002 "$a"
   run sh "$CT" restore --dry-run "$SAVED"
   [ "$status" -eq 0 ]
-  [ "$(col 1,3 | tr '\t' ' ')" = "fill alpha" ]
-  [ "$(col 4)" = "cd -- '$a' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
+  [ "$(col 1,3 | tr '\t' ' ' | head -1)" = "fill alpha" ]
+  [ "$(col 4 | head -1)" = "cd -- '$a' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
 }
 
 @test "restore --prompt: an empty prompt or one holding a newline or tab is a usage error" {
@@ -832,9 +864,10 @@ STUB
   run sh "$CT" restore --dry-run "$SAVED"
   [ "$status" -eq 0 ]
   [ ! -s "$PEER_LOG" ]
-  [ "$output" = "$(printf 'peer\t-\tAlpha\t%s' "$a")" ]
+  [ "$(printf '%s\n' "$output" | grep -c '^peer')" -eq 1 ]
+  [ "$(printf '%s\n' "$output" | tail -1)" = "$(printf 'peer\t-\tAlpha\t%s' "$a")" ]
   run sh "$CT" restore --dry-run --no-peers "$SAVED"
-  [ -z "$output" ]
+  [ "$(printf '%s\n' "$output" | grep -vc '^leave')" -eq 0 ]
 }
 
 @test "restore: a session that is still alive is not resumed, by id or by directory, and gets no prompt" {
@@ -846,7 +879,7 @@ STUB
   saved_row "$HOME/.claude-personal" sid-b "$b" beta busy
   run --separate-stderr sh "$CT" restore --prompt "carry on" "$SAVED"
   [ "$status" -eq 0 ]
-  [ "$stderr" = "claude-tab: restored 0 into empty tabs, 0 in new tabs, 2 skipped; 1 empty tabs in other windows left alone" ]
+  [ "$stderr" = "claude-tab: restored 0 into empty tabs, 0 in new tabs, 2 skipped; 1 empty tabs in other windows left alone; 2 empty tabs here matched no session (0 with no directory)" ]
   ! grep -q 'write text' "$OSA_ALL" || { echo "unexpected: write text"; false; }
   ! grep -q 'create tab' "$OSA_ALL" || { echo "unexpected: create tab"; false; }
 }
@@ -859,7 +892,9 @@ STUB
   saved_row "$HOME/.claude-unpinned" sid-a "$a" alpha busy
   run sh "$CT" restore --dry-run "$SAVED"
   [ "$status" -eq 0 ]
-  [ "$(col 1,3 | tr '\t' ' ')" = "skip:live alpha" ]
+  [ "$(col 1,3 | tr '\t' ' ')" = "skip:live alpha
+leave -
+leave -" ]
 }
 
 @test "restore --prompt-for: a live session is told in its own tab, in whichever window, and nothing is resumed" {
@@ -888,6 +923,202 @@ STUB
   [ "$status" -eq 0 ]
   [ "$(wc -l < "$PEER_LOG" | tr -d ' ')" -eq 1 ]
   [[ "$stderr" == *"peers: 0 started, 1 already running, 0 not started" ]]
+}
+
+# pp <dir> : the physical path, as restore compares it.
+pp() { (cd -- "$1" && pwd -P); }
+
+# rows : the dry run's session rows (no leave, no peer) as "action tty label".
+rows() { printf '%s\n' "$output" | grep -v '^leave' | cut -f1-3 | tr '\t' ' '; }
+
+@test "restore: a session goes to the tab of its own directory, not the first empty one (issue 258)" {
+  restore_world
+  a=$(make_repo alpha); b=$(make_repo beta)
+  saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  saved_row "$HOME/.claude-personal" sid-b "$b" beta
+  tab_at ttys002 "$b"; tab_at ttys007 "$a"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(rows)" = "fill /dev/ttys007 alpha
+fill /dev/ttys002 beta" ]
+}
+
+@test "restore: a session with no tab of its work tree gets a new tab, and the empty tabs are listed as left alone" {
+  restore_world
+  a=$(make_repo alpha)
+  saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(rows)" = "new - alpha" ]
+  [ "$(printf '%s\n' "$output" | grep '^leave' | cut -f1,2,4 | tr '\t' ' ')" = "leave /dev/ttys002 unmatched $(pp "$BATS_TEST_TMPDIR/tabdir/ttys002")
+leave /dev/ttys007 unmatched $(pp "$BATS_TEST_TMPDIR/tabdir/ttys007")" ]
+}
+
+@test "restore: a tab in a slot worktree does not take the Lead's row, nor the reverse" {
+  restore_world
+  a=$(make_repo alpha); make_worktree "$a" ideas
+  saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  tab_at ttys002 "$a/.claude/worktrees/ideas"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(rows)" = "new - alpha" ]
+  [[ "$output" == *"leave"*"/dev/ttys002"*"unmatched $(pp "$a/.claude/worktrees/ideas")"* ]]
+  # a row in the linked worktree, one empty tab in the main checkout
+  : > "$SAVED"
+  saved_row "$HOME/.claude-personal" sid-w "$a/.claude/worktrees/ideas" alpha@ideas
+  tab_at ttys002 "$a"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$(rows)" = "new - alpha@ideas" ]
+  [[ "$output" == *"leave"*"/dev/ttys002"*"unmatched $(pp "$a")"* ]]
+}
+
+@test "restore: a tab in a subdirectory of the row's work tree is filled when no tab is at the row's directory" {
+  restore_world
+  a=$(make_repo alpha); make_worktree "$a" ideas
+  mkdir -p "$a/sub" "$a/.claude/worktrees/ideas/sub"
+  saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  tab_at ttys002 "$a/sub"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$(rows)" = "fill /dev/ttys002 alpha" ]
+  : > "$SAVED"
+  saved_row "$HOME/.claude-personal" sid-w "$a/.claude/worktrees/ideas" alpha@ideas
+  tab_at ttys002 "$a/.claude/worktrees/ideas/sub"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$(rows)" = "fill /dev/ttys002 alpha@ideas" ]
+}
+
+@test "restore: the exact directory is settled first, whatever the order of the rows" {
+  restore_world
+  a=$(make_repo alpha); mkdir -p "$a/sub"
+  saved_row "$HOME/.claude-personal" sid-top "$a" top
+  saved_row "$HOME/.claude-personal" sid-sub "$a/sub" sub
+  tab_at ttys002 "$a/sub"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$(rows)" = "new - top
+fill /dev/ttys002 sub" ]
+}
+
+@test "restore: a tab reached through a symlink to the row's directory is filled" {
+  restore_world
+  a=$(make_repo alpha)
+  ln -s "$a" "$BATS_TEST_TMPDIR/link"
+  saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  tab_at ttys002 "$BATS_TEST_TMPDIR/link"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$(rows)" = "fill /dev/ttys002 alpha" ]
+}
+
+@test "restore: a directory with a space and an apostrophe matches, exactly and by work tree, and a trailing slash too" {
+  restore_world
+  r=$(make_repo "it's here"); mkdir -p "$r/my sub"
+  saved_row "$HOME/.claude-personal" sid-q "$r" quoted
+  tab_at ttys002 "$r/"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$(rows)" = "fill /dev/ttys002 quoted" ]
+  tab_at ttys002 "$r/my sub"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$(rows)" = "fill /dev/ttys002 quoted" ]
+}
+
+@test "restore: a row outside every work tree fills only a tab in exactly its directory, and a tab outside every work tree is never filled for a row elsewhere" {
+  restore_world
+  mkdir -p "$BATS_TEST_TMPDIR/plain/sub"
+  a=$(make_repo alpha)
+  saved_row "$HOME/.claude-personal" sid-p "$BATS_TEST_TMPDIR/plain" plain
+  saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  tab_at ttys002 "$BATS_TEST_TMPDIR/plain/sub"
+  tab_at ttys007 "$HOME"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$(rows)" = "new - plain
+new - alpha" ]
+  tab_at ttys002 "$BATS_TEST_TMPDIR/plain"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$(rows)" = "fill /dev/ttys002 plain
+new - alpha" ]
+}
+
+@test "restore: a tab whose directory is gone is left alone as no-directory, with one listing and no sleep" {
+  restore_world
+  a=$(make_repo alpha)
+  saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  tab_at ttys002 "$BATS_TEST_TMPDIR/gone-dir"
+  run --separate-stderr sh "$CT" restore --delay 2 "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^-- restore:' "$OSA_ALL")" -eq 1 ]
+  [ ! -s "$SLEEP_LOG" ]
+  [ "$stderr" = "claude-tab: restored 0 into empty tabs, 1 in new tabs, 0 skipped; 1 empty tabs in other windows left alone; 2 empty tabs here matched no session (1 with no directory)" ]
+}
+
+@test "restore: a real run lists the tabs again while an empty tab has no directory, three listings at most" {
+  restore_world
+  a=$(make_repo alpha)
+  saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  tab_at ttys002 -
+  export FAKE_RESTORE_TABS_1=$FAKE_RESTORE_TABS
+  tab_at ttys002 "$a"
+  export FAKE_RESTORE_TABS_2=$FAKE_RESTORE_TABS
+  run --separate-stderr sh "$CT" restore "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^-- restore:' "$OSA_ALL")" -eq 2 ]
+  [ "$(grep -cx 1 "$SLEEP_LOG")" -eq 1 ]
+  grep -qF 'is "/dev/ttys002"' "$OSA_ALL"
+  [[ "$stderr" == *"claude-tab: 1 empty tabs had no directory at first; listed 2 times, 0 still have none"* ]]
+  # never a path: three listings, two sleeps, the tab is no-directory and counted
+  unset FAKE_RESTORE_TABS_1 FAKE_RESTORE_TABS_2
+  tab_at ttys002 -
+  rm -f "$RESTORE_N"; : > "$OSA_ALL"; : > "$SLEEP_LOG"
+  run --separate-stderr sh "$CT" restore "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^-- restore:' "$OSA_ALL")" -eq 3 ]
+  [ "$(grep -cx 1 "$SLEEP_LOG")" -eq 2 ]
+  [[ "$stderr" == *"listed 3 times, 1 still have none"* ]]
+  [[ "$stderr" == *"2 empty tabs here matched no session (1 with no directory)" ]]
+  # a dry run lists once and never waits
+  rm -f "$RESTORE_N"; : > "$OSA_ALL"; : > "$SLEEP_LOG"
+  run --separate-stderr sh "$CT" restore --dry-run "$SAVED"
+  [ "$(grep -c '^-- restore:' "$OSA_ALL")" -eq 1 ]
+  [ ! -s "$SLEEP_LOG" ]
+  [[ "$output" == *"leave"*"/dev/ttys002"*"no-directory"* ]]
+}
+
+@test "restore: a listing without the path column fills nothing" {
+  restore_world
+  a=$(make_repo alpha)
+  saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  FAKE_RESTORE_TABS=$(printf '%s\n' "$FAKE_RESTORE_TABS" | cut -f1-5)
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(rows)" = "new - alpha" ]
+}
+
+@test "restore: a live row takes no tab, and a tab in its directory is left alone" {
+  restore_world
+  a=$(make_repo alpha)
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$a" n busy sid-a; tty_of "$LIVE" ttys020
+  saved_row "$HOME/.claude-personal" sid-a "$a" alpha busy
+  tab_at ttys002 "$a"
+  run sh "$CT" restore --dry-run --prompt-for sid-a "hello" "$SAVED"
+  [ "$(rows)" = "tell /dev/ttys020 alpha" ]
+  [[ "$output" == *"leave"*"/dev/ttys002"*"unmatched $(pp "$a")"* ]]
+}
+
+@test "restore: the listing script reads the path variable and still starts with the restore marker" {
+  restore_world
+  a=$(make_repo alpha); saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$(head -1 "$OSA_SCRIPT")" = "-- restore: window, tab, sessions in tab, tty, current, path" ]
+  grep -qF 'variable named "path"' "$OSA_SCRIPT"
+}
+
+@test "restore: a real run types into the matched tabs only and prints the summary" {
+  restore_world
+  a=$(make_repo alpha); saved_row "$HOME/.claude-personal" sid-a "$a" alpha
+  tab_at ttys007 "$a"
+  run --separate-stderr sh "$CT" restore "$SAVED"
+  [ "$status" -eq 0 ]
+  grep -qF 'is "/dev/ttys007"' "$OSA_ALL"
+  ! grep -qF 'is "/dev/ttys002"' "$OSA_ALL" || { echo "typed into an unmatched tab"; false; }
+  [ "$stderr" = "claude-tab: restored 1 into empty tabs, 0 in new tabs, 0 skipped; 1 empty tabs in other windows left alone; 1 empty tabs here matched no session (0 with no directory)" ]
 }
 
 @test "AppleScript separators are a real tab character, never the tab keyword" {
