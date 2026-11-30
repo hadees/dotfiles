@@ -43,7 +43,7 @@ the caller, and the calling shell's non-default pattern/glob options —
 read before any `emulate`, so a pasted transcript says which shell it
 came from.
 
-`gh-doctor` prints two more lines after its account lines. `issues:` says
+`gh-doctor` prints three more lines after its account lines. `issues:` says
 `stamp guard on`, `stamp guard off (this owner has not opted in:
 gh.<owner>.issue-stamp)` or `stamp guard not here (no pinned owner)` for the
 cwd's origin owner, then the tally (`stamped`, `refused`, `unchecked`,
@@ -51,6 +51,7 @@ cwd's origin owner, then the tally (`stamped`, `refused`, `unchecked`,
 `gh.<owner>.private-issues`, and shows where private details go and the
 counts `asked`, `passed`, `unkeyed`, `unknown` and `bypassed`
 (`issue-practice.md`).
+`public:` is `publicguard status`'s line, or `publicguard not deployed`.
 
 `workboard-doctor` prints `wrapper:` and `defined:` as `<none>` (the work board
 is a script that calls no helpers), `script:` (the path, `WARNING` when it is
