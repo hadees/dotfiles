@@ -1,37 +1,49 @@
 {
   "data": {
     "repository": {
+      "id": "R_octo_private",
+      "hasDiscussionsEnabled": true,
       "discussionCategories": {
         "nodes": [
           {
+            "id": "DIC_announcements",
             "slug": "announcements",
             "name": "Announcements"
           },
           {
+            "id": "DIC_general",
             "slug": "general",
             "name": "General"
           },
           {
+            "id": "DIC_ideas",
             "slug": "ideas",
             "name": "Ideas"
           },
           {
+            "id": "DIC_plans",
             "slug": "plans",
             "name": "Plans"
           },
           {
+            "id": "DIC_polls",
             "slug": "polls",
             "name": "Polls"
           },
           {
+            "id": "DIC_q-a",
             "slug": "q-a",
             "name": "Q&A"
           },
           {
+            "id": "DIC_show-and-tell",
             "slug": "show-and-tell",
             "name": "Show and tell"
           }
         ]
+      },
+      "labels": {
+        "nodes": []
       }
     }
   }

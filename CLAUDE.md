@@ -288,6 +288,7 @@ rule first.
 | `workboard-verbs` | what a session may write through the board, the MCP endpoint and `connect`, the LaunchAgent |
 | `workboard-bots` | the `bot` card, the `bots` key, the bots' extra GitHub lists |
 | `issue-practice` | the issue forms and labels, session stamp, origins, `gh` issue guard and private-details check |
+| `discussions` | the one writer of Discussions: private by default, `publish`, the link rule, the per-owner opt-in |
 | `pane-sight` | reading and picturing another pane, its scope gate and audit log, screen-heads-up |
 | `branchname` | the branch label a prompt or status line shows, the detached-slot base record |
 | `postbox` | cross-profile session mail, its hooks, the courier, the roll-call |
