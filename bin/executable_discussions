@@ -11,6 +11,7 @@ exec python3 -I - "$@" <<'PY'
 
     discussions setup [-R <slug>] [--apply]
     discussions post <idea file> [--ref <ref>] [--plan <plan file>] [-R <slug>] [--dry-run]
+    discussions post --ref <ref> --plan <plan file> [--dry-run]
     discussions publish <idea file> --ref <ref> [--dry-run]
     discussions park <ref> <why...>
     discussions drop <ref> <why...>
@@ -26,7 +27,10 @@ repository an idea concerns. <ref> is d<n> (in <slug>) or <owner>/<repo>#d<n>.
 `post` creates only in the owner's private repository (git config
 gh.<owner>.private-issues); `publish` is the one verb that makes a public
 Discussion. A writing verb does nothing for an owner that has not opted in
-(git config gh.<owner>.discussions). `go` is run from a checkout of the repository
+(git config gh.<owner>.discussions). `post --plan` puts the whole plan on the
+Discussion, never a public one: the Sign-off rows in one summary comment and the
+text in part comments the command writes; a changed plan edits the same
+comments and takes the next revision. `go` is run from a checkout of the repository
 the issues go to: it makes a parent issue and one sub-issue a step from the
 committed plan, then closes the Discussion; run again with --parent <n> it
 makes only what is missing.
@@ -37,10 +41,12 @@ or publicguard missing for a public target; 6 the owner has not opted in.
 
 Handles: $DISCUSSIONS_GH, $DISCUSSIONS_PUBLICGUARD, $DISCUSSIONS_ISSUE_PRACTICE,
 $DISCUSSIONS_PLAN_READY replace gh, ~/bin/publicguard, ~/bin/issue-practice and
-~/bin/plan-ready; $DISCUSSIONS_PACE is the seconds between two issue creates (1).
+~/bin/plan-ready; $DISCUSSIONS_PACE is the seconds between two creates (1);
+$DISCUSSIONS_PART_MAX is the most characters a plan part holds (56,000).
 """
 import argparse
 import calendar
+import hashlib
 import json
 import os
 import re
@@ -54,6 +60,7 @@ PG = os.environ.get("DISCUSSIONS_PUBLICGUARD") or os.path.expanduser("~/bin/publ
 IP = os.environ.get("DISCUSSIONS_ISSUE_PRACTICE") or os.path.expanduser("~/bin/issue-practice")
 PR = os.environ.get("DISCUSSIONS_PLAN_READY") or os.path.expanduser("~/bin/plan-ready")
 PACE = float(os.environ.get("DISCUSSIONS_PACE") or 1)
+PART_MAX = int(os.environ.get("DISCUSSIONS_PART_MAX") or 56000)
 
 BODY_MAX = 60000
 SHOW_MAX = 20000
@@ -61,6 +68,10 @@ LIST_MAX = 100
 STAMP = "<!-- workboard:filed-by-session v1 -->"
 NOTE = "_Filed by a Claude session._"
 PLAN_MARK = "<!-- discussions:plan-summary v1 -->"
+PART_RE = re.compile(r"^<!-- discussions:plan-part v1 (?:(\d+)/(\d+)|retired) -->$")
+DATA_RE = re.compile(r"^<!-- discussions:plan v1 rev=(\d+) parts=(\d+) chars=(\d+) sha256=([0-9a-f]{64}) -->$")
+STEP_HEAD = re.compile(r"^#{1,6}\s+Step\s+([A-Z]?\d+[a-z]?)(?!\w)", re.M)
+RETIRED = "<!-- discussions:plan-part v1 retired -->\n_Not used by the plan's current revision._"
 # The "Read it as" cells of the origin table in issue-reading.md; `own` reads as `hand`.
 READ_AS = {
     "own": "the operator's request",
@@ -75,8 +86,9 @@ FIELDS = ("number title url body updatedAt closed stateReason author { login __t
           "category { slug name } labels(first: 30) { nodes { name } }")
 REPO_Q = ("query($o:String!,$n:String!){repository(owner:$o,name:$n){id hasDiscussionsEnabled "
           "discussionCategories(first:25){nodes{id slug name}} labels(first:100){nodes{id name color description}}}}")
-DISC_Q = ("query($o:String!,$n:String!,$d:Int!){viewer{login} repository(owner:$o,name:$n){discussion(number:$d){id "
-          + FIELDS + " comments(first:100){totalCount nodes{id body createdAt author{login __typename} authorAssociation}}}}}")
+DISC_Q = ("query($o:String!,$n:String!,$d:Int!,$c:String){viewer{login} repository(owner:$o,name:$n){discussion(number:$d){id "
+          + FIELDS + " comments(first:100,after:$c){totalCount pageInfo{hasNextPage endCursor} "
+          "nodes{id url body createdAt editor{login} author{login __typename} authorAssociation}}}}}")
 LIST_Q = ("query($o:String!,$n:String!){viewer{login} repository(owner:$o,name:$n){discussions(first:100,@STATES"
           "orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{" + FIELDS + "}}}}")
 
@@ -294,18 +306,28 @@ def shape(slug, node, viewer):
 
 def read_disc(slug, n):
     owner, name = slug.split("/")
-    data = gql(owner, DISC_Q, {"o": owner, "n": name, "d": n})
-    node = ((data or {}).get("repository") or {}).get("discussion")
-    if not node:
-        die(1, "could not read %s" % full(slug, n))
+    nodes, cursor, node, data = [], None, None, None
+    for _ in range(10):
+        page = gql(owner, DISC_Q, {"o": owner, "n": name, "d": n, "c": cursor})
+        got = ((page or {}).get("repository") or {}).get("discussion")
+        if not got:
+            die(1, "could not read %s" % full(slug, n))
+        node, data = node or got, data or page
+        block = got.get("comments") or {}
+        nodes += block.get("nodes") or []
+        more = block.get("pageInfo") or {}
+        cursor = more.get("endCursor")
+        if not (more.get("hasNextPage") and cursor):
+            break
     viewer = ((data.get("viewer") or {}).get("login")) or ""
     d = shape(slug, node, viewer)
-    block = node.get("comments") or {}
     d["viewer"] = viewer
-    d["comments"] = [{"id": c.get("id"), "body": c.get("body") or "", "date": (c.get("createdAt") or "")[:10],
-                      "mine": bool(viewer) and (c.get("author") or {}).get("login") == viewer}
-                     for c in block.get("nodes") or []]
-    d["comments_total"] = block.get("totalCount", len(d["comments"]))
+    d["comments"] = [{"id": c.get("id"), "url": c.get("url") or "", "body": c.get("body") or "",
+                      "date": (c.get("createdAt") or "")[:10],
+                      "mine": bool(viewer) and (c.get("author") or {}).get("login") == viewer,
+                      "edited_by_other": bool((c.get("editor") or {}).get("login")) and c["editor"]["login"] != viewer}
+                     for c in nodes]
+    d["comments_total"] = (node.get("comments") or {}).get("totalCount", len(d["comments"]))
     return d
 
 
@@ -435,21 +457,216 @@ def idea_parts(path):
     die(2, "%s has no title line (a line starting \"# \")" % path)
 
 
-def plan_summary(path):
-    text = read_text(path)
-    m = re.search(r"^## Sign-off\b.*$", text, re.M)
-    if not m:
-        die(2, "%s has no \"## Sign-off\" section" % path)
-    end = re.search(r"^## ", text[m.end():], re.M)
-    section = (text[m.start():m.end() + end.start()] if end else text[m.start():]).rstrip()
-    if len(section) > BODY_MAX:
-        section = section[:BODY_MAX] + "\n(cut: the plan file has the rest)"
-    return "### Plan summary\n\n" + section + "\n\n" + PLAN_MARK
-
-
 def check_size(body):
     if len(body) > BODY_MAX:
         die(2, "the body is over 60,000 characters")
+
+
+# ---- a plan on GitHub: a summary comment and part comments -----------------
+
+class NoPlan(Exception):
+    """The Discussion has no plan summary, or one with no plan after it."""
+
+
+class Damaged(Exception):
+    """The comments hold a plan that does not verify; the text is the reason."""
+
+
+def canon_plan(text):
+    """The plan's one canonical form: the digest and the parts are of this, never of the file."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = "".join(ch for ch in text if ch in "\n\t" or unicodedata.category(ch) != "Cc")
+    return "\n".join(line.rstrip(" \t") for line in text.split("\n")).strip("\n") + "\n"
+
+
+def split_plan(canon):
+    """Payloads of at most PART_MAX characters, cut at an empty line outside a code fence."""
+    lines, parts = canon[:-1].split("\n"), []
+    while len("\n".join(lines)) > PART_MAX:
+        size, fence, cut, head = 0, False, 0, 0
+        for k, line in enumerate(lines):
+            if k and size - 1 > PART_MAX:
+                break
+            if k and not line and not fence and lines[k - 1]:
+                cut = k
+                head = k if lines[k + 1].startswith("#") else head
+            fence ^= line.lstrip().startswith(("```", "~~~"))
+            size += len(line) + 1
+        if not (head or cut):
+            die(2, "the plan has no empty line to cut at within %d characters; nothing sent" % PART_MAX)
+        parts.append("\n".join(lines[:head or cut]))
+        lines = lines[(head or cut) + 1:]
+    parts.append("\n".join(lines))
+    if len(parts) > 40:
+        die(2, "the plan needs more than 40 parts; nothing sent")
+    return parts
+
+
+def join_plan(payloads):
+    return "\n\n".join(payloads) + "\n"
+
+
+def signoff_of(canon):
+    m = re.search(r"^## Sign-off\b.*$", canon, re.M)
+    if not m:
+        die(2, "the plan has no \"## Sign-off\" section")
+    end = re.search(r"^## ", canon[m.end():], re.M)
+    section = (canon[m.start():m.end() + end.start()] if end else canon[m.start():]).rstrip()
+    if len(section) > 40000:
+        section = section[:40000] + "\n(cut: the plan has the rest)"
+    return "### Plan summary\n\n" + section
+
+
+def part_text(i, n, payload):
+    return ("<!-- discussions:plan-part v1 %d/%d -->\n_Plan, part %d of %d. The discussions command writes this "
+            "comment: edit the plan, never this text._\n\n%s" % (i, n, i, n, payload))
+
+
+def summary_text(ref, canon, rev, payloads, urls):
+    rows = []
+    for i, (payload, url) in enumerate(zip(payloads, urls), 1):
+        start = next((x for x in payload.split("\n") if x.strip()), "")
+        start = re.sub(r"^#+\s*", "", start.strip())[:80].replace("|", "\\|")
+        ids = STEP_HEAD.findall(payload)
+        steps = "-" if not ids else ids[0] if ids[0] == ids[-1] else "%s to %s" % (ids[0], ids[-1])
+        rows.append("| [%d](%s) | %s | %s |" % (i, url, start, steps))
+    sha = hashlib.sha256(canon.encode("utf-8")).hexdigest()
+    return ("%s\n\n### The plan\n\nRevision %d: %d characters in %d parts, sha256 `%s`. `discussions plan %s` reads it back.\n\n"
+            "| Part | Starts at | Steps |\n| --- | --- | --- |\n%s\n\n%s\n<!-- discussions:plan v1 rev=%d parts=%d chars=%d sha256=%s -->"
+            % (signoff_of(canon), rev, len(canon), len(payloads), sha[:12], ref, "\n".join(rows), PLAN_MARK,
+               rev, len(payloads), len(canon), sha))
+
+
+def lines_of(body):
+    return body.replace("\r\n", "\n").split("\n")
+
+
+def is_summary(body):
+    lines = lines_of(body)
+    return PLAN_MARK in lines and not PART_RE.match(lines[0])
+
+
+def summary_data(body):
+    """The data line after the last whole-line summary mark, as (rev, parts, chars, sha256), or None."""
+    lines = lines_of(body)
+    after = lines[max(i for i, x in enumerate(lines) if x == PLAN_MARK) + 1:]
+    found = [m for m in map(DATA_RE.match, after) if m]
+    return (int(found[-1].group(1)), int(found[-1].group(2)), int(found[-1].group(3)), found[-1].group(4)) if found else None
+
+
+def read_plan(d):
+    """(rev, parts, text) of the plan this account posted on Discussion d; NoPlan or Damaged(why)."""
+    mine = [c for c in d["comments"] if c["mine"]]
+    summary = next((c for c in mine if is_summary(c["body"])), None)
+    data = summary_data(summary["body"]) if summary else None
+    if not data:
+        raise NoPlan()
+    rev, n, chars, sha = data
+    got = {}
+    for c in mine:
+        m = PART_RE.match(lines_of(c["body"])[0])
+        if m and m.group(1) and int(m.group(2)) == n:
+            if c["edited_by_other"]:
+                raise Damaged("a comment was last edited by another account")
+            if m.group(1) in got:
+                raise Damaged("a part is there twice")
+            got[m.group(1)] = c
+    if summary["edited_by_other"]:
+        raise Damaged("a comment was last edited by another account")
+    if sorted(got, key=int) != [str(i) for i in range(1, n + 1)]:
+        raise Damaged("a part is missing")
+    text = join_plan(["\n".join(lines_of(got[str(i)]["body"])[3:]).rstrip() for i in range(1, n + 1)])
+    if len(text) != chars or hashlib.sha256(text.encode("utf-8")).hexdigest() != sha:
+        raise Damaged("the text does not match its sha256")
+    return rev, n, text
+
+
+def plan_prep(d, canon):
+    """What posting canon on d would write; "unchanged" when the Discussion already holds exactly it."""
+    mine = [c for c in d["comments"] if c["mine"]]
+    summary = next((c for c in mine if is_summary(c["body"])), None)
+    old = summary_data(summary["body"]) if summary else None
+    try:
+        rev, n, text = read_plan(d)
+        if text == canon:
+            return {"unchanged": True, "rev": rev, "parts": n}
+    except (NoPlan, Damaged):
+        pass
+    rev = (old[0] if old else 0) + 1
+    payloads = split_plan(canon)
+    slots = [c for c in mine if PART_RE.match(lines_of(c["body"])[0])]
+    urls = [slots[i]["url"] if i < len(slots) else d["url"] for i in range(len(payloads))]
+    return {"unchanged": False, "rev": rev, "parts": len(payloads), "canon": canon, "payloads": payloads,
+            "summary": summary, "slots": slots,
+            "texts": [part_text(i, len(payloads), p) for i, p in enumerate(payloads, 1)],
+            "summary_text": summary_text(d["ref"], canon, rev, payloads, urls)}
+
+
+def plan_checks(prep):
+    return [("comment", t) for t in prep["texts"] + [prep["summary_text"]]]
+
+
+def plan_line(prep, word):
+    return "plan\tr%d\t%d\t%s" % (prep["rev"], prep["parts"], word)
+
+
+def add_comment(owner, d, body, what):
+    data = gql(owner, mutation("addDiscussionComment", "comment{id url}"), {"i": {"discussionId": d["id"], "body": body}})
+    made = ((data or {}).get("addDiscussionComment") or {}).get("comment")
+    if not made:
+        die(1, "could not %s" % what)
+    return made
+
+
+def plan_send(d, prep):
+    """Write the plan: the summary first when there is none, the parts, the summary last; then read it back."""
+    owner, wrote, added = owner_of(d["slug"]), [False], [False]
+
+    def step(fn, *args):
+        try:
+            made = fn(*args)
+        except Die:
+            if wrote[0]:
+                die(1, "the plan is half posted; run the same command again")
+            raise
+        wrote[0] = True
+        return made
+
+    def add(body):
+        if added[0]:
+            time.sleep(PACE)
+        added[0] = True
+        return step(add_comment, owner, d, body, "comment on " + d["ref"])
+
+    def edit(c, body):
+        step(mutate, owner, "updateDiscussionComment", {"commentId": c["id"], "body": body}, "edit a plan comment of " + d["ref"])
+
+    summary = prep["summary"] or add(plan_summary(prep["canon"]))
+    urls = []
+    for i, text in enumerate(prep["texts"]):
+        if i < len(prep["slots"]):
+            slot = prep["slots"][i]
+            if not same(slot["body"], text):
+                edit(slot, text)
+            urls.append(slot["url"])
+        else:
+            urls.append(add(text)["url"])
+    for slot in prep["slots"][len(prep["texts"]):]:
+        if not same(slot["body"], RETIRED):
+            edit(slot, RETIRED)
+    edit(summary, summary_text(d["ref"], prep["canon"], prep["rev"], prep["payloads"], urls))
+    try:
+        rev, _, text = read_plan(read_disc(d["slug"], d["n"]))
+    except (NoPlan, Damaged):
+        rev, text = 0, ""
+    if rev != prep["rev"] or text != prep["canon"]:
+        die(1, "the plan did not read back as posted; run the same command again")
+    return plan_line(prep, "posted")
+
+
+def plan_summary(canon):
+    """The summary comment as a plan with no text yet: the Sign-off rows and the mark."""
+    return signoff_of(canon) + "\n\n" + PLAN_MARK
 
 
 # ---- verbs -----------------------------------------------------------------
@@ -459,6 +676,8 @@ def cmd_post(a):
     ref = parse_ref(a.ref, a.R) if a.ref else None
     owner = owner_of(ref[0] if ref else slug)
     home = home_of(owner_of(slug)) if slug else ""
+    if a.file is None and not (ref and a.plan):
+        die(2, "post needs an idea file unless it has both --ref and --plan")
     if ref:
         need_optin(ref[0])
     else:
@@ -466,12 +685,27 @@ def cmd_post(a):
             need_optin(slug)
             die(1, "no private repository is named for %s (gh.%s.private-issues); nothing posted" % (owner, owner))
         need_optin(slug, home)
-    title, body = idea_parts(a.file)
-    comment = plan_summary(a.plan) if a.plan else None
+    canon = None
+    if a.plan:
+        canon = canon_plan(read_text(a.plan))
+        if canon == "\n":
+            die(2, "%s is empty" % a.plan)
+        signoff_of(canon)
+        need_not_public(home if not ref else ref[0], full(*ref) if ref else home)
+    title, body = idea_parts(a.file) if a.file else (None, None)
     if ref:
-        post_edit(a, ref, title, body, comment)
+        post_edit(a, ref, title, body, canon)
     else:
-        post_create(a, slug, home, title, body, comment)
+        post_create(a, slug, home, title, body, canon)
+
+
+def need_not_public(slug, what):
+    """A plan is posted only where the public cannot read it; checked before anything is sent."""
+    word = vis(slug)
+    if word == "unknown":
+        die(1, "could not read the visibility of %s; nothing sent" % slug)
+    if word == "public":
+        die(1, "%s is public; a plan is posted only where the public cannot read it: discussions post <idea> --plan <plan>" % what)
 
 
 def target_cat(info, slug, plan):
@@ -498,7 +732,11 @@ def dry(line, verdict_pair):
         raise Die(code, msg)
 
 
-def post_create(a, slug, home, title, body, comment):
+def plan_note(prep):
+    return "" if not prep or prep["unchanged"] else ", plan r%d in %d parts" % (prep["rev"], prep["parts"])
+
+
+def post_create(a, slug, home, title, body, canon):
     if slug != home:
         body = "Concerns: %s\n\n%s" % (slug, body)
     body = stamped(body, owner_of(home))
@@ -506,13 +744,15 @@ def post_create(a, slug, home, title, body, comment):
     info = repo_info(home)
     if not info["on"]:
         die(1, "Discussions are off in %s" % home)
-    cat, note = target_cat(info, home, comment is not None)
+    cat, note = target_cat(info, home, canon is not None)
     if note:
         sys.stderr.write("discussions: %s\n" % note)
-    checks = [("discussion", title + "\n" + body)] + ([("comment", comment)] if comment else [])
+    # the Discussion is not there yet, so its ref and its comments' links stand in for the check
+    prep = plan_prep({"slug": home, "ref": full(home, 0), "url": "", "comments": []}, canon) if canon else None
+    checks = [("discussion", title + "\n" + body)] + (plan_checks(prep) if prep else [])
     if a.dry_run:
         bad = next(((c, m) for c, m in (verdict(home, k, t) for k, t in checks) if c), (0, ""))
-        dry("would create in %s: %s" % (home, title), bad)
+        dry("would create in %s: %s%s" % (home, title, plan_note(prep)), bad)
         return
     for kind, text in checks:
         guard(home, kind, text)
@@ -523,14 +763,18 @@ def post_create(a, slug, home, title, body, comment):
     if not made:
         die(1, "could not create the Discussion in %s" % home)
     ref = full(home, made["number"])
-    if comment:
-        d = shape(home, {"number": made["number"], "id": made["id"]}, "")
+    line = None
+    if canon:
+        d = shape(home, {"number": made["number"], "id": made["id"], "url": made["url"]}, "")
+        d["comments"] = []
         try:
             set_labels(d, info, add=["needs-human"])
-            mutate(owner, "addDiscussionComment", {"discussionId": made["id"], "body": comment}, "comment on " + ref)
+            line = plan_send(d, plan_prep(d, canon))
         except Die:
-            die(1, "created %s but not its plan summary; run: discussions post <file> --ref %s --plan <plan>" % (ref, ref))
+            die(1, "created %s but its plan is not complete; run: discussions post --ref %s --plan <plan>" % (ref, ref))
     print("%s\t%s\tcreated" % (ref, made["url"]))
+    if line:
+        print(line)
 
 
 def names_home(home, title, body, comment=None):
@@ -540,39 +784,42 @@ def names_home(home, title, body, comment=None):
                            or any(re.search(r"^Concerns: ", t, re.M) for t in texts[1:]))
 
 
-def post_edit(a, ref, title, body, comment):
+def post_edit(a, ref, title, body, canon):
     slug, n = ref
     home = home_of(owner_of(slug))
-    if home and slug != home and names_home(home, title, body, comment):
+    if home and slug != home and names_home(home, title or "", body or "", canon):
         die(1, "the text names the private repository; take that out before it is posted in %s" % slug)
     d = read_disc(slug, n)
-    first = d["body"].split("\n", 1)[0]
-    if first.startswith("Concerns: "):
-        body = "%s\n\n%s" % (first, body)
-    body = stamped(body, owner_of(slug))
-    check_size(body)
-    info = repo_info(slug) if comment else None
+    if title is not None:
+        first = d["body"].split("\n", 1)[0]
+        if first.startswith("Concerns: "):
+            body = "%s\n\n%s" % (first, body)
+        body = stamped(body, owner_of(slug))
+        check_size(body)
+    info = repo_info(slug) if canon else None
     cat = None
-    if comment:
+    if canon:
         cat, note = target_cat(info, slug, True)
         if note:
             sys.stderr.write("discussions: %s\n" % note)
-    mine = [c for c in d["comments"] if c["mine"] and PLAN_MARK in c["body"]]
-    text_changed = d["title"] != title or not same(d["body"], body)
-    move = bool(cat) and cat["slug"] != d["cat"]
-    label = bool(comment) and "needs-human" not in d["labels"]
-    note_changed = bool(comment) and not (mine and same(mine[0]["body"], comment))
-    if not (text_changed or move or label or note_changed):
+    prep = plan_prep(d, canon) if canon else None
+    text_changed = title is not None and (d["title"] != title or not same(d["body"], body))
+    move = bool(cat) and cat["slug"] != d["cat"] and not d["closed"]
+    label = bool(canon) and "needs-human" not in d["labels"] and not d["closed"]
+    plan_changed = bool(prep) and not prep["unchanged"]
+    if not (text_changed or move or label or plan_changed):
         print("%s\t%s\tunchanged" % (d["ref"], d["url"]))
+        if prep:
+            print(plan_line(prep, "unchanged"))
         return
     checks = []
     if text_changed:
         checks.append(("discussion", title + "\n" + body))
-    if note_changed:
-        checks.append(("comment", comment))
+    if plan_changed:
+        checks += plan_checks(prep)
     if a.dry_run:
         bad = next(((c, m) for c, m in (verdict(slug, k, t) for k, t in checks) if c), (0, ""))
-        dry("would update %s: %s" % (d["ref"], title), bad)
+        dry("would update %s: %s%s" % (d["ref"], title or d["title"], plan_note(prep)), bad)
         return
     for kind, text in checks:
         guard(slug, kind, text)
@@ -586,11 +833,12 @@ def post_edit(a, ref, title, body, comment):
         mutate(owner, "updateDiscussion", change, "edit " + d["ref"])
     if label:
         set_labels(d, info, add=["needs-human"])
-    if note_changed and mine:
-        mutate(owner, "updateDiscussionComment", {"commentId": mine[0]["id"], "body": comment}, "edit the plan summary of " + d["ref"])
-    elif note_changed:
-        mutate(owner, "addDiscussionComment", {"discussionId": d["id"], "body": comment}, "comment on " + d["ref"])
+    line = plan_line(prep, "unchanged") if prep else None
+    if plan_changed:
+        line = plan_send(d, prep)
     print("%s\t%s\tupdated" % (d["ref"], d["url"]))
+    if line:
+        print(line)
 
 
 def folded(text):
@@ -965,7 +1213,7 @@ def main(argv):
     p = verb("setup", cmd_setup)
     p.add_argument("-R")
     p.add_argument("--apply", action="store_true")
-    p = verb("post", cmd_post, ("file", {}))
+    p = verb("post", cmd_post, ("file", {"nargs": "?"}))
     p.add_argument("--ref")
     p.add_argument("--plan")
     p.add_argument("-R")

@@ -2,6 +2,7 @@
 paths:
   - "**/bin/executable_discussions"
   - "**/tests/discussions.bats"
+  - "**/tests/discussions-plan.bats"
   - "**/tests/discussions-go.bats"
 ---
 
@@ -15,11 +16,12 @@ and so may a session. This file is why it is built as it is, not what its verbs
 print: `discussions --help` and the header of the program say that. `go`
 turns a signed plan into issues (below). No account, organisation or repository is named here.
 
-## The three homes
+## Two homes and a copy
 
 A question lives in a Discussion (an idea being shaped, a plan awaiting the go,
-a parked idea). Work lives in issues. A signed plan lives in the repository as a
-file. Which session shaped an idea, and its draft, stay in the local queue line
+a parked idea), and so does the plan itself, as comments the command writes.
+Work lives in issues. This machine keeps a copy of each plan revision it has
+read or posted; nothing is committed to the repository. Which session shaped an idea, and its draft, stay in the local queue line
 and file: a session id never goes to GitHub.
 
 ## `post` creates only in the owner's private repository
@@ -137,12 +139,50 @@ command's.
 ## Plans, and the category fallback
 
 `post --plan <file>` files a Discussion in the category keyed `plans`, with the
-label `needs-human`, and one comment holding the plan's `## Sign-off` section,
-found again by its hidden marker so a second `--plan` edits it. The category
-list is the issue core's (`issue-practice categories`, `categories check`):
-`Plans` is any category whose name starts `plan`. Where it is missing the plan
-goes to `Ideas`, then `General`, and says so on standard error. A category
-cannot be made by any API, so `setup` only says which to create.
+label `needs-human`, and the plan as comments: one summary comment holding the
+plan's `## Sign-off` section, an index and a hidden data line, and the plan's
+text in part comments after it. The category list is the issue core's
+(`issue-practice categories`, `categories check`): `Plans` is any category whose
+name starts `plan`. Where it is missing the plan goes to `Ideas`, then
+`General`, and says so on standard error. A category cannot be made by any API,
+so `setup` only says which to create.
+
+**Never a public Discussion.** `post --plan` refuses a Discussion whose
+repository reads public, or cannot be read, before it sends anything, the
+summary included: a part is an email to a public repository's watchers, and
+the content check cannot tell that a plan names private work. A plan about a
+published idea gets a private Discussion of its own (`post <idea> --plan`
+with no `--ref`). The same text goes through `publicguard` first, every part
+and the summary, with nothing sent if one is refused; the text of the whole
+plan, not only the summary, is tested for naming the home.
+
+**The digest is of the canonical text.** `canon_plan` fixes line ends, drops
+control characters and trailing spaces and tabs (GitHub may trim a body's end),
+and strips empty lines at either end. The sha256 is of those bytes, never of
+where the parts are cut, so a plan re-posted from its copy is `unchanged`
+whatever the part limit was. `split_plan` cuts at an empty line outside a code
+fence, preferring one before a heading; `join_plan` is its exact inverse, and a
+plan with no cut in reach is exit 2 with nothing sent.
+
+**A part is taken only from this account.** A plan read back is a worker's
+instructions, so `read_plan` takes a comment only when this account wrote it
+and nobody else last edited it (`editor` is null or this account), and
+the summary is the comment with the mark on a line of its own and a first
+line that is not a part mark, so a plan that quotes either mark in its text is
+not misread. Four words say how a plan fails to verify: `a part is missing`,
+`a part is there twice`, `a comment was last edited by another account`,
+`the text does not match its sha256`.
+
+**A revision edits the same comments.** The Discussion always shows the
+current plan; the summary names its revision. The older ones are in GitHub's
+edit history of each comment. A part whose text is already right is not sent,
+a shorter revision turns the surplus part comments into retired ones, and a
+longer one reuses them first. The summary is added first (so it stands first)
+and updated last, so a reader between the two never sees a verified plan that
+is half old. A failure after the first write is exit 1 with `the plan is half
+posted; run the same command again`: the summary still holds the old revision,
+so the rerun takes the same new number and finishes. A closed Discussion gets
+its comments and neither the label nor the category move.
 
 ## `show` and `list` read other people's text
 
