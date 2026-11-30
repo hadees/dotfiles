@@ -756,6 +756,12 @@ tty_idle() {
     END { exit !(n > 0 && !bad) }'
 }
 
+# Does a process on the tty run claude-peer (a Claude Peers pane's `login ... -c
+# claude-peer ...`)? Such a pane at a shell is a peer's, never an empty tab.
+tty_peer() {
+  ps -o command= -t "${1#/dev/}" 2>/dev/null | grep -Eq '(^|[ /])claude-peer( |$)'
+}
+
 DEFAULT_SAVED=${XDG_STATE_HOME:-$HOME/.local/state}/claude-tab/saved.tsv
 
 cmd_save() {
@@ -838,14 +844,14 @@ tree_id() {
 }
 
 # restore: the empty tabs of window $win in $listing (one session, not the one
-# running this, sitting at a shell) as lines of
+# running this, sitting at a shell, its terminal not a Claude Peers pane) as lines of
 # tty<TAB>dir<TAB>tree (dir: pwd -P of the listing's path, - when it has none or
 # it is not a directory here), and the count of empty tabs of other windows.
 # Sets empty, other_empty, nopath (empty tabs whose path column reads -).
 scan_empty() {
   empty='' other_empty=0 nopath=0
   while IFS=$TAB read -r w _ cnt tty _ pth; do
-    [ "$cnt" = 1 ] && [ "$tty" != "$own" ] && tty_idle "$tty" || continue
+    [ "$cnt" = 1 ] && [ "$tty" != "$own" ] && tty_idle "$tty" && ! tty_peer "$tty" || continue
     if [ "$w" = "$win" ]; then
       dir=- tr=-
       case ${pth:--} in -) nopath=$((nopath + 1));; *) dir=$(cd -- "$pth" 2>/dev/null && pwd -P) || dir=-;; esac

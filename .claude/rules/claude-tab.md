@@ -25,8 +25,9 @@ because history is partitioned per profile directory.
 
 It works in **one window**, the current one or `--window`, and never creates a
 window. An empty tab of that window (one session, not the tab running `restore`,
-every foreground process a shell) is used only for a session of its own
-directory. The tab's directory is iTerm2's `path` variable of that session, read
+every foreground process a shell, no process of its terminal a `claude-peer`, as
+`ps -t` lists them: a peer pane is never empty, whatever its directory) is used only for a session of its
+own directory. The tab's directory is iTerm2's `path` variable of that session, read
 in the same listing. A saved row takes the first empty tab whose directory is
 its `cwd` (both as `pwd -P`; settled for every row first), else the first inside
 its work tree (same `git rev-parse --show-toplevel`, `tree_id`), else a new tab.
@@ -46,9 +47,8 @@ workgroup, a restored pane has no `parentSession` (measured on 3.7.9) and
 writes no wait file until Return. Filling tabs in listing order could resume
 another repository's Lead there (issue 258). The limits: a tab whose Lead pane
 and panes were in different repositories before the quit comes back that way,
-and the pane's own check refuses there (`claude-peer-restore.md`); and a tab
-whose one session is a peer pane left at a shell in the Lead's own directory
-still counts as empty. `lsof` is not used for the directory (`lsof-guard.md`).
+and the pane's own check refuses there (`claude-peer-restore.md`). `lsof` is not used for the
+directory (`lsof-guard.md`).
 
 It does not use `worktabs`' script, which makes one window per group: the
 operator rejected that. A row whose session is already live in that profile (same
