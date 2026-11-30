@@ -217,7 +217,7 @@ def judge_text(slug, vis, text, unseen=False, hook=False):
     if unseen:
         tally("hook-unseen")
         return 66, ["publicguard: this write's text is in a variable the check cannot read; pass it as a file"
-                    " (--body-file, --input, -F name=@file) or use the discussions command"]
+                    " (--body-file, --input, -F name=@file)"]
     if home_on() and home_hit(text):
         return refusal_66(slug, "holds a path under a home directory", hook)
     try:
@@ -239,7 +239,7 @@ def refusal_66(slug, tail, hook):
     tally("hook-refused" if hook else "refused")
     if slug is None:
         return 66, ["publicguard: not posted. the target repository is unknown, so it is checked as public, and this text %s." % tail,
-                    "publicguard: name the repository with GH_REPO=<owner>/<repo> before the command, or use the discussions command."]
+                    "publicguard: name the repository with GH_REPO=<owner>/<repo> before the command."]
     owner = slug.split("/")[0].lower()
     home = (git_config("--get", "gh.%s.private-issues" % owner) or "").strip() or "the owner's private repository"
     return 66, ["publicguard: not posted. %s is public and this text %s." % (slug, tail),
@@ -283,9 +283,11 @@ MCP = re.compile(r"^mcp__.*github.*__(create|update|add)_")
 GH_REPO = re.compile(r"\bGH_REPO=[\"']?([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+)")
 MUTATION = re.compile(r"\bmutation\b")
 # A value the shell would still expand: $name, ${, $( (swapped for SUBST before
-# the command is split) or a backtick (swapped for TICK).
-SUBST, TICK = "", ""
-UNSEEN = re.compile(r"\$[A-Za-z_{]|[]")
+# the command is split) or a backtick (swapped for TICK). SUBST and TICK are the
+# private-use code points U+E000 and U+E001, spelled as escapes so an editor
+# cannot drop them unseen.
+SUBST, TICK = "\ue000", "\ue001"
+UNSEEN = re.compile(r"\$[A-Za-z_{]|[\ue000\ue001]")
 FIELD_FLAGS = ("-f", "-F", "--field", "--raw-field")
 TEXT_FLAGS = ("--title", "-t", "--body", "-b")
 FILE_FLAGS = ("--body-file", "--input")

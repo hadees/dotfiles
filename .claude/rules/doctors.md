@@ -51,7 +51,8 @@ cwd's origin owner, then the tally (`stamped`, `refused`, `unchecked`,
 `gh.<owner>.private-issues`, and shows where private details go and the
 counts `asked`, `passed`, `unkeyed`, `unknown` and `bypassed`
 (`issue-practice.md`).
-`public:` is `publicguard status`'s line, or `publicguard not deployed`.
+`public:` is `publicguard status`'s line followed by `wrapper unseen <n>`
+(`issue-practice.md`), or `publicguard not deployed`.
 
 `workboard-doctor` prints `wrapper:` and `defined:` as `<none>` (the work board
 is a script that calls no helpers), `script:` (the path, `WARNING` when it is

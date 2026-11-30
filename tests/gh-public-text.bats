@@ -184,6 +184,19 @@ STUB
   [ "$(asked)" -eq 1 ]
 }
 
+@test "text: an edit of options only posts no text, runs gh and is not counted; a bare edit is" {
+  gh_in "$PERSONAL" pr edit 12 --add-label x
+  [ "$status" -eq 0 ]
+  [ "$(count public-unseen)" -eq 0 ]
+  [ "$(creates)" -eq 1 ]
+  gh_in "$PERSONAL" issue edit 12 -R octo-personal/proj-one
+  [ "$status" -eq 0 ]
+  [ "$(count public-unseen)" -eq 1 ]
+  gh_in "$PERSONAL" issue edit 12
+  [ "$(count public-unseen)" -eq 2 ]
+  [ "$(asked)" -eq 0 ]
+}
+
 @test "text: a body file that cannot be read is counted public-unseen, and its title is still checked" {
   gh_in "$PERSONAL" pr create --title seen --body-file "$BATS_TEST_TMPDIR/missing.md"
   [ "$status" -eq 0 ]
@@ -257,4 +270,12 @@ STUB
   chmod +x "$BATS_TEST_TMPDIR/pg-status"
   run zsh -c "source '$DOTFUNCTIONS'; cd '$PERSONAL'; GH_PUBLICGUARD=$BATS_TEST_TMPDIR/pg-status gh-doctor"
   [[ "$output" == *$'\npublic:  publicguard: 1 checkers (x) · home rule off'* ]]
+}
+
+@test "text: gh-doctor's public: line ends with the wrapper's unseen count" {
+  gh_in "$PERSONAL" issue create --web
+  printf '#!/bin/sh\n[ "$1" = status ] && echo "publicguard: status line"\n' > "$BATS_TEST_TMPDIR/pg-status"
+  chmod +x "$BATS_TEST_TMPDIR/pg-status"
+  run zsh -c "source '$DOTFUNCTIONS'; cd '$PERSONAL'; GH_PUBLICGUARD=$BATS_TEST_TMPDIR/pg-status gh-doctor"
+  [[ "$output" == *$'\npublic:  publicguard: status line · wrapper unseen 1\n'* ]]
 }

@@ -256,3 +256,16 @@ publicguard: file it in octo/private with a first line \"Concerns: octo/demo\", 
   [ "$status" -eq 67 ]
   [ "$real67" = "$stderr" ]
 }
+
+@test "no refusal the program prints names the discussions command" {
+  [ -z "$(grep discussions "$PG")" ]
+}
+
+@test "the source holds no invisible character: nothing above U+007E but the middle dot" {
+  run python3 -I -c 'import sys
+s = open(sys.argv[1], encoding="utf-8").read()
+bad = sorted({hex(ord(c)) for c in s if ord(c) > 0x7E and c != "\u00b7"})
+print(bad)
+sys.exit(1 if bad else 0)' "$PG"
+  [ "$status" -eq 0 ]
+}

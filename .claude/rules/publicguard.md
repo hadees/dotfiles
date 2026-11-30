@@ -10,10 +10,11 @@ paths:
 `publicguard check --repo <owner>/<repo> [--kind issue|pr|discussion|comment]`
 reads the text on standard input and answers by exit status alone. It is the
 `denyguard` arrangement (`denyguard.md`): one test, several doors. The doors
-are the `gh()` wrapper, `discussions`, the board's `add` and a PreToolUse
-hook for what the wrapper cannot see. Nothing here names an
-account, an organisation or a repository; every private name comes from git
-config at run time.
+that ship with it are the `gh()` wrapper and a PreToolUse hook for what the
+wrapper cannot see; any other caller says so in its own rule file (`git grep -l
+publicguard .claude/rules` lists them). Nothing here names an account, an
+organisation or a repository; every private name comes from git config at run
+time.
 
 | Exit | Meaning |
 | --- | --- |
@@ -27,10 +28,11 @@ multi-valued git config `publicguard.check`, `<label>:<command line>`, and
 only an overlay sets it. It runs as `sh -c` with the text on standard input,
 its output thrown away, a 5 second limit (`PUBLICGUARD_TIMEOUT` is the tests'
 handle). Exit 0 is clean, 1 a hit, anything else a failure. So no pattern ever
-reaches a session: a refusal names the label and nothing else, and the matched
-text is never printed. `publicguard.home` (a bool) adds the home rule: the
-current user's `/Users/<user>/` or `/home/<user>/`, or `$HOME` followed by `/`.
-The words `$HOME/` and `~/` name nobody and pass.
+reaches a session: a refusal names the label, or the home rule, and nothing
+else, and the matched text is never printed. `publicguard.home` (a bool) adds
+the home rule: the current user's `/Users/<user>/` or `/home/<user>/`, or the
+value of `$HOME` followed by `/`. The words `$HOME/` and `~/` name nobody and
+pass.
 
 **A read of the visibility that fails is a refusal (67), for a private target
 too.** The target is read with `gh api repos/<slug> --jq .visibility`, never
@@ -52,7 +54,8 @@ that cannot be written changes no verdict. `publicguard status` prints one line
 of them.
 
 `publicguard settings` prints the PreToolUse entry for an overlay to paste into
-a profile's `settings.json`; it edits nothing.
+a profile's `settings.json`; it edits nothing. The entry ends in `|| true`, so a
+missing `~/bin/publicguard` lets the call go.
 
 ## The hook
 
@@ -104,9 +107,7 @@ counted `broken`; a payload that is not JSON, or no python3, is silence.
 
 **It fails open on everything but a match.** `sh` looks for `gh` or `github`
 in the payload before python starts, so an ordinary Bash call costs a shell
-and nothing else. Measured once (200 payloads each, through `publicguard
-hook`): `ls -la` 6.8 ms mean, `gh pr list` 30.5 ms mean (python starts, finds
-no write). A hook past its 10 second limit does not block the call.
+and nothing else. A hook past its 10 second limit does not block the call.
 
 **What it does not see.**
 

@@ -212,7 +212,7 @@ reason() { printf '%s' "$output" | python3 -c 'import json,sys; print(json.load(
     'gh api repos/octo/demo/issues --input "$F"'; do
     bash_hook "$c"
     denied
-    [ "$(reason)" = "publicguard: this write's text is in a variable the check cannot read; pass it as a file (--body-file, --input, -F name=@file) or use the discussions command" ]
+    [ "$(reason)" = "publicguard: this write's text is in a variable the check cannot read; pass it as a file (--body-file, --input, -F name=@file)" ]
   done
   [ "$(tally hook-unseen)" -eq 8 ]
   bash_hook 'gh api -X POST user/things -f body="$BODY"'
