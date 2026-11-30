@@ -3869,11 +3869,15 @@ ideas_live() {
 # <git common dir>/claude-peer.discussions, refreshed when older than git config
 # claude-peer.discussions-ttl seconds (120; not a number is 120; 0 never reads GitHub; force
 # ignores it) with a 5-second limit. Prints the cache's path when there is one to read: none
-# when the command is not there or the owner has not opted in (exit 6), as today's rows. A
-# refresh that fails leaves the old cache in use, with one line on standard error.
+# when the command is not there or `git config --type=bool gh.<owner>.discussions` is not true
+# for the queue repository's origin owner (read here, no network: `discussions list` itself
+# answers anywhere, so exit 6 is not how a read learns it), as today's rows. A refresh that
+# fails leaves the old cache in use, with one line on standard error.
 disc_cache() {
   dc_cmd=${CLAUDE_PEER_DISCUSSIONS:-$HOME/bin/discussions}
   [ -x "$dc_cmd" ] || return 0
+  dc_o=$(origin_slug 2>/dev/null) || return 0
+  [ "$(git config --type=bool --get "gh.${dc_o%%/*}.discussions" 2>/dev/null)" = true ] || return 0
   dc_q=$(queue_file) || return 0
   dc_f=${dc_q%/*}/claude-peer.discussions
   dc_ttl=$(git config --get claude-peer.discussions-ttl 2>/dev/null)

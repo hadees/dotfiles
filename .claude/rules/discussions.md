@@ -52,8 +52,13 @@ Text the command writes into a public repository never holds a link to a
 repository that is not public: such a link names a private repository and says
 private work exists. `resolve` and `duplicate` on a public Discussion refuse a
 link into any repository that is not public or whose visibility could not be
-read (exit 1, nothing changed); a link into the Discussion's own repository
-needs no visibility call.
+read (exit 1, nothing changed). Whenever the link is into another repository
+both visibilities are read, and an unreadable one, the Discussion's or the
+link's, is exit 1 as well; a link into the Discussion's own repository needs no
+visibility call. An edit (`post --ref`) of a Discussion outside the home
+refuses a title, body or plan comment that names the home or has a line that
+starts `Concerns: `, with nothing sent; `publish` makes the same test, through
+the same helper.
 
 ## The opt-in, per owner
 

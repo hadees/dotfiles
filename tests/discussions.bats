@@ -557,6 +557,46 @@ Show every idea."
   [ "$status" -eq 0 ]
 }
 
+@test "the link rule: an unreadable visibility, the Discussion's or the link's, is exit 1 and nothing is sent" {
+  mk disc octo demo 9 '{"body": "B"}'
+  printf 'octo/private private\nocto/other private\n' > "$GHSTUB/vis"
+  d resolve octo/demo#d9 https://github.com/octo/other/pull/1
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "discussions: could not read the visibility of octo/demo; nothing changed" ]
+  printf 'octo/demo public\n' > "$GHSTUB/vis"
+  d duplicate octo/demo#d9 octo/mystery#d3
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "discussions: could not read the visibility of octo/mystery; nothing changed" ]
+  absent sent addDiscussionComment
+  absent sent closeDiscussion
+}
+
+@test "post --ref outside the private repository refuses text that names it; the same file goes into the private one" {
+  mk disc octo demo 9 '{"title": "Old", "body": "Old body."}'
+  idea "New" "See octo/private for more."
+  d post "$T/idea.md" --ref octo/demo#d9
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "discussions: the text names the private repository; take that out before it is posted in octo/demo" ]
+  idea "About OCTO/Private" "Body."
+  d post "$T/idea.md" --ref octo/demo#d9
+  [ "$status" -eq 1 ]
+  idea "New" "$(printf 'Body.\nConcerns: octo/demo')"
+  d post "$T/idea.md" --ref octo/demo#d9 --dry-run
+  [ "$status" -eq 1 ]
+  idea "New" "Body."
+  plan_file
+  sed -i.bak 's/^1\. Yes\./1. Yes, see octo\/private./' "$T/plan.md"
+  d post "$T/idea.md" --ref octo/demo#d9 --plan "$T/plan.md"
+  [ "$status" -eq 1 ]
+  absent sent updateDiscussion
+  absent sent addDiscussionComment
+  absent grep -q 'call:' "$PUBLICGUARD_STUB_LOG"
+  mk disc octo private 7 '{"title": "Old", "body": "Old body."}'
+  idea "New" "See octo/private for more."
+  d post "$T/idea.md" --ref octo/private#d7
+  [ "$status" -eq 0 ]
+}
+
 @test "list: nine columns, the account's own open and parked, and the home's Concerns rows" {
   mk list octo demo '[
     {"number": 9, "title": "Pane\tidea", "body": "## Goal\n\nIdea list opens in the pane. Then more.\n", "updatedAt": "2026-11-20T09:00:00Z"},

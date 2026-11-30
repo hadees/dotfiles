@@ -533,8 +533,18 @@ def post_create(a, slug, home, title, body, comment):
     print("%s\t%s\tcreated" % (ref, made["url"]))
 
 
+def names_home(home, title, body, comment=None):
+    """True when text bound for a public Discussion names the private repository `home`."""
+    texts = [title, body] + ([comment] if comment else [])
+    return bool(home) and (home in "\n".join(texts).lower()
+                           or any(re.search(r"^Concerns: ", t, re.M) for t in texts[1:]))
+
+
 def post_edit(a, ref, title, body, comment):
     slug, n = ref
+    home = home_of(owner_of(slug))
+    if home and slug != home and names_home(home, title, body, comment):
+        die(1, "the text names the private repository; take that out before it is posted in %s" % slug)
     d = read_disc(slug, n)
     first = d["body"].split("\n", 1)[0]
     if first.startswith("Concerns: "):
@@ -599,7 +609,7 @@ def cmd_publish(a):
         die(1, "%s names no repository to publish to" % d["ref"])
     need_optin(target)
     title, body = idea_parts(a.file)
-    if home in (title + "\n" + body).lower() or re.search(r"^Concerns: ", body, re.M):
+    if names_home(home, title, body):
         die(1, "the idea names the private repository; take that out before publishing it")
     body = stamped(body, owner_of(target))
     check_size(body)
@@ -661,8 +671,12 @@ def cmd_state(a):
     link = getattr(a, "of", None)
     there = link_slug(link, slug) if link else None
     d = read_disc(slug, n)
-    if link and there != slug and vis(slug) == "public" and vis(there) != "public":
-        die(1, "%s is public and that link is to a repository that is not; nothing changed" % d["ref"])
+    if link and there != slug:
+        vs, vt = vis(slug), vis(there)
+        if "unknown" in (vs, vt):
+            die(1, "could not read the visibility of %s; nothing changed" % (there if vt == "unknown" else slug))
+        if vs == "public" and vt != "public":
+            die(1, "%s is public and that link is to a repository that is not; nothing changed" % d["ref"])
     owner = owner_of(slug)
     if verb == "park":
         text = "Parked: " + " ".join(a.why)

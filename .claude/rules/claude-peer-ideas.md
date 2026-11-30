@@ -109,8 +109,10 @@ The Ideas pane shows its ideas, not the generic picker's contexts.
   `git config claude-peer.idea-match` words in common (default 3; not a number is 3; 1 and 2
   are read as 3; 0 means no row ever). No model is involved, and it never refuses a new idea.
 
-- **The Discussions.** Where the `discussions` command is there and the owner has opted in
-  (`disc_run`'s rule: exit 6 and a missing command leave every row as it was), the reader also
+- **The Discussions.** Where the `discussions` command is there and
+  `gh.<owner>.discussions` is true for the queue repository's owner (`disc_cache` reads that
+  from git config itself, with no network; otherwise it runs nothing, writes no cache and
+  reads none left from before, and every row is as it was), the reader also
   reads a cache of `discussions list --state all`, `<git common dir>/claude-peer.discussions`,
   refreshed when older than `git config claude-peer.discussions-ttl` seconds (120; not a
   number is 120; 0 never reads GitHub; `ideas sync` refreshes at once, whatever it says) with

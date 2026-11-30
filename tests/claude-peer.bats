@@ -7329,6 +7329,7 @@ qlines() { wc -l <"$REPO/$Q" | tr -d ' '; }
 discread() {
   discsetup
   git config --unset claude-peer.discussions-ttl
+  git config gh.octo.discussions true
   export DISCUSSIONS_STUB_LIST="$BATS_TEST_DIRNAME/fixtures/discussions/list.tsv"
   CACHE="$REPO/.git/claude-peer.discussions"
 }
@@ -7463,7 +7464,7 @@ qdisc() {
   [ "$(printf '%s\n' "$output" | grep -c posted)" -eq 3 ]
 }
 
-@test "ideas: a cache that cannot be refreshed is used as it is with one line on standard error; no cache gives today's rows, and so does exit 6 even over an old cache" {
+@test "ideas: a cache that cannot be refreshed is used as it is with one line on standard error; no cache gives today's rows, and so does an owner not opted in even over an old cache" {
   discread
   f=$(ideafile one "Local idea"); oldfile 10 "$f"
   DISCUSSIONS_STUB_EXIT=1 run --separate-stderr sh "$BIN" ideas
@@ -7477,12 +7478,54 @@ qdisc() {
   [ "$status" -eq 0 ]
   [ "$stderr" = "claude-peer: GitHub was not reached; the list may be old" ]
   [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 5 ]
-  DISCUSSIONS_STUB_EXIT=6 run --separate-stderr sh "$BIN" ideas
+  git config gh.octo.discussions false
+  run --separate-stderr sh "$BIN" ideas
   [ -z "$stderr" ]
   [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t' ' ')" = "shaping -" ]
   CLAUDE_PEER_DISCUSSIONS="$BATS_TEST_TMPDIR/nothing" run --separate-stderr sh "$BIN" ideas
   [ -z "$stderr" ]
   [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 1 ]
+}
+
+@test "ideas, ideas similar and ideas sync: an owner whose key is not true is never read, no cache is written or read, and nothing is printed" {
+  discread
+  f=$(ideafile one "Local idea"); oldfile 10 "$f"
+  run sh "$BIN" ideas
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 5 ]
+  rm -f "$DL"
+  for key in unset false; do
+    if [ "$key" = unset ]; then git config --unset gh.octo.discussions; else git config gh.octo.discussions false; fi
+    # a cache left from an earlier time is not read
+    run --separate-stderr sh "$BIN" ideas
+    [ "$status" -eq 0 ]; [ -z "$stderr" ]
+    [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t' ' ')" = "shaping -" ]
+    run --separate-stderr sh "$BIN" ideas similar -- Local idea
+    [ -z "$stderr" ]
+    [[ "$output" != *octo/* ]]
+    run --separate-stderr sh "$BIN" ideas sync
+    [ "$status" -eq 0 ]; [ -z "$stderr" ]
+    [ "$output" = "ideas: 0 on GitHub, 1 local only" ]
+    [ ! -e "$DL" ] || ! grep -q '^list' "$DL"
+  done
+  rm -f "$CACHE"
+  run sh "$BIN" ideas
+  run sh "$BIN" ideas sync
+  [ ! -e "$CACHE" ]
+  [ ! -e "$DL" ]
+  git config gh.octo.discussions true
+  rm -f "$CACHE"
+  run sh "$BIN" ideas
+  [ -e "$CACHE" ]
+}
+
+@test "ideas: with the key unset a slow discussions command is not waited for" {
+  discread
+  git config --unset gh.octo.discussions
+  printf '#!/bin/sh\nsleep 10\n' >"$BATS_TEST_TMPDIR/slow"; chmod +x "$BATS_TEST_TMPDIR/slow"
+  start=$SECONDS
+  CLAUDE_PEER_DISCUSSIONS="$BATS_TEST_TMPDIR/slow" run sh "$BIN" ideas
+  [ $((SECONDS - start)) -lt 2 ]
+  [ "$status" -eq 0 ]
 }
 
 @test "ideas: a refresh that runs past five seconds is stopped, the old cache is used and the line is said" {
