@@ -228,6 +228,13 @@
 #                            (--width N, at least 30, adds a display column);
 #                            shaping, waiting, taken and unfinished ideas first,
 #                            then parked ones; --all adds done and dropped
+#                            A Discussion no card names (the discussions command, a cache
+#                            of its list refreshed every claude-peer.discussions-ttl
+#                            seconds) is a row too: state posted, id its ref, the
+#                            session, live and file columns -; parked, and with --all
+#                            done and dropped, follow the Discussion's own state
+#   ideas sync               refresh that cache now; prints `ideas: <n> on GitHub,
+#                            <m> local only`
 #   ideas similar (--file <idea file> | -- <words>...)
 #                            up to three ideas that share words with the file's
 #                            title and first Goal sentence, or with the words:
@@ -3113,7 +3120,8 @@ except Exception:
 # the card whose idea it is), card <id> (idea file, disc, kind, session, who, title; - for none), shaped <SID><TAB><idea file> (id of the newest shaping, parked
 # or dropped card with that session or that idea file), ideas and similar (the idea rows and
 # the ones that read like a query; their inputs come in IDEAS_* environment variables, see
-# ideas_rows and ideas_similar). The weights are git config claude-peer.queue-weights.
+# ideas_rows and ideas_similar) and sync (how many rows have a Discussion and how many do not).
+# The weights are git config claude-peer.queue-weights.
 queue_py() {
   command -v python3 >/dev/null 2>&1 || die "queue needs python3"
   qp_f=$(queue_file) || return 1
@@ -3232,6 +3240,7 @@ for ln in data.split("\n"):
         items[i]["last"] = t
     except Exception:
         continue
+GH = {"open": "posted", "parked": "parked", "resolved": "done", "dropped": "dropped", "duplicate": "dropped"}
 def idea_rows(show_all):
     E = os.environ.get
     live = {}
@@ -3241,6 +3250,15 @@ def idea_rows(show_all):
             live[k] = n or "open"
     def readable(f):
         return f not in ("", "-") and os.path.isfile(f) and os.access(f, os.R_OK)
+    ghs = {}
+    try:
+        raw = open(E("IDEAS_DISC") or os.devnull, encoding="utf-8", errors="replace").read()
+    except OSError:
+        raw = ""
+    for l in raw.split("\n"):
+        g = l.split("\t")
+        if len(g) >= 9 and g[0] in GH and re.fullmatch("[0-9]+", g[4]):
+            ghs.setdefault(g[3].lower(), (g[0], re.sub(r"\s+", " ", " ".join(g[6:-2])), "" if g[-1] == "-" else g[-1], int(g[4]), g[3]))
     cards, held, named = [], set(), set()
     for it in items.values():
         for f in (it["idea"], it["file"]):
@@ -3258,9 +3276,12 @@ def idea_rows(show_all):
         t = it.get("last", it["since"])
         if readable(f):
             t = max(t, int(os.path.getmtime(f)))
-        rows.append({"state": "unfinished" if it["kind"] == "unfinished" and it["state"] == "waiting" else it["state"],
-                     "id": it["id"], "n": it["n"], "t": t, "sid": it["sid"] or "-", "live": live.get(it["sid"], "-"),
-                     "title": title_of(f) if readable(f) else it["text"], "file": f, "readable": readable(f)})
+        st = "unfinished" if it["kind"] == "unfinished" and it["state"] == "waiting" else it["state"]
+        g = ghs.get(it["disc"].lower())
+        if g and g[0] != "open":
+            st = GH[g[0]]
+        rows.append({"state": st, "id": it["id"], "n": it["n"], "t": t, "sid": it["sid"] or "-", "live": live.get(it["sid"], "-"),
+                     "title": title_of(f) if readable(f) else it["text"], "file": f, "readable": readable(f), "gh": bool(it["disc"])})
     d = E("IDEAS_DIR", "")
     try:
         names = sorted(os.listdir(d))
@@ -3270,13 +3291,21 @@ def idea_rows(show_all):
         f = os.path.join(d, nm)
         if nm.startswith("idea-") and nm.endswith(".md") and readable(f) and os.path.realpath(f) not in named:
             rows.append({"state": "shaping", "id": "-", "n": 0, "t": int(os.path.getmtime(f)), "sid": "-", "live": "-",
-                         "title": title_of(f), "file": f, "readable": True})
+                         "title": title_of(f), "file": f, "readable": True, "gh": False})
+    # a Discussion that no card holds in its disc is a row of its own
+    discs = {it["disc"].lower() for it in items.values() if it["disc"]}
+    for k, g in ghs.items():
+        if k not in discs:
+            rows.append({"state": GH[g[0]], "id": g[4], "n": 0, "t": g[3], "sid": "-", "live": "-", "title": g[1], "file": "-",
+                         "readable": False, "gist": g[2], "gh": True})
     grp = {"parked": 1, "done": 2, "dropped": 2}
     rows = [r for r in rows if show_all or grp.get(r["state"], 0) < 2]
     rows.sort(key=lambda r: (grp.get(r["state"], 0), -r["t"], -r["n"], r["file"]))
     for r in rows:
         r["age"] = dur(max(0, now - r["t"]))
     return rows
+def sw(r):
+    return "open" if r["live"] != "-" else "with Lead" if r["state"] in ("waiting", "taken") else "on GitHub" if r["state"] == "posted" else r["state"]
 def idea_cols(r):
     return [r["state"], r["id"], r["age"], r["sid"], r["live"], r["title"], r["file"] or "-"]
 D = {"S": 1, "M": 2, "L": 4}
@@ -3354,6 +3383,10 @@ elif mode == "shaped":
             print(it["id"])
             sys.exit(0)
     sys.exit(3)
+elif mode == "sync":
+    rs = idea_rows(True)
+    n = sum(1 for r in rs if r["gh"])
+    print(n, len(rs) - n)
 elif mode in ("ideas", "similar"):
     sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape")
     E = os.environ.get
@@ -3361,15 +3394,14 @@ elif mode in ("ideas", "similar"):
         rows = idea_rows(E("IDEAS_ALL") == "all")
         wd = E("IDEAS_WIDTH", "")
         if wd:
-            ws = max([len(("open" if r["live"] != "-" else "with Lead" if r["state"] in ("waiting", "taken") else r["state"])) for r in rows] or [0])
+            ws = max([len(sw(r)) for r in rows] or [0])
             wa = max([len(r["age"]) for r in rows] or [0])
             wt = min(max([len(r["title"]) for r in rows] or [0]), max(1, int(wd) - 6 - ws - wa))
         for r in rows:
             out = idea_cols(r)
             if wd:
-                sw = "open" if r["live"] != "-" else "with Lead" if r["state"] in ("waiting", "taken") else r["state"]
                 tl = r["title"] if len(r["title"]) <= wt else r["title"][:wt - 1] + "\u2026"
-                out.append("%s \u00b7 %s \u00b7 %s" % (tl.ljust(wt), sw.ljust(ws), r["age"].rjust(wa)))
+                out.append("%s \u00b7 %s \u00b7 %s" % (tl.ljust(wt), sw(r).ljust(ws), r["age"].rjust(wa)))
             print("\t".join(out))
     else:
         try:
@@ -3383,7 +3415,7 @@ elif mode in ("ideas", "similar"):
         for r in idea_rows(True):
             if me and os.path.realpath(r["file"]) == os.path.realpath(me):
                 continue
-            txt = r["title"] + " " + goal_sentence(r["file"]) if r["readable"] else r["title"]
+            txt = r["title"] + " " + (goal_sentence(r["file"]) if r["readable"] else r.get("gist", ""))
             sc_ = len(qw & words(txt))
             if need and sc_ >= need:
                 found.append((sc_, r))
@@ -3823,13 +3855,59 @@ ideas_live() {
   return 0
 }
 
+# [force]: the Discussions of this repository's ideas (`discussions list --state all`, C3) in
+# <git common dir>/claude-peer.discussions, refreshed when older than git config
+# claude-peer.discussions-ttl seconds (120; not a number is 120; 0 never reads GitHub; force
+# ignores it) with a 5-second limit. Prints the cache's path when there is one to read: none
+# when the command is not there or the owner has not opted in (exit 6), as today's rows. A
+# refresh that fails leaves the old cache in use, with one line on standard error.
+disc_cache() {
+  dc_cmd=${CLAUDE_PEER_DISCUSSIONS:-$HOME/bin/discussions}
+  [ -x "$dc_cmd" ] || return 0
+  dc_q=$(queue_file) || return 0
+  dc_f=${dc_q%/*}/claude-peer.discussions
+  dc_ttl=$(git config --get claude-peer.discussions-ttl 2>/dev/null)
+  case $dc_ttl in ''|*[!0-9]*) dc_ttl=120;; esac
+  dc_stale=
+  if [ "${1-}" = force ]; then dc_stale=1
+  elif [ "$dc_ttl" -gt 0 ]; then
+    dc_m=$(stat -c %Y "$dc_f" 2>/dev/null || stat -f %m "$dc_f" 2>/dev/null) || dc_m=
+    [ -n "$dc_m" ] && [ $(( $(date +%s) - dc_m )) -lt "$dc_ttl" ] || dc_stale=1
+  fi
+  if [ -n "$dc_stale" ]; then
+    dc_t=$dc_f.$$
+    "$dc_cmd" list --state all >"$dc_t" 2>/dev/null 3>&- &
+    dc_p=$!; dc_i=0
+    while kill -0 "$dc_p" 2>/dev/null && [ "$dc_i" -lt 50 ]; do sleep 0.1; dc_i=$((dc_i + 1)); done
+    if kill -0 "$dc_p" 2>/dev/null; then kill "$dc_p" 2>/dev/null; wait "$dc_p" 2>/dev/null; dc_rc=124
+    else wait "$dc_p"; dc_rc=$?; fi
+    case $dc_rc in
+      0|3) mv -f "$dc_t" "$dc_f";;
+      6) rm -f "$dc_t"; return 0;;
+      *) rm -f "$dc_t"; [ ! -f "$dc_f" ] || warn "GitHub was not reached; the list may be old";;
+    esac
+  fi
+  [ ! -f "$dc_f" ] || printf '%s\n' "$dc_f"
+  return 0
+}
+
 # [all] [<width>]: the ideas of $PWD's repository, one row each (see the usage header)
 ideas_rows() {
   command -v python3 >/dev/null 2>&1 || { warn "ideas: needs python3, so no rows"; return 0; }
   ir_d=$(ideas_dir) || return 1
   ir_l=$(ideas_live)
-  ( IDEAS_DIR=$ir_d IDEAS_LIVE=$ir_l IDEAS_ALL=${1-} IDEAS_WIDTH=${2-}; export IDEAS_DIR IDEAS_LIVE IDEAS_ALL IDEAS_WIDTH
+  ir_c=$(disc_cache)
+  ( IDEAS_DIR=$ir_d IDEAS_LIVE=$ir_l IDEAS_ALL=${1-} IDEAS_WIDTH=${2-} IDEAS_DISC=$ir_c; export IDEAS_DIR IDEAS_LIVE IDEAS_ALL IDEAS_WIDTH IDEAS_DISC
     queue_py ideas )
+}
+
+# refresh the cache now and print how many ideas are on GitHub and how many are local only
+ideas_sync() {
+  command -v python3 >/dev/null 2>&1 || { warn "ideas: needs python3"; return 1; }
+  isy_d=$(ideas_dir) || return 1
+  isy_c=$(disc_cache force)
+  isy_n=$( IDEAS_DIR=$isy_d IDEAS_DISC=$isy_c; export IDEAS_DIR IDEAS_DISC; queue_py sync ) || return 1
+  printf 'ideas: %s on GitHub, %s local only\n' "${isy_n% *}" "${isy_n#* }"
 }
 
 # --file <idea file> | -- <words...>: up to three ideas that read like it; status 3 with none
@@ -3844,7 +3922,8 @@ ideas_similar() {
   is_d=$(ideas_dir) || return 1
   is_l=$(ideas_live)
   is_m=$(git config --get claude-peer.idea-match 2>/dev/null) || is_m=
-  ( IDEAS_DIR=$is_d IDEAS_LIVE=$is_l IDEAS_SELF=$is_f IDEAS_QUERY=$is_q IDEAS_MIN=$is_m; export IDEAS_DIR IDEAS_LIVE IDEAS_SELF IDEAS_QUERY IDEAS_MIN
+  is_c=$(disc_cache)
+  ( IDEAS_DIR=$is_d IDEAS_LIVE=$is_l IDEAS_SELF=$is_f IDEAS_QUERY=$is_q IDEAS_MIN=$is_m IDEAS_DISC=$is_c; export IDEAS_DIR IDEAS_LIVE IDEAS_SELF IDEAS_QUERY IDEAS_MIN IDEAS_DISC
     queue_py similar )
 }
 
@@ -3858,8 +3937,12 @@ idea_transcript() {
   return 1
 }
 
-# ideas [--all] [--width N] [<dir>] | ideas similar (--file <idea file> | -- <words...>)
+# ideas [--all] [--width N] [<dir>] | ideas similar (--file <idea file> | -- <words...>) | ideas sync
 cmd_ideas() {
+  if [ "${1-}" = sync ]; then
+    [ $# -eq 1 ] || usage
+    ideas_sync; exit $?
+  fi
   if [ "${1-}" = similar ]; then
     shift
     ideas_similar "$@"; ci_s=$?

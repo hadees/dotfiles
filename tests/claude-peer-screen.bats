@@ -1208,6 +1208,23 @@ ideas_open() {
   no_border
 }
 
+@test "ideas: fzf at 80x24 lists a Discussion no card names with the state on GitHub among the ideas, a parked one last, every row whole and lined up" {
+  need tmux fzf
+  git config claude-peer.discussions-ttl 120
+  local list=$BATS_TEST_TMPDIR/list.tsv
+  printf 'open\tidea\t-\tocto/private#d1\t%s\town\tShow ideas by repository\thttps://example.invalid/d/1\t-\n' "$(( $(date +%s) - 10800 - 300 ))" >"$list"
+  printf 'parked\tidea\t-\tocto/private#d3\t%s\town\tWake the queue from a hook\thttps://example.invalid/d/3\t-\n' "$(( $(date +%s) - 3600 ))" >>"$list"
+  ideas_open 80 24 CLAUDE_PEER_DISCUSSIONS="$BATS_TEST_DIRNAME/helpers/discussions-stub" DISCUSSIONS_STUB_LIST="$list"
+  screen_wait 'esc hide'
+  screen_still
+  printf '%s\n' "$SCREEN" | grep -qE '^ {13}Show ideas by repository +· on GitHub +· +3h$' || { screen_show; false; }
+  printf '%s\n' "$SCREEN" | grep -qE '^ {13}Wake the queue from a hook +· parked +· +1h$' || { screen_show; false; }
+  [ "$(printf '%s\n' "$SCREEN" | sed -n 4,9p | awk '{ printf "%s ", $1 }')" = 'Gamma Show Beta Alpha Delta Wake ' ] || { screen_show; false; }
+  [ "$(printf '%s\n' "$SCREEN" | sed -n 4,9p | flat | LC_ALL=C awk '{ print length($0) }' | sort -u | wc -l | tr -d ' ')" -eq 1 ] || { screen_show; false; }
+  no_cut
+  no_border
+}
+
 @test "ideas: fzf at 60x20 with a 70-character title ends the title in an ellipsis, cuts nothing else and fits the pane" {
   need tmux fzf
   local long; long="Long title $(printf 'w%.0s' $(seq 1 59))"

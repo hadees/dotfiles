@@ -78,7 +78,7 @@ The Ideas pane shows its ideas, not the generic picker's contexts.
 - **Rows.** One row per idea of the repository holding `<dir>` (default `$PWD`; from a slot
   worktree, the main checkout's), seven tab-separated columns: `state<TAB>id<TAB>age<TAB>session<TAB>live<TAB>title<TAB>file`.
   `state` is `shaping`, `waiting`, `taken`, `unfinished` (a waiting card of kind
-  `unfinished`), `parked`, `done` or `dropped`. `id` is `Q<n>`, or `-` for an idea file no
+  `unfinished`), `posted`, `parked`, `done` or `dropped`. `id` is `Q<n>`, or `-` for an idea file no
   card names; `session` and `file` are `-` for none. `age` is `dur_of` form since the newer
   of the card's last event and the file's modification time. `live` is the `name` of a live
   registry record whose `sessionId` is the row's session (the pid passing `session_same`,
@@ -92,7 +92,7 @@ The Ideas pane shows its ideas, not the generic picker's contexts.
   first; `--all` adds `done` and `dropped`. `--width N` (N at least 30) adds an eighth
   column, `display`: `<title> · <state word> · <age>`, the title padded and cut with `…` so
   that no display is wider than N characters. The state word is `open` when `live` is set,
-  `with Lead` for `waiting` and `taken`, else the state. Without python3 it prints no rows,
+  `with Lead` for `waiting` and `taken`, `on GitHub` for `posted`, else the state. Without python3 it prints no rows,
   one stderr line, exit 0; outside a repository exit 1.
 - **The match.** `claude-peer ideas similar (--file <idea file> | -- <words...>)` prints up
   to three rows (`score<TAB>` and the seven columns), most words in common first, then the
@@ -105,6 +105,23 @@ The Ideas pane shows its ideas, not the generic picker's contexts.
   paragraph, at most 300 characters), nothing else. A row needs
   `git config claude-peer.idea-match` words in common (default 3; not a number is 3; 1 and 2
   are read as 3; 0 means no row ever). No model is involved, and it never refuses a new idea.
+
+- **The Discussions.** Where the `discussions` command is there and the owner has opted in
+  (`disc_run`'s rule: exit 6 and a missing command leave every row as it was), the reader also
+  reads a cache of `discussions list --state all`, `<git common dir>/claude-peer.discussions`,
+  refreshed when older than `git config claude-peer.discussions-ttl` seconds (120; not a
+  number is 120; 0 never reads GitHub; `ideas sync` refreshes at once, whatever it says) with
+  a 5-second limit, the only time the list waits on the network. A refresh that fails or runs
+  out keeps the old cache and says `claude-peer: GitHub was not reached; the list may be
+  old`; with no cache at all there is no line and no extra row. Each Discussion of the cache
+  that no card's `disc` names is a row of its own (the join is `disc`, compared without
+  case): `id` its full ref, `session`, `live` and `file` `-`, title and age from the cache,
+  state `posted` (open), `parked`, and with `--all` `done` (resolved) or `dropped` (dropped
+  or duplicate). **GitHub wins over a card:** a card whose Discussion the cache says is
+  parked, resolved or dropped reads `parked`, `done` or `dropped` whatever its last local
+  event; an open one keeps the card's own state. `ideas similar` takes the same rows, a
+  Discussion's text being its title and its `gist` column. `ideas sync` prints `ideas: <n> on
+  GitHub, <m> local only` over every row, a card with a `disc` counting as on GitHub.
 
 ## The Ideas pane
 
@@ -169,7 +186,7 @@ new under Open in that idea's file, `queue drop` its own card as a duplicate, te
 type /exit and pick the earlier idea in the list, and stop). It says the session is for this
 one idea and the pane lists the others, each with a session of its own.
 
-Tests: `tests/claude-peer.bats` ("queue shape: ...", "queue publish: ...", "queue post: ...", "ideas: ...", "ideas similar: ...",
+Tests: `tests/claude-peer.bats` ("queue shape: ...", "queue publish: ...", "queue post: ...", "ideas: ...", "ideas similar: ...", "ideas sync: ...",
 "ideas pane: ...") and `tests/claude-peer-screen.bats` ("ideas: ..."). `ideafile`, `qshape`
 and `idea_live` write the fixtures; `chars` counts characters the way the screen file's `flat`
 does, so a width is measured the same under every locale.
