@@ -41,8 +41,9 @@
 #   restore [--dry-run] [--window <id>] [--delay <seconds>] [--prompt <text>]
 #           [--prompt-for <session id> <text>] [--no-peers] [--peer-wait <s>] [file]
 #                            resume the saved sessions inside ONE existing
-#                            window: empty tabs first, new tabs after, never a
-#                            new window (macOS; --dry-run prints the plan).
+#                            window: an empty tab only for a session of its
+#                            directory, new tabs after, never a new window
+#                            (macOS; --dry-run prints the plan).
 #                            --prompt: given to every session that was not idle
 #                            when saved (one line, no tab). --prompt-for: that
 #                            text, to the one session with that id, idle or not;
@@ -363,10 +364,11 @@ APPLESCRIPT
 
 # Read-only, for restore: window id, tab ordinal (own counter — `index of t`
 # fails inside `repeat with`), sessions in the tab, tty, and 1 when the window
-# is the current one.
+# is the current one, and the session's `path` variable (iTerm2's directory for
+# it), `-` when it has none.
 restore_tabs_script() {
   cat <<'APPLESCRIPT'
--- restore: window, tab, sessions in tab, tty, current
+-- restore: window, tab, sessions in tab, tty, current, path
 set out to ""
 set sep to (character id 9)
 tell application "iTerm2"
@@ -382,7 +384,12 @@ tell application "iTerm2"
       repeat with s in sessions of t
         set cur to 0
         if (id of w) is cw then set cur to 1
-        set out to out & (id of w) & sep & ti & sep & n & sep & (tty of s) & sep & cur & linefeed
+        set p to "-"
+        try
+          tell s to set p to (variable named "path")
+        end try
+        if p is missing value or p is "" then set p to "-"
+        set out to out & (id of w) & sep & ti & sep & n & sep & (tty of s) & sep & cur & sep & p & linefeed
       end repeat
     end repeat
   end repeat
@@ -822,6 +829,74 @@ EOF_CWDS
   fi
 }
 
+# The physical toplevel of the work tree holding $1; status 1 and no output when
+# there is none. A linked worktree is a work tree of its own, also under the
+# main checkout, so two directories are in one work tree exactly when equal.
+tree_id() {
+  _t=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) && [ -n "$_t" ] &&
+    _t=$(cd -- "$_t" 2>/dev/null && pwd -P) && [ -n "$_t" ] && printf '%s\n' "$_t"
+}
+
+# restore: the empty tabs of window $win in $listing (one session, not the one
+# running this, sitting at a shell) as lines of
+# tty<TAB>dir<TAB>tree (dir: pwd -P of the listing's path, - when it has none or
+# it is not a directory here), and the count of empty tabs of other windows.
+# Sets empty, other_empty, nopath (empty tabs whose path column reads -).
+scan_empty() {
+  empty='' other_empty=0 nopath=0
+  while IFS=$TAB read -r w _ cnt tty _ pth; do
+    [ "$cnt" = 1 ] && [ "$tty" != "$own" ] && tty_idle "$tty" || continue
+    if [ "$w" = "$win" ]; then
+      dir=- tr=-
+      case ${pth:--} in -) nopath=$((nopath + 1));; *) dir=$(cd -- "$pth" 2>/dev/null && pwd -P) || dir=-;; esac
+      [ "$dir" = - ] || tr=$(tree_id "$dir") || tr=-
+      empty="$empty$tty$TAB$dir$TAB$tr$NL"
+    else other_empty=$((other_empty + 1)); fi
+  done <<EOF_TABS
+$listing
+EOF_TABS
+}
+
+# restore: take the first empty tab whose dir ($1 = dir) or tree ($1 = tree)
+# equals $2 out of $empty; sets got to its tty, or '' when none.
+take_tab() {
+  got='' _rest=''
+  while IFS=$TAB read -r _t _d _r; do
+    [ -n "$_t" ] || continue
+    case $1 in dir) _v=$_d;; *) _v=$_r;; esac
+    if [ -z "$got" ] && [ "$_v" = "$2" ]; then
+      got=$_t
+    else _rest="$_rest$_t$TAB$_d$TAB$_r$NL"; fi
+  done <<EOF_EMPTY
+$empty
+EOF_EMPTY
+  empty=$_rest
+}
+
+# restore: sets act, tty, cmd for the saved row profile/sid/cwd. act stays empty
+# for a row to resume; tell is set only for the --prompt-for session.
+classify_row() {
+  act='' cmd=- tty=-
+  if printf '%s\n' "$live" | P=$profile S=$sid C=$cwd awk -F'\t' \
+      '$2 == ENVIRON["P"] && ($3 == ENVIRON["S"] || $5 == ENVIRON["C"]) { f = 1 } END { exit !f }'; then
+    act=skip:live
+    # The session that asked for the relaunch is still alive: nothing else would
+    # wake it, so its text goes into its own tab. No other live row is touched.
+    if [ -n "$pfor" ] && [ "$sid" = "$pfor" ]; then
+      lpid=$(printf '%s\n' "$live" | P=$profile S=$sid awk -F'\t' \
+        '$2 == ENVIRON["P"] && $3 == ENVIRON["S"] { print $1; exit }')
+      if [ -n "$lpid" ]; then
+        ltty=$(tty_table "$lpid" | cut -f2)
+        if [ -n "$ltty" ] && [ "$ltty" != - ]; then act=tell tty=$ltty cmd=$pfor_text; fi
+      fi
+    fi
+  elif [ ! -d "$cwd" ]; then act=skip:cwd-gone
+  elif [ ! -d "$profile" ]; then act=skip:profile-gone
+  else
+    case $sid in ''|-|*[!A-Za-z0-9_-]*) act=skip:bad-id;; esac
+  fi
+}
+
 # A prompt is one non-empty line: it is typed into a shell and a session.
 one_line() { case $1 in ''|*"$NL"*|*"$TAB"*|*"$CR"*) usage;; esac; }
 
@@ -850,51 +925,54 @@ cmd_restore() {
   [ -s "$file" ] || die "no saved sessions at $file (claude-tab save)"
   need_python
   proc_running iTerm2 || die "iTerm2 is not running"
-  listing=$(restore_tabs_script | run_script) || die "$OSA_HINT"
-  [ -n "$win" ] || win=$(printf '%s\n' "$listing" | awk -F'\t' '$5 == 1 { print $1; exit }')
-  [ -n "$win" ] || die "no iTerm2 window to restore into (open one, or pass --window)"
-
-  # Empty tabs: one session, not the one running this, sitting at a shell.
+  # A real run lists the tabs again (three listings at most, a second apart) while
+  # an empty tab has no directory yet: iTerm2 may not have given a tab just
+  # restored one. A dry run lists once and never waits.
   own=$(walk_tty "$$")
-  empty='' other_empty=0
-  while IFS=$TAB read -r w _ cnt tty _; do
-    [ "$cnt" = 1 ] && [ "$tty" != "$own" ] && tty_idle "$tty" || continue
-    if [ "$w" = "$win" ]; then empty="$empty$tty$NL"; else other_empty=$((other_empty + 1)); fi
-  done <<EOF_TABS
-$listing
-EOF_TABS
+  want_win=$win listings=0 first_k=''
+  while :; do
+    listing=$(restore_tabs_script | run_script) || die "$OSA_HINT"
+    listings=$((listings + 1))
+    win=$want_win
+    [ -n "$win" ] || win=$(printf '%s\n' "$listing" | awk -F'\t' '$5 == 1 { print $1; exit }')
+    [ -n "$win" ] || die "no iTerm2 window to restore into (open one, or pass --window)"
+    scan_empty
+    [ -n "$first_k" ] || first_k=$nopath
+    if [ "$dry" = 1 ] || [ "$nopath" -eq 0 ] || [ "$listings" -ge 3 ]; then break; fi
+    sleep 1
+  done
+  [ "$listings" -eq 1 ] ||
+    warn "$first_k empty tabs had no directory at first; listed $listings times, $nopath still have none"
 
   SAVED_PROFILES=$(awk -F'\t' '$1 != "" && $1 !~ /^#/ { print $1 }' "$file")
   live=$(registry_full)
-  plan='' resumed='' f=0 n=0 s=0
+  # Pass 1: a resumable row takes the first empty tab in exactly its directory;
+  # pass 2 gives the rows left over a tab of their work tree. claimed holds
+  # rowno<TAB>tty.
+  claimed='' rowno=0
   while IFS=$TAB read -r profile sid cwd label _ _ _ _ st; do
     case $profile in ''|'#'*) continue;; esac
-    cmd=- tty=-
-    if printf '%s\n' "$live" | P=$profile S=$sid C=$cwd awk -F'\t' \
-        '$2 == ENVIRON["P"] && ($3 == ENVIRON["S"] || $5 == ENVIRON["C"]) { f = 1 } END { exit !f }'; then
-      act=skip:live
-      # The session that asked for the relaunch is still alive: nothing else would
-      # wake it, so its text goes into its own tab. No other live row is touched.
-      if [ -n "$pfor" ] && [ "$sid" = "$pfor" ]; then
-        lpid=$(printf '%s\n' "$live" | P=$profile S=$sid awk -F'\t' \
-          '$2 == ENVIRON["P"] && $3 == ENVIRON["S"] { print $1; exit }')
-        if [ -n "$lpid" ]; then
-          ltty=$(tty_table "$lpid" | cut -f2)
-          if [ -n "$ltty" ] && [ "$ltty" != - ]; then act=tell tty=$ltty cmd=$pfor_text; fi
-        fi
-      fi
-    elif [ ! -d "$cwd" ]; then act=skip:cwd-gone
-    elif [ ! -d "$profile" ]; then act=skip:profile-gone
-    else
-      case $sid in ''|-|*[!A-Za-z0-9_-]*) act=skip:bad-id;; *) act='' ;; esac
-    fi
-    if [ -z "${act-}" ]; then
+    rowno=$((rowno + 1))
+    classify_row
+    [ -z "$act" ] || continue
+    rdir=$(cd -- "$cwd" && pwd -P) || continue
+    take_tab dir "$rdir"
+    [ -z "$got" ] || claimed="$claimed$rowno$TAB$got$NL"
+  done < "$file"
+  plan='' resumed='' f=0 n=0 s=0 rowno=0
+  while IFS=$TAB read -r profile sid cwd label _ _ _ _ st; do
+    case $profile in ''|'#'*) continue;; esac
+    rowno=$((rowno + 1))
+    classify_row
+    if [ -z "$act" ]; then
       cmd="cd -- $(sq "$cwd") && CLAUDE_PROFILE=$(sq "$profile") claude --resume $sid"
       if [ -n "$pfor" ] && [ "$sid" = "$pfor" ]; then cmd="$cmd $(sq "$pfor_text")"
       elif [ -n "$ptext" ] && [ "${st-}" != idle ]; then cmd="$cmd $(sq "$ptext")"; fi
       resumed="$resumed$profile$TAB$sid$TAB$cwd$NL"
-      if [ -n "$empty" ]; then
-        act=fill tty=${empty%%"$NL"*} empty=${empty#*"$NL"} f=$((f + 1))
+      got=$(printf '%s' "$claimed" | awk -F'\t' -v r="$rowno" '$1 == r { print $2; exit }')
+      if [ -z "$got" ] && rtree=$(tree_id "$cwd"); then take_tab tree "$rtree"; fi
+      if [ -n "$got" ]; then
+        act=fill tty=$got f=$((f + 1))
       else
         act=new n=$((n + 1))
       fi
@@ -902,8 +980,17 @@ EOF_TABS
       s=$((s + 1))
     fi
     plan="$plan$act$TAB$tty$TAB$label$TAB$cmd$NL"
-    act=''
   done < "$file"
+  # Empty tabs nobody took are left alone and listed.
+  left=0 left_none=0
+  while IFS=$TAB read -r ltty ldir _; do
+    [ -n "$ltty" ] || continue
+    left=$((left + 1))
+    if [ "$ldir" = - ]; then left_none=$((left_none + 1)); lwhy=no-directory; else lwhy="unmatched $ldir"; fi
+    plan="${plan}leave$TAB$ltty$TAB-$TAB$lwhy$NL"
+  done <<EOF_LEFT
+$empty
+EOF_LEFT
   if [ "$dry" = 1 ]; then
     printf '%s' "$plan"
     if [ "$nopeers" = 0 ] && [ -s "$file.peers" ]; then
@@ -936,7 +1023,7 @@ EOF_TABS
   done <<EOF_PLAN
 $plan
 EOF_PLAN
-  warn "restored $f into empty tabs, $n in new tabs, $s skipped; $other_empty empty tabs in other windows left alone"
+  warn "restored $f into empty tabs, $n in new tabs, $s skipped; $other_empty empty tabs in other windows left alone; $left empty tabs here matched no session ($left_none with no directory)"
 
   # Peers last: their panes reappear waiting once the leader's claude has entered
   # its workgroup, which the typed commands above only just started.

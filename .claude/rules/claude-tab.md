@@ -24,9 +24,33 @@ the login shell and the `claude` wrapper run it. The profile is explicit
 because history is partitioned per profile directory.
 
 It works in **one window**, the current one or `--window`, and never creates a
-window. Empty tabs of that window are filled first (one session, not the tab
-running `restore`, every foreground process a shell), new tabs are made only
-when those run out, and empty tabs in other windows are counted and left alone.
+window. An empty tab of that window (one session, not the tab running `restore`,
+every foreground process a shell) is used only for a session of its own
+directory. The tab's directory is iTerm2's `path` variable of that session, read
+in the same listing. A saved row takes the first empty tab whose directory is
+its `cwd` (both as `pwd -P`; settled for every row first), else the first inside
+its work tree (same `git rev-parse --show-toplevel`, `tree_id`), else a new tab.
+Another work tree of the same repository is another tab: a peer's slot worktree
+has the Lead's repository and must not take the Lead. A tab with no directory,
+or one no row matches, is left alone, listed by `--dry-run` as a `leave` row (an
+action beside `fill`, `new`, `tell` and `skip:*`, never typed into) and counted
+in the summary, as are the empty tabs of other windows; a fresh shell tab at
+`$HOME` is one of them. A real run that finds an empty tab with no path
+lists again, three listings at most, one second apart, and says so; a dry run
+lists once.
+
+**Why by directory.** After a relaunch iTerm2 can bring a Claude Peers tab back
+with its Lead pane at a shell and its peer panes buried, each serving the
+directory iTerm2 saved for it. `restore` cannot see those panes: AppleScript
+lists one session for the tab, no iTerm2 variable says a session is in a
+workgroup, a restored pane has no `parentSession` (measured on 3.7.9) and
+writes no wait file until Return. Filling tabs in listing order could resume
+another repository's Lead there (issue 258). The limits: a tab whose Lead pane
+and panes were in different repositories before the quit comes back that way,
+and the pane's own check refuses there (`claude-peer-restore.md`); and a tab
+whose one session is a peer pane left at a shell in the Lead's own directory
+still counts as empty. `lsof` is not used for the directory (`lsof-guard.md`).
+
 It does not use `worktabs`' script, which makes one window per group: the
 operator rejected that. A row whose session is already live in that profile (same
 id or same cwd) is skipped, so running it twice is safe; the live check reads the
