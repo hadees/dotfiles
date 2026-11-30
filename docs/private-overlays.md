@@ -716,6 +716,13 @@ overlay's:
 - **The owner's private repository**, `gh.<owner>.private-issues`, is what a
   refusal tells the session to file the detail in; unset, the refusal says
   "the owner's private repository".
+- **The deny source and the class keys**, for git content (`git push`):
+  `git config --add publicguard.deny '<label>:<path>'`, and
+  `publicguard.<owner>.class = prepublic` with a `private` pin for each
+  repository that never goes public. See "Guarding against leaks" below.
+  The owner's private-issues repository needs its own `private` pin when the
+  owner's default is `prepublic`; without it the text door treats the repository
+  as marked to go public and refuses the very detail filed there.
 
 ### Shared-memory topic hooks — every profile's `settings.json`
 
@@ -846,70 +853,143 @@ setup.
 ## Guarding against leaks
 
 The public repo can't test for the strings it must not contain — the test
-would leak them. So **each overlay ships the leak guard**, pointed at the
-public clone, with a `DENY` regex of every private identifier that overlay
-owns: real name, emails, GitHub accounts, orgs, side-company names and
-domains, private repo names, hostnames, Chrome profile names, wrangler
-profile names if they are telling. Two entry points share it: a bats audit
-(`tests/no-public-leak.bats`) that sweeps the checkout, untracked files
-included, plus every ref, commit message, line ever added, and
-author/committer email (public commits use the GitHub noreply address) —
-run it before pushing anything public:
+would leak them. So the **engine is public and holds no name**
+(`publicguard`, `.claude/rules/publicguard-git.md`), and each overlay only
+**registers the list of what it keeps private**: real name, emails, GitHub
+accounts, orgs, side-company names and domains, private repo names, hostnames,
+Chrome profile names, wrangler profile names if they are telling. Nothing is
+attached to a clone and no overlay ships a guard of its own; `git push` in any
+clone on the machine goes through the one door in the global `pre-push`.
+
+**A deny source** is a file bash can source, registered with
 
 ```sh
-bats ~/code/dotfiles-<name>/tests
+git config --global --add publicguard.deny '<label>:<path>'   # label: [A-Za-z0-9-]+
 ```
 
-— and a **pre-push guard** that checks what is actually being pushed. That
-distinction is not academic: a pre-push hook that greps the working tree
-greps whichever checkout it runs in, and a push made from a worktree
-(`<repo>/.claude/worktrees/<name>`, where agents work) carries the branch's
-content past a main checkout sitting on some other ref. git hands pre-push
-`<local ref> <local sha> <remote ref> <remote sha>` per ref on stdin, and
-the guard keys everything off that: `git grep` over the tree at the local
-sha, the paths in it, both ref names, and the messages and added lines of
-`<local sha> --not --remotes=<remote>` (a pushed leak lives on in `git
-log -p` after the file is gone). A deleted-ref push (all-zero local sha)
-has nothing to check. The guard also proves its own pattern fires on a
-canary string per family, under each regex engine it uses, before it
-believes a zero-hit result — git's `-E` silently drops `\b` on macOS, so
-the tree is grepped with `-P` and a broken pattern exits non-zero rather
-than passing everything.
+(a leading `~/` and the literal `$HOME` are expanded in the path; several
+sources may be registered, and every one is run). The engine sources it with
+`PUBLICGUARD_REPO` set to the lower-case `owner/repo` being judged, so one file
+can give different repositories different families. It sets:
 
-**Run it before every public push, automatically:** the overlay ships a
-`run_onchange_` script that attaches the guard to the public clone via the
-global hooks' `hook.<name>.run` mechanism —
+- `FAMILIES`, and for each family `<F>_DENY` (a PCRE) and `<F>_CANARY` (a string
+  it must match). The engine proves every pattern fires on its canary, under the
+  engine it really uses, before it believes a zero-hit result: git's `-E`
+  silently drops `\b` on macOS, so the scan uses `-P`, and a broken pattern is
+  an error, never a pass. One family per threat.
+- `IDENTITIES=1` with `IDENTITY_DENY` and `IDENTITY_CANARY`: author and committer
+  emails are checked too. The engine matches one line per commit,
+  `<sha> <author email> <committer email>`, so a pattern that ends in `$` only
+  hits the committer's address; a pattern that wants author hits as well must not
+  end-anchor.
+- `NO_OPINION=1`: the source says nothing about this repository (a fork of
+  somebody else's project). Nothing is scanned; the engine says so.
+- `EXCLUDES` (pathspecs kept out of the scans, such as a lockfile),
+  `ACCEPTED_COMMITS` (exactly 7 hex characters each: commits already published,
+  whose added lines are accepted, never their messages) and `ACCEPTED_PATHS`.
+- A placeholder that must stay (a fixture's date, say) is exempted inside the
+  family's own pattern with a lookahead; there is no separate allow list.
+
+**Which repositories are guarded** is the class key, supplied by the overlay
+that owns the owner, as it supplies the credential pins:
 
 ```sh
-git -C ~/code/dotfiles config --replace-all hook.pre-push.run \
-    "$HOME/code/dotfiles-<name>/hooks/leak-guard dotfiles \"\$@\""
+git config --global publicguard.<owner>.class prepublic       # the owner's default
+git config --global publicguard.<owner>/<repo>.class private  # one that will never be public
 ```
 
-— so `~/.git-hooks/pre-push` runs it with git's arguments and a replay of
-git's stdin, and blocks the push when it fails, on every machine that has
-both clones, with nothing tracked in the public repo. The guard refuses a
-`/dev/null` stdin outright: that is what the shim handed `hook.run`
-commands before it replayed the ref list, and a guard fed nothing must not
-pass everything.
+Owner and repository in lower case; the repository key wins. One rule decides a
+push or a post: guarded when the class says `prepublic`, or when GitHub says the
+repository is public, read live and never written down. Any other class value is
+guarded too. Pin a repository private only when it never will be public; the
+pin skips the content scan while GitHub agrees. `publicguard target --repo
+<owner>/<repo>` prints the verdict, and the refusal a push gets names the pin
+that would end it.
 
-Leaks run in every direction, so each private repo polices its own tree
-the same way: the work overlay carries a `no-cross-leak.bats` (no personal
-email, side-company names, or personal-only paths), and a side-company
-repo carries a test that no work identifier appears in its tree, commit
-messages, or author emails. A repo naming another identity's *public* repo
-(this one) is fine; naming a private repo, account, or email is not.
+**The door.** `~/.git-hooks/pre-push` runs `publicguard push` ahead of
+`hook.pre-push.run`, whatever `GIT_PUSH_CHECK` says. For a target that is not on
+GitHub it does nothing. For one that is, it classifies the target, and for a
+guarded one runs the engine over exactly what the push carries: the trees and
+paths at each pushed ref, both ref names, and the messages, touched paths and
+added lines of the commits the remote does not have (a leak lives on in `git log
+-p` after the file is gone), plus the identities when asked. A repository whose
+visibility cannot be read — `gh` missing, no token for the owner, offline — is
+refused, pinned private or not, because it cannot be told from a public one:
+every owner whose repositories are pushed needs a working `gh auth token --user
+<account>` for its credential pin. There is no bypass variable; `git push
+--no-verify` is git's own. With no source registered the door is silent.
+
+**`publicguard audit [--owner <owner>]...`** walks the clones under
+`routes.root` (else `~/code`) and prints one row for each managed clone: its
+class, GitHub's visibility, whether the gate is on in that clone, and the
+engine's `--worktree` count over every source. It exits 1 on any `FAIL`: a tree
+hit, a gate that is off, a repository pinned private that GitHub says is public,
+a visibility that could not be read, a pin outside the global config. A clone
+with no class is not managed and nothing is run in it. It reads the working tree
+only; `git-scan <source> --all`, run in the repository, is the audit of every
+branch, tag and commit (a repository's own tests may wrap it).
+
+Leaks run in every direction, so each private repo polices its own tree the
+same way: the work overlay carries a `no-cross-leak.bats` (no personal email,
+side-company names, or personal-only paths), and a side-company repo carries a
+test that no work identifier appears in its tree, commit messages, or author
+emails. A repo naming another identity's *public* repo (this one) is fine;
+naming a private repo, account, or email is not.
 
 When a new private thing enters the setup — an org, a side company, a
-profile — the first edit is adding its identifiers to that deny list; the
-second is the overlay config that uses them. Public commit messages describe
-mechanism, never the account it was for ("resolve repo-local wrangler like
-npx", not "pin <side-company> to its profile").
+profile — the first edit is adding its identifiers to the overlay's deny source;
+the second is the overlay config that uses them. Public commit messages
+describe mechanism, never the account it was for ("resolve repo-local wrangler
+like npx", not "pin <side-company> to its profile").
+
+### Before a repository goes public
+
+The flip is the operator's and is made in the browser or with `gh repo edit`;
+nothing here makes it. Run these first, in order, and stop at the first that
+fails.
+
+1. **Pin.** `publicguard.<owner>/<repo>.class` is `prepublic` (or the owner's
+   default says so and no repository pin says `private`). `publicguard target
+   --repo <owner>/<repo> --live never` should print `guard`.
+2. **History.** In a fresh mirror of the repository, so the scan sees every
+   branch and tag the server holds and no local-only ref:
+   `git clone --mirror <url> check/.git`, then in `check` run
+   `git config --bool core.bare false` (the engine wants a work tree, and in
+   `--all` mode it reads none of its files). Run
+   `~/.local/libexec/publicguard/git-scan <source> --all` there for every
+   registered source, with `PUBLICGUARD_REPO` set to the lower-case slug. Exit 0
+   for each.
+3. **Text on GitHub.** Pipe the title and body of every issue and pull request,
+   every comment, every release note and every discussion through
+   `publicguard check --repo <owner>/<repo> --visibility public`; each exits 0.
+4. **What GitHub itself publishes on a flip** (read 2026-11-30 from GitHub's
+   page "Setting repository visibility"; re-read it, the list can change):
+   - the **Actions history, logs and artifacts** of every run become visible;
+     delete the runs and artifacts that should not be;
+   - **push rulesets are disabled**; restore the protection after the flip;
+   - **existing private forks** split off and become independent private
+     repositories;
+   - **stars and watchers are erased**;
+   - **anyone can fork** the repository, and the change is published as
+     activity;
+   - the repository gets GitHub Advanced Security features, and a community
+     profile to review.
+
+**What this checklist does not cover.** The pull-request refs
+(`refs/pull/*`) and the commits no ref reaches (a force-pushed-away commit, a
+closed pull request's head): the engine's `--all` reads branches and tags only,
+and GitHub keeps both reachable by their hash. When either might hold something,
+ask GitHub support to garbage-collect them, or create the repository anew from a
+clean tree. A `publicguard preflight` that does all of this is not built.
 
 ## Checklist for adding a new account or org
 
-1. Overlay: add the identifiers to its deny list (`tests/deny.bash` — one
-   family per threat, each with a canary string the guard proves fires),
-   and to the other overlays' cross-leak tests.
+1. Overlay: add the identifiers to its deny source (the file registered as
+   `publicguard.deny` — one family per threat, each with a canary string the
+   engine proves fires), the owner's `publicguard.<owner>.class` key (and a
+   `private` pin for each repository that never goes public, the owner's
+   private-issues repository first), and the identifiers to the other
+   overlays' cross-leak tests.
 2. Overlay gitconfig: `credential.https://github.com/<owner>.username` pin;
    `identity.<account>.email` and `identity.<account>.sshkey`;
    `claude.profile.<account>` (plus a `claude.<owner>/<repo>.profile` pin for

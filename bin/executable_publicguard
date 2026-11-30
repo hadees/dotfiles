@@ -5,12 +5,32 @@
 # checkers an overlay registers come from git config at run time.
 # `hook` runs on every Bash call of a wired profile and fails open: no python3,
 # or a payload that never mentions gh or github, is a silent exit 0 before
-# python starts.
+# python starts. `push` and `audit` hand over to the programs in
+# ${PUBLICGUARD_LIBEXEC:-$HOME/.local/libexec/publicguard}; `push` with no
+# `publicguard.deny` registered is a silent exit 0 before anything else starts.
+libexec=${PUBLICGUARD_LIBEXEC:-$HOME/.local/libexec/publicguard}
+if [ "$1" = push ]; then
+  [ -n "$(git config --get-all publicguard.deny 2>/dev/null)" ] || exit 0
+  shift
+  [ -x "$libexec/push" ] || {
+    printf 'publicguard: push refused. the push door is not installed.\n' >&2
+    exit 1
+  }
+  exec "$libexec/push" "$@"
+fi
 command -v python3 >/dev/null 2>&1 || {
   [ "$1" = hook ] && exit 0
   printf 'publicguard: python3 not found\n' >&2
   exit 64
 }
+if [ "$1" = audit ]; then
+  shift
+  [ -f "$libexec/audit.py" ] || {
+    printf 'publicguard: audit is not installed.\n' >&2
+    exit 1
+  }
+  exec python3 -I "$libexec/audit.py" "$@"
+fi
 # The program arrives on standard input, so the text to check (or the hook's
 # payload) is passed on file descriptor 3.
 if [ "$1" = hook ]; then
@@ -27,6 +47,10 @@ exec python3 -I - "$@" <<'PY'
 
     publicguard check --repo <owner>/<repo> [--kind issue|pr|discussion|comment]
                       [--visibility public|private|internal]
+    publicguard target (--url <url> | --repo <owner>/<repo>) [--dir <path>] [--live auto|always|never]
+    publicguard count <event>
+    publicguard push <remote> [<url>]       (the push door; ref lines on standard input)
+    publicguard audit [--owner <owner>]... [--verbose] [--tsv] [<root>...]
     publicguard status
     publicguard hook
     publicguard settings
@@ -49,6 +73,13 @@ hook reads one PreToolUse payload on standard input. It acts only on a write
 create, new, edit or comment, a GitHub MCP create_, update_ or add_ tool), runs
 the same check on the text the write would post, and prints a deny decision for
 a refusal. Anything else prints nothing; it always exits 0.
+
+A repository is guarded when its class key says so or GitHub says it is public.
+The class is the git config `publicguard.<owner>/<repo>.class`, else
+`publicguard.<owner>.class` (lowercase): `prepublic` or `private`, anything else
+is `invalid` and is treated as guarded. target prints one line of six tab-
+separated fields, `verdict slug class source scope visibility`, exit 67 for an
+unreadable visibility. count appends one byte to an event's tally.
 """
 import getpass
 import json
@@ -64,7 +95,8 @@ LABEL = re.compile(r"^[A-Za-z0-9-]+$")
 KINDS = ("issue", "pr", "discussion", "comment")
 VISIBILITIES = ("public", "private", "internal")
 EVENTS = ("passed", "private", "refused", "broken", "unknown", "bypassed",
-          "hook-refused", "hook-unseen")
+          "hook-refused", "hook-unseen", "push-passed", "push-private", "push-refused", "push-broken",
+          "push-unknown", "push-elsewhere")
 
 SETTINGS = """{
   "matcher": "^Bash$|^mcp__.*github",
@@ -84,14 +116,15 @@ def err(line):
 
 
 def usage_die(msg=None):
-    err("publicguard: " + (msg or "usage: check --repo <owner>/<repo> [--kind K] [--visibility V] | status | hook | settings"))
+    err("publicguard: " + (msg or "usage: check --repo <owner>/<repo> [--kind K] [--visibility V] | target | count | status | hook | settings"))
     sys.exit(2)
 
 
-def git_config(*args):
-    """The stdout of `git config <args>`, or None when it exits non-zero."""
+def git_config(*args, cwd=None):
+    """The stdout of `git config <args>` (run in cwd when given), or None when it exits non-zero."""
     try:
-        r = subprocess.run(["git", "config", *args], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(["git", *(["-C", cwd] if cwd else []), "config", *args], capture_output=True, text=True,
+                           timeout=5)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None
@@ -127,6 +160,28 @@ def checkers():
         label, sep, cmd = line.partition(":")
         out.append((label, cmd) if sep and LABEL.match(label) and cmd.strip() else (None, line))
     return out
+
+
+def deny_sources():
+    """The labels of the registered deny sources; None for a malformed entry."""
+    out = []
+    for line in (git_config("--get-all", "publicguard.deny") or "").splitlines():
+        label, sep, path = line.partition(":")
+        out.append(label if sep and LABEL.match(label) and path.strip() else None)
+    return out
+
+
+def repo_class(slug, cwd=None):
+    """(class, source, scope) of a slug: its own class key, else its owner's.
+    class is prepublic, private, invalid or none; source repo, owner or -."""
+    slug = slug.lower()
+    for source, key in (("repo", slug), ("owner", slug.split("/")[0])):
+        out = git_config("--show-scope", "--get", "publicguard.%s.class" % key, cwd=cwd)
+        if out is None:
+            continue
+        scope, _, value = out.rstrip("\n").partition("\t")
+        return (value.strip() if value.strip() in ("prepublic", "private") else "invalid"), source, scope
+    return "none", "-", "-"
 
 
 def home_on():
@@ -211,15 +266,18 @@ def judge_text(slug, vis, text, unseen=False, hook=False):
     if vis is None:
         tally("unknown")
         return 67, ["publicguard: not posted. %s could not be checked (visibility)." % slug]
+    state = "public"
     if vis != "public":
-        tally("private")
-        return None
+        if repo_class(slug)[0] not in ("prepublic", "invalid"):
+            tally("private")
+            return None
+        state = "marked to go public"
     if unseen:
         tally("hook-unseen")
         return 66, ["publicguard: this write's text is in a variable the check cannot read; pass it as a file"
                     " (--body-file, --input, -F name=@file)"]
     if home_on() and home_hit(text):
-        return refusal_66(slug, "holds a path under a home directory", hook)
+        return refusal_66(slug, "holds a path under a home directory", hook, state)
     try:
         limit = float(os.environ.get("PUBLICGUARD_TIMEOUT") or 5)
     except ValueError:
@@ -227,7 +285,7 @@ def judge_text(slug, vis, text, unseen=False, hook=False):
     for label, cmd in checkers():
         rc = 2 if label is None else run_checker(cmd, text, limit)
         if rc == 1:
-            return refusal_66(slug, "names something %s keeps private" % label, hook)
+            return refusal_66(slug, "names something %s keeps private" % label, hook, state)
         if rc == 2:
             tally("broken")
             return 67, ["publicguard: not posted. %s could not be checked (%s)." % (slug or "the target repository", label or "publicguard.check")]
@@ -235,14 +293,14 @@ def judge_text(slug, vis, text, unseen=False, hook=False):
     return None
 
 
-def refusal_66(slug, tail, hook):
+def refusal_66(slug, tail, hook, state="public"):
     tally("hook-refused" if hook else "refused")
     if slug is None:
         return 66, ["publicguard: not posted. the target repository is unknown, so it is checked as public, and this text %s." % tail,
                     "publicguard: name the repository with GH_REPO=<owner>/<repo> before the command."]
     owner = slug.split("/")[0].lower()
     home = (git_config("--get", "gh.%s.private-issues" % owner) or "").strip() or "the owner's private repository"
-    return 66, ["publicguard: not posted. %s is public and this text %s." % (slug, tail),
+    return 66, ["publicguard: not posted. %s is %s and this text %s." % (slug, state, tail),
                 'publicguard: file it in %s with a first line "Concerns: %s", or take the detail out and run it again.' % (home, slug)]
 
 
@@ -275,6 +333,67 @@ def check(args):
             err(line)
         return r[0]
     return 0
+
+
+def slug_of(url):
+    """The lowercase owner/repo a remote URL names, or None (not GitHub, or not exactly two components)."""
+    u = url.strip()
+    if "://" in u:
+        m = re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/]*@)?([^/@]+)/(.*)$", u)
+        if not m or re.sub(r":\d+$", "", m.group(1).lower()) != "github.com":
+            return None
+    else:
+        m = re.match(r"^(?:[^@/:]+@)?[^@/:]+:([^:]*)$", u)
+        if not m:
+            return None
+    path = m.groups()[-1].rstrip("/")
+    if path.endswith(".git"):
+        path = path[:-4]
+    return path.lower() if len(path.split("/")) == 2 and SLUG.match(path) else None
+
+
+def target(args):
+    url = repo = cwd = None
+    live = "auto"
+    i = 0
+    while i < len(args):
+        if args[i] in ("--url", "--repo", "--dir", "--live") and i + 1 < len(args):
+            v = args[i + 1]
+            if args[i] == "--url":
+                url = v
+            elif args[i] == "--repo":
+                repo = v
+            elif args[i] == "--dir":
+                cwd = v
+            else:
+                live = v
+            i += 2
+        else:
+            usage_die()
+    if (url is None) == (repo is None) or live not in ("auto", "always", "never") or (repo is not None and not SLUG.match(repo)):
+        usage_die()
+    slug = repo.lower() if repo is not None else slug_of(url)
+    if slug is None:
+        print("elsewhere\t-\tnone\t-\t-\t-")
+        return 0
+    cls, source, scope = repo_class(slug, cwd)
+    vis, rc = "-", 0
+    if cls in ("prepublic", "invalid"):
+        verdict = "guard"
+        if cls == "invalid":
+            err("publicguard: the class key for %s holds a value other than prepublic or private; it is treated as guarded."
+                % ("publicguard.%s.class" % (slug if source == "repo" else slug.split("/")[0])))
+        if live == "always":
+            vis = visibility(slug) or "?"
+    elif live == "never":
+        verdict = "unread"
+    else:
+        v = visibility(slug)
+        vis = v or "?"
+        verdict = "unknown" if v is None else "guard" if v == "public" else "pass"
+        rc = 67 if v is None else 0
+    print("\t".join((verdict, slug, cls, source, scope, vis)))
+    return rc
 
 
 # ---- hook -------------------------------------------------------------------
@@ -532,6 +651,10 @@ def status():
           " · unknown %d · bypassed %d · hook refused %d · hook unseen %d"
           % (len(checkers()), ",".join(labels) or "none", "on" if home_on() else "off", n["passed"], n["private"],
              n["refused"], n["broken"], n["unknown"], n["bypassed"], n["hook-refused"], n["hook-unseen"]))
+    src = deny_sources()
+    print("publicguard: %d deny sources (%s) · push passed %d · private %d · refused %d · broken %d · unknown %d"
+          " · elsewhere %d" % (len(src), ",".join(l for l in src if l) or "none", n["push-passed"], n["push-private"],
+                               n["push-refused"], n["push-broken"], n["push-unknown"], n["push-elsewhere"]))
     return 0
 
 
@@ -539,6 +662,11 @@ def main(argv):
     cmd = argv[0] if argv else ""
     if cmd == "check":
         return check(argv[1:])
+    if cmd == "target":
+        return target(argv[1:])
+    if cmd == "count" and len(argv) == 2 and argv[1] in EVENTS:
+        tally(argv[1])
+        return 0
     if cmd == "status" and len(argv) == 1:
         return status()
     if cmd == "settings" and len(argv) == 1:

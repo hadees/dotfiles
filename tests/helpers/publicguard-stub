@@ -1,11 +1,55 @@
 #!/bin/sh
-# TEST STAND-IN for bin/executable_publicguard (frozen contract C2, `check` only).
-# Appends one record a call to $PUBLICGUARD_STUB_LOG: a `call: <arguments>`
+# TEST STAND-IN for bin/executable_publicguard: `check`, `target` and `count`.
+#
+# check: appends one record a call to $PUBLICGUARD_STUB_LOG: a `call: <arguments>`
 # line, the standard input, then a line of four dashes. Exits
 # $PUBLICGUARD_STUB_EXIT (default 0); on 66 and 67 prints C2's lines, label `stub`.
+#
+# target (frozen contract C4): the slug is --repo, or the last two path
+# components of --url. Prints the matching line of $PUBLICGUARD_STUB_TARGETS
+# (six tab-separated fields, `verdict slug class source scope visibility`,
+# matched on the slug); no match prints `pass<TAB><slug><TAB>none<TAB>-<TAB>-<TAB>private`.
+# A verdict of `unknown` exits 67; other verdicts exit 0.
+#
+# count <event> (C5): appends `count: <event>` to $PUBLICGUARD_STUB_LOG.
 args=$*
-[ "$1" = check ] || { echo "publicguard-stub: only check is stubbed" >&2; exit 2; }
-shift
+case ${1:-} in
+  check | target | count) verb=$1; shift ;;
+  *) echo "publicguard-stub: only check, target and count are stubbed" >&2; exit 2 ;;
+esac
+
+if [ "$verb" = count ]; then
+  [ $# -eq 1 ] || { echo "publicguard-stub: usage: count <event>" >&2; exit 2; }
+  [ -z "${PUBLICGUARD_STUB_LOG:-}" ] || printf 'count: %s\n' "$1" >>"$PUBLICGUARD_STUB_LOG"
+  exit 0
+fi
+
+if [ "$verb" = target ]; then
+  slug='' url=''
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --repo) slug=$2; shift 2 ;;
+      --url) url=$2; shift 2 ;;
+      --dir | --live) shift 2 ;;
+      *) echo "publicguard-stub: usage: target (--url <url> | --repo <slug>)" >&2; exit 2 ;;
+    esac
+  done
+  if [ -z "$slug" ] && [ -n "$url" ]; then
+    # last two components of the path; the scp-like form splits on the colon.
+    slug=$(printf '%s' "$url" | sed -e 's|/*$||' -e 's|\.git$||' | tr ':' '/' | awk -F/ '{print $(NF-1) "/" $NF}')
+  fi
+  [ -n "$slug" ] || { echo "publicguard-stub: usage: target (--url <url> | --repo <slug>)" >&2; exit 2; }
+  slug=$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')
+  line=
+  if [ -n "${PUBLICGUARD_STUB_TARGETS:-}" ] && [ -f "$PUBLICGUARD_STUB_TARGETS" ]; then
+    line=$(awk -F'\t' -v s="$slug" '$2 == s { print; exit }' "$PUBLICGUARD_STUB_TARGETS")
+  fi
+  [ -n "$line" ] || line=$(printf 'pass\t%s\tnone\t-\t-\tprivate' "$slug")
+  printf '%s\n' "$line"
+  case $line in unknown"$(printf '\t')"*) exit 67 ;; esac
+  exit 0
+fi
+
 slug=
 while [ $# -gt 0 ]; do
   case $1 in

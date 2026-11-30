@@ -14,7 +14,7 @@ setup() {
   export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig"
   export GIT_CONFIG_SYSTEM=/dev/null
   export GIT_CONFIG_NOSYSTEM=1
-  unset GIT_IDENTITY_CHECK GIT_PUSH_CHECK GIT_AUTHOR_EMAIL GIT_COMMITTER_EMAIL GIT_AUTHOR_NAME GIT_COMMITTER_NAME
+  unset PUBLICGUARD_BIN GIT_IDENTITY_CHECK GIT_PUSH_CHECK GIT_AUTHOR_EMAIL GIT_COMMITTER_EMAIL GIT_AUTHOR_NAME GIT_COMMITTER_NAME
 
   # Deploy the hooks the way chezmoi would: executable_ prefix dropped,
   # symlink_ files become symlinks to their content.
@@ -546,6 +546,70 @@ push_repo() {
   git -C "$repo" push -q origin main
   run sh -c 'ls "$TMPDIR" | grep -c "^pre-push-refs\." || true'
   [ "$output" = 0 ]
+}
+
+# A fake publicguard at ~/bin: logs its arguments and the ref list it was given,
+# exits $FAKE_PG_EXIT (default 0).
+fake_publicguard() {
+  mkdir -p "$HOME/bin"
+  printf '#!/bin/sh\necho "args: $*" >> "%s"\nsed "s/^/ref: /" >> "%s"\nexit ${FAKE_PG_EXIT:-0}\n' \
+    "$BATS_TEST_TMPDIR/pg.log" "$BATS_TEST_TMPDIR/pg.log" > "$HOME/bin/publicguard"
+  chmod +x "$HOME/bin/publicguard"
+}
+
+@test "pre-push: publicguard push runs once with the remote, the URL and the ref list" {
+  repo=$(push_repo)
+  fake_publicguard
+  echo y >> "$repo/f"; git -C "$repo" add f; git -C "$repo" commit -q -m "feat: fine"
+  run git -C "$repo" push -q origin main
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^args:' "$BATS_TEST_TMPDIR/pg.log")" -eq 1 ]
+  grep -qx "args: push origin $BATS_TEST_TMPDIR/pushbare.git" "$BATS_TEST_TMPDIR/pg.log"
+  [ "$(grep -c '^ref: refs/heads/main ' "$BATS_TEST_TMPDIR/pg.log")" -eq 1 ]
+}
+
+@test "pre-push: a failing publicguard push blocks the push, and the chain after it never runs" {
+  repo=$(push_repo)
+  fake_publicguard
+  git -C "$repo" config --add hook.pre-push.run 'echo CHAINED >&2'
+  echo y >> "$repo/f"; git -C "$repo" add f; git -C "$repo" commit -q -m "feat: fine"
+  run env FAKE_PG_EXIT=1 git -C "$repo" push -q origin main
+  [ "$status" -ne 0 ]
+  [[ "$output" != *CHAINED* ]]
+  [ "$(git -C "$repo" rev-parse HEAD)" != "$(git -C "$BATS_TEST_TMPDIR/pushbare.git" rev-parse main)" ]
+}
+
+@test "pre-push: publicguard push still runs, and still blocks, under GIT_PUSH_CHECK=0" {
+  repo=$(push_repo)
+  fake_publicguard
+  echo y >> "$repo/f"; git -C "$repo" add f; git -C "$repo" commit -q -m "WIP: deliberate"
+  run env GIT_PUSH_CHECK=0 git -C "$repo" push -q origin main
+  [ "$status" -eq 0 ]
+  grep -q '^args: push origin' "$BATS_TEST_TMPDIR/pg.log"
+  echo z >> "$repo/f"; git -C "$repo" add f; git -C "$repo" commit -q -m "WIP: again"
+  run env GIT_PUSH_CHECK=0 FAKE_PG_EXIT=1 git -C "$repo" push -q origin main
+  [ "$status" -ne 0 ]
+}
+
+@test "pre-push: with no publicguard at ~/bin nothing changes, and PATH is never searched" {
+  repo=$(push_repo)
+  mkdir -p "$BATS_TEST_TMPDIR/pathbin"
+  printf '#!/bin/sh\necho ran >> "%s/pg.log"\nexit 1\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/pathbin/publicguard"
+  chmod +x "$BATS_TEST_TMPDIR/pathbin/publicguard"
+  echo y >> "$repo/f"; git -C "$repo" add f; git -C "$repo" commit -q -m "feat: fine"
+  run env PATH="$BATS_TEST_TMPDIR/pathbin:$PATH" git -C "$repo" push -q origin main
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/pg.log" ]
+}
+
+@test "pre-push: PUBLICGUARD_BIN points the hook at another command" {
+  repo=$(push_repo)
+  printf '#!/bin/sh\necho elsewhere >> "%s/pg.log"\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/other-pg"
+  chmod +x "$BATS_TEST_TMPDIR/other-pg"
+  echo y >> "$repo/f"; git -C "$repo" add f; git -C "$repo" commit -q -m "feat: fine"
+  run env PUBLICGUARD_BIN="$BATS_TEST_TMPDIR/other-pg" git -C "$repo" push -q origin main
+  [ "$status" -eq 0 ]
+  grep -qx elsewhere "$BATS_TEST_TMPDIR/pg.log"
 }
 
 @test "pre-push: hook.pre-push.wip=false turns the marker gate off and leaves force protection on" {
