@@ -1,0 +1,50 @@
+#!/bin/sh
+# TEST STAND-IN for dot_local/libexec/publicguard/executable_git-scan (frozen
+# contract C2). Arguments: <deny-file> [<remote> [<url>]] for a push (ref lines
+# on standard input), <deny-file> --worktree, or <deny-file> --all.
+#
+# Appends `scan: <arguments> repo=<PUBLICGUARD_REPO> label=<PUBLICGUARD_LABEL>
+# stdin=<line count>` to $GIT_SCAN_STUB_LOG (standard input is read in push mode
+# only; the other modes count 0).
+#
+# The first line of $GIT_SCAN_STUB_RULES that matches decides the outcome:
+# `<label> <mode> <slug> <exit> <hits>`, `*` matching anything; mode is `push`,
+# `worktree` or `all`; hits may be the word `skip`. No match is exit 0, 0 hits.
+# The hit count goes to $PUBLICGUARD_SCAN_COUNT when set, and that many
+# two-space-indented lines go to standard error. It prints no `publicguard[...]`
+# line, which only the real engine does.
+args=$*
+repo=${PUBLICGUARD_REPO:-}
+label=${PUBLICGUARD_LABEL:-scan}
+case ${2:-} in
+  --worktree) mode=worktree ;;
+  --all) mode=all ;;
+  *) mode=push ;;
+esac
+lines=0
+[ "$mode" = push ] && lines=$(wc -l | tr -d ' ')
+if [ -n "${GIT_SCAN_STUB_LOG:-}" ]; then
+  printf 'scan: %s repo=%s label=%s stdin=%s\n' "$args" "$repo" "$label" "$lines" >>"$GIT_SCAN_STUB_LOG"
+fi
+
+rc=0 hits=0
+if [ -n "${GIT_SCAN_STUB_RULES:-}" ] && [ -f "$GIT_SCAN_STUB_RULES" ]; then
+  while read -r l m s r h; do
+    [ -n "$l" ] || continue
+    { [ "$l" = '*' ] || [ "$l" = "$label" ]; } || continue
+    { [ "$m" = '*' ] || [ "$m" = "$mode" ]; } || continue
+    { [ "$s" = '*' ] || [ "$s" = "$repo" ]; } || continue
+    rc=$r hits=$h
+    break
+  done <"$GIT_SCAN_STUB_RULES"
+fi
+
+[ -z "${PUBLICGUARD_SCAN_COUNT:-}" ] || printf '%s\n' "$hits" >"$PUBLICGUARD_SCAN_COUNT"
+n=0
+if [ "$hits" != skip ]; then
+  while [ "$n" -lt "$hits" ]; do
+    n=$((n + 1))
+    echo "  hit $n" >&2
+  done
+fi
+exit "$rc"

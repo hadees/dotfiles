@@ -18,7 +18,7 @@ time.
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | pass: the target is not public, nothing hit, nothing is registered, or `PUBLICGUARD=0` |
+| 0 | pass: the target is not public and not marked prepublic, nothing hit, nothing is registered, or `PUBLICGUARD=0` |
 | 2 | usage |
 | 66 | refused: a checker or the home rule hit |
 | 67 | refused: could not tell |
@@ -42,6 +42,11 @@ not made. Offline the post would fail as well, so this refuses only when GitHub
 answers the post and not the question, and a second try clears it. A repository
 an overlay calls private is not trusted to be private: one made public by
 mistake is the case this exists for.
+
+**A repository marked to go public is judged as public**, by a class key an
+overlay writes in git config; that key, `publicguard target`, `count`, `push`
+and `audit` and the tally events they add are specified in `publicguard-git.md`
+only.
 
 **A failing checker is never read as clean.** A checker that exits other than
 0 or 1, runs past the limit or is malformed is 67.

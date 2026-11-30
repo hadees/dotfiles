@@ -38,8 +38,8 @@ by decision. `git-doctor` shows it as `branch-gate:` (`on`, `on — WOULD
 REFUSE: …`, `off (…)`, `inert (…)`).
 
 `pre-push` is the other real gate there, and it refuses two publications
-that cannot be taken back once a ref is on the remote: a commit still
-marked **unfinished**, and a **non-fast-forward push of a protected
+that cannot be taken back once a ref is on the remote (a third, content, is
+below): a commit still marked **unfinished**, and a **non-fast-forward push of a protected
 branch**. Mechanism here, policy in machine-local git config like
 everything else opinionated in this repo — `hook.pre-push.wip = false`
 turns the marker gate off, repeatable `hook.pre-push.protect` replaces the
@@ -58,6 +58,10 @@ same `hook.pre-push.wip = false` switches both off, and the refusal names
 that key. A force-push is not visible
 to a hook as a flag, so it is inferred the way git decides one is needed:
 the remote's commit is no longer an ancestor of what is being pushed.
+
+`pre-push` also runs `publicguard push` from `chain()` and refuses git
+**content** bound for a public repository, an unreadable visibility included;
+the door has no bypass of its own. Contract C7 in `publicguard-git.md`.
 
 Two details are load-bearing. git hands the hook the remote's **live** sha,
 read over the push connection, so on a shared branch it is routinely a

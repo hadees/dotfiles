@@ -284,5 +284,5 @@ reason() { printf '%s' "$output" | python3 -c 'import json,sys; print(json.load(
   bash_hook 'gh api -X POST repos/octo/demo/issues -f body=SECRET'
   bash_hook 'gh api -X POST repos/octo/demo/issues -f body="$X"'
   run "$PG" status
-  [[ "$output" == *"hook refused 1 · hook unseen 1" ]]
+  [[ "${lines[0]}" == *"hook refused 1 · hook unseen 1" ]]
 }
