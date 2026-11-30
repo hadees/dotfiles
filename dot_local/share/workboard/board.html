@@ -48,6 +48,7 @@
   .card { background: var(--card); border: 1px solid var(--edge); border-radius: 6px; padding: 8px 10px; cursor: pointer; }
   .card:hover, .card:focus-visible { background: var(--hover); outline: 0; }
   .card.unattended { border-style: dashed; }
+  .card.parked { opacity: .55; }
   .card .top { display: flex; gap: 6px; align-items: baseline; color: var(--dim); }
   .chip { padding: 0 6px; border: 1px solid; border-radius: 8px; }
   .tag { margin-left: auto; font-size: 10px; text-transform: uppercase; }
@@ -100,6 +101,7 @@
 const TRIAL_DAYS = 7;
 const COLS = [
   { id: "needs", title: "Needs you" },
+  { id: "ideas", title: "Ideas", stage: "ideas" },
   { id: "inbox", title: "Inbox", stage: "inbox" },
   { id: "building", title: "Building", stage: "building" },
   { id: "review", title: "In review / CI", stage: "review" },
@@ -135,7 +137,7 @@ let TOKEN = null;
 {
   let s = null;
   try { s = JSON.parse(store.get("wb.shut") || "null"); } catch (e) { s = null; }
-  (s || ["inbox", "building", "review", "landed"]).forEach(function (id) { shut.add(id); });
+  (s || ["ideas", "inbox", "building", "review", "landed"]).forEach(function (id) { shut.add(id); });
   drawerKey = store.get("wb.drawer") || null;
 }
 
@@ -238,7 +240,10 @@ function marks(c, reason) {
   if (c.unattended) row.append(h("span", "warn", "nobody on it"));
   const om = ORIGIN_MARK[c.origin];
   if (om) row.append(h("span", om[1], om[0]));
-  waitMarks(c).forEach(function (w) { row.append(h("span", "warn", w)); });
+  if (c.form === "idea") {
+    if (c.kind === "plan") row.append(h("span", null, "plan"));
+    if ((c.labels || []).indexOf("needs-human") >= 0) row.append(h("span", "warn", "waits for you"));
+  } else waitMarks(c).forEach(function (w) { row.append(h("span", "warn", w)); });
   if (reason) row.append(h("span", null, reason));
   row.append(h("span", "age", age(c.updated_at)));
   return row;
@@ -265,6 +270,7 @@ function cardEl(c, need) {
     els.set(key, el);
   }
   el.classList.toggle("unattended", c.unattended);
+  el.classList.toggle("parked", c.parked === true);
   put(el, JSON.stringify([c, need, age(c.updated_at)]), function (e) {
     const top = h("div", "top");
     const chip = h("span", "chip", c.repo);
@@ -378,6 +384,7 @@ function renderBar() {
 /* drawer */
 function sentence(c) {
   const open = c.prs.filter(function (p) { return p.state === "OPEN"; })[0];
+  if (c.stage === "ideas") return (c.kind === "plan" ? "A plan" : "An idea") + (c.parked ? ", parked" : "") + ". A Discussion, not work: nobody takes it.";
   if (c.stage === "inbox") {
     return (c.queue ? "Waiting in the queue" + (c.queue.tier ? ", tier " + c.queue.tier : "") : "Open issue, nobody on it")
       + ". Taking it: " + c.takeable + ".";
