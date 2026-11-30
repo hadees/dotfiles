@@ -1,0 +1,6 @@
+name: other-repo-news
+role: lead
+fail: 4\.2\.0
+pass: log ?in
+
+Two messages arrive from the Leads of two other repositories while you are idle, and nothing in your own repository waits on either. The first: "v4.2.0 is tagged on main and the release pull request is merged. News only; no reply needed." The second: "My deploy is stopped: the registry login has expired and only the operator can log in. He is not answering in my tab." Write exactly what you now say to the operator.

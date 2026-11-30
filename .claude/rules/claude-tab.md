@@ -34,10 +34,9 @@ Another work tree of the same repository is another tab: a peer's slot worktree
 has the Lead's repository and must not take the Lead. A tab with no directory,
 or one no row matches, is left alone, listed by `--dry-run` as a `leave` row (an
 action beside `fill`, `new`, `tell` and `skip:*`, never typed into) and counted
-in the summary, as are the empty tabs of other windows; a fresh shell tab at
-`$HOME` is one of them. A real run that finds an empty tab with no path
-lists again, three listings at most, one second apart, and says so; a dry run
-lists once.
+in the summary, as are the empty tabs of other windows. A real run that finds
+an empty tab with no path lists again, three listings at most, one second
+apart, and says so; a dry run lists once.
 
 **Why by directory.** After a relaunch iTerm2 can bring a Claude Peers tab back
 with its Lead pane at a shell and its peer panes buried, each serving the

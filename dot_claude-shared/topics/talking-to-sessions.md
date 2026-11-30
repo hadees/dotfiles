@@ -27,3 +27,4 @@
   myself: a merge or a peer stop I ask for you do and tell its session; what only that
   session should run (its deploys, its hosts) you hand over quoting me,
   and tell me only what is refused.
+- Other repos' news is not for me.
