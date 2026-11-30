@@ -198,6 +198,17 @@
 #                            its id, then (a new idea only) up to three lines
 #                            `similar<TAB>score<TAB>` and the ideas rows below
 #                            that read like it; a later queue add reuses the id
+#                            Where the owner has opted in (the discussions
+#                            command, git config gh.<owner>.discussions) the
+#                            idea is also posted, privately, as a Discussion:
+#                            the card's shape line then carries disc=<ref>;
+#                            GitHub's trouble never fails the call
+#   queue post <card or idea file>
+#                            post or edit the idea's Discussion and record the
+#                            ref; nothing else on the card changes (a file no
+#                            card names gets a card, session -)
+#   queue publish <card>     the idea's private Discussion becomes a new public
+#                            one (only on the operator's yes for that idea)
 #   queue list [--all] [<dir>]
 #                            the waiting cards in pull order: order, id, tier,
 #                            score, lo, hi, terms, age, kind, who, cand, text,
@@ -3076,6 +3087,8 @@ cmd_jobs() {
 # file the idea file: it makes a card in state shaping, which no reading Lead makes sees,
 # and the add that follows reuses the card's id. similar is how many ideas the call named
 # as like this one, - when it did not look.
+# A shape line's value may end :disc=<owner>/<repo>#d<n>, the Discussion the idea is posted
+# as; the park, drop and reopen of a card that has one go to GitHub first.
 
 # [<dir>] -> the queue file of the repository holding dir (default $PWD); status 1 outside one
 queue_file() { qf_c=$(git -C "${1:-$PWD}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && printf '%s/claude-peer.queue\n' "$qf_c"; }
@@ -3097,7 +3110,7 @@ except Exception:
 # <mode> [<arg>]: the queue read in python, in integers (an awk's floating point
 # would order two scores differently): list [all], next, state <id>, taken, due
 # <minutes>, info <id>, title <idea file>, cardof <idea file> (id, state, session, title of
-# the card whose idea it is), shaped <SID><TAB><idea file> (id of the newest shaping, parked
+# the card whose idea it is), card <id> (idea file, disc, kind, session, who, title; - for none), shaped <SID><TAB><idea file> (id of the newest shaping, parked
 # or dropped card with that session or that idea file), ideas and similar (the idea rows and
 # the ones that read like a query; their inputs come in IDEAS_* environment variables, see
 # ideas_rows and ideas_similar). The weights are git config claude-peer.queue-weights.
@@ -3188,9 +3201,10 @@ for ln in data.split("\n"):
             if it is None:
                 items[i] = {"id": i, "n": int(i[1:]), "kind": "idea", "who": who, "w": 0, "u": 0, "p": 0, "s": "?",
                             "sid": sid, "text": text, "stitle": text, "file": fl, "idea": fl, "added": False, "state": "shaping",
-                            "since": t, "esc": False}
+                            "since": t, "esc": False, "disc": d.get("disc", "")}
             else:
                 it["sid"], it["who"], it["idea"], it["stitle"] = sid or it["sid"], who, fl, text
+                it["disc"] = d.get("disc") or it.get("disc", "")
                 if it["state"] == "shaping":
                     it["text"], it["file"] = text, fl
         elif ev == "add":
@@ -3199,7 +3213,8 @@ for ln in data.split("\n"):
             items[i] = {"id": i, "n": int(i[1:]), "kind": kind, "who": who, "w": int(d["w"]), "u": int(d["u"]),
                         "p": int(d["p"]), "s": d["s"], "sid": d.get("session", "") or (it or {}).get("sid", ""),
                         "text": text, "file": (f[6] if len(f) > 6 else "") or "-", "state": "waiting", "since": t,
-                        "esc": False, "idea": (it or {}).get("idea", ""), "stitle": (it or {}).get("stitle", ""), "added": True}
+                        "esc": False, "idea": (it or {}).get("idea", ""), "stitle": (it or {}).get("stitle", ""), "added": True,
+                        "disc": (it or {}).get("disc", "")}
         elif it is None:
             continue
         elif ev == "set":
@@ -3327,6 +3342,11 @@ elif mode == "cardof":
             print("\t".join([it["id"], it["state"], it["sid"] or "-", it["stitle"]]))
             sys.exit(0)
     sys.exit(3)
+elif mode == "card":
+    if arg not in items:
+        sys.exit(3)
+    it = items[arg]
+    print("\t".join((it.get(k) or "-") for k in ("idea", "disc", "kind", "sid", "who", "stitle")))
 elif mode == "shaped":
     sid, _, idea = arg.partition("\t")
     for it in sorted(items.values(), key=lambda x: -x["n"]):
@@ -3424,11 +3444,60 @@ queue_nextid() {
   printf 'Q%s\n' "${qn_n:-1}"
 }
 
+# <args...>: run the discussions command (C3), whose path is $CLAUDE_PEER_DISCUSSIONS, else
+# ~/bin/discussions. Sets dr_out and dr_err (standard output and error); the status is its own,
+# and 6 when it is not there, which is what an owner who has not opted in gets too.
+disc_run() {
+  dr_out= dr_err=
+  dr_cmd=${CLAUDE_PEER_DISCUSSIONS:-$HOME/bin/discussions}
+  [ -x "$dr_cmd" ] || return 6
+  dr_e=$(mktemp "${TMPDIR:-/tmp}/claude-peer-disc.XXXXXX") || return 6
+  dr_out=$("$dr_cmd" "$@" 2>"$dr_e"); dr_rc=$?
+  dr_err=$(cat "$dr_e"); rm -f "$dr_e"
+  return "$dr_rc"
+}
+
+# <id>: the card's fields into qc_idea qc_disc qc_kind qc_sid qc_who qc_title, empty for none;
+# status 3 for no such card
+queue_card_load() {
+  qc_l=$(queue_py card "$1") || return 3
+  IFS=$(printf '\t') read -r qc_idea qc_disc qc_kind qc_sid qc_who qc_title <<EOF
+$qc_l
+EOF
+  [ "$qc_idea" != - ] || qc_idea=; [ "$qc_disc" != - ] || qc_disc=; [ "$qc_sid" != - ] || qc_sid=
+  [ "$qc_title" != - ] || qc_title=
+  return 0
+}
+
+# <id> <who> <session or -> <similar> <disc or empty> <title> <idea file>: a shape line
+queue_shape_line() {
+  queue_append "$1" shape "$2" "session=$3:by=session:similar=$4${5:+:disc=$5}" "$6" "$7"
+}
+
+# <id> <idea file> <disc or empty> <who> <session> <similar> <title>: post the idea file as a
+# Discussion (the one in <disc>, else a new one in the home) and record the ref it answers with
+# in a shape line when the card did not hold it. Never fails: GitHub's trouble is a line on
+# standard error at most (5, which is publicguard's refusal), and the idea stays the local draft.
+queue_disc_sync() {
+  disc_run post "$2" ${3:+--ref "$3"}; ds_rc=$?
+  case $ds_rc in
+    0)
+      ds_ref=$(printf '%s' "$dr_out" | sed -n '1s/\t.*//p')
+      [ -z "$ds_ref" ] || [ "$ds_ref" = "$3" ] || queue_shape_line "$1" "$4" "$5" "$6" "$ds_ref" "$7" "$2";;
+    5)
+      [ -z "$dr_err" ] || printf '%s\n' "$dr_err" >&2
+      if [ -n "$3" ]; then warn "the Discussion was not changed; the idea stays as the local draft"
+      else warn "the Discussion was not posted; the idea stays as the local draft"; fi;;
+  esac
+  return 0
+}
+
 # [--session SID] [--as NAME] -- <idea file>: record the idea's session as a card in state
 # shaping (one card per idea file), and print its id, then for a new card the ideas that read
-# like it. Never wakes Lead, escalates or logs.
+# like it. Never wakes Lead, escalates or logs. Then the idea goes to its Discussion, if the
+# owner has opted in (queue_disc_sync); that never changes what is printed or the exit status.
 queue_shape() {
-  qsh_sid= qsh_as= qsh_new= qsh_sim=-
+  qsh_sid= qsh_as= qsh_new= qsh_sim=- qsh_disc= qsh_wr=1
   while [ $# -gt 0 ]; do
     case $1 in
       --session) [ $# -ge 2 ] || usage; qsh_sid=$2; shift 2;;
@@ -3453,20 +3522,73 @@ queue_shape() {
   if [ -n "$qsh_c" ]; then
     qsh_id=${qsh_c%%"$qsh_tab"*}; qsh_c=${qsh_c#*"$qsh_tab"}; qsh_c=${qsh_c#*"$qsh_tab"}
     qsh_csid=${qsh_c%%"$qsh_tab"*}; qsh_ctitle=${qsh_c#*"$qsh_tab"}
+    ! queue_card_load "$qsh_id" || qsh_disc=$qc_disc
     # a session of - leaves the card's as it is, so it is equal to any
-    if { [ "$qsh_sid" = - ] || [ "$qsh_sid" = "$qsh_csid" ]; } && [ "$qsh_title" = "$qsh_ctitle" ]; then
-      printf '%s\n' "$qsh_id"
-      return 0
-    fi
+    if { [ "$qsh_sid" = - ] || [ "$qsh_sid" = "$qsh_csid" ]; } && [ "$qsh_title" = "$qsh_ctitle" ]; then qsh_wr=; fi
   else
     qsh_id=$(queue_nextid)
     # a new idea: look for one that reads like it before this card is written
     qsh_new=$(ideas_similar --file "$qsh_f" | awk '{ print "similar\t" $0 }')
     qsh_sim=$(printf '%s' "$qsh_new" | grep -c .)
   fi
-  queue_append "$qsh_id" shape "${qsh_as:-$(log_who)}" "session=$qsh_sid:by=session:similar=$qsh_sim" "$qsh_title" "$qsh_f"
+  qsh_who=${qsh_as:-$(log_who)}
+  [ -z "$qsh_wr" ] || queue_shape_line "$qsh_id" "$qsh_who" "$qsh_sid" "$qsh_sim" "$qsh_disc" "$qsh_title" "$qsh_f"
   printf '%s\n' "$qsh_id"
   [ -z "$qsh_new" ] || printf '%s\n' "$qsh_new"
+  queue_disc_sync "$qsh_id" "$qsh_f" "$qsh_disc" "$qsh_who" "$qsh_sid" "$qsh_sim" "$qsh_title"
+}
+
+# <card or idea file>: post the idea to its Discussion and record the ref, and change nothing
+# else on the card (its session, title and state stay). A file no card names makes the card as
+# shape does, with the session -. What Lead uses for ideas that are not its own.
+queue_post() {
+  [ $# -eq 1 ] || usage
+  queue_file >/dev/null || die "not inside a git repository"
+  qpo_tab=$(printf '\t')
+  if printf '%s' "$1" | grep -Eq '^Q[0-9]+$'; then
+    queue_card_load "$1" || { warn "queue: unknown card '$1'"; exit 3; }
+    [ -n "$qc_idea" ] || die "queue post: $1 has no idea file"
+    qpo_id=$1 qpo_f=$qc_idea qpo_who=$qc_who qpo_sid=${qc_sid:--} qpo_disc=$qc_disc qpo_title=$qc_title
+    [ -n "$qpo_title" ] || qpo_title=$(log_clean "$(queue_py title "$qpo_f")")
+  else
+    qpo_f=$1
+    case $qpo_f in /*) ;; *) qpo_f=$PWD/$qpo_f;; esac
+    [ -f "$qpo_f" ] && [ -r "$qpo_f" ] || die "queue post: no such file: $qpo_f"
+    qpo_title=$(log_clean "$(queue_py title "$qpo_f")")
+    qpo_c=$(queue_py cardof "$qpo_f") || qpo_c=
+    if [ -n "$qpo_c" ] && queue_card_load "${qpo_c%%"$qpo_tab"*}"; then
+      qpo_id=${qpo_c%%"$qpo_tab"*} qpo_who=$qc_who qpo_sid=${qc_sid:--} qpo_disc=$qc_disc
+      [ -z "$qc_title" ] || qpo_title=$qc_title
+    else
+      qpo_id=$(queue_nextid) qpo_who=$(log_who) qpo_sid=- qpo_disc=
+      queue_shape_line "$qpo_id" "$qpo_who" "$qpo_sid" - "" "$qpo_title" "$qpo_f"
+    fi
+  fi
+  printf '%s\n' "$qpo_id"
+  queue_disc_sync "$qpo_id" "$qpo_f" "$qpo_disc" "$qpo_who" "$qpo_sid" - "$qpo_title"
+}
+
+# <card>: make the card's private Discussion a new public one. The only door to a public
+# Discussion, and the seat runs it only on the operator's yes for that idea; it asks nothing.
+queue_publish() {
+  [ $# -eq 1 ] || usage
+  queue_file >/dev/null || die "not inside a git repository"
+  queue_card_load "$1" || { warn "queue: unknown card '$1'"; exit 3; }
+  qpu_slug=$(origin_slug 2>/dev/null) || qpu_slug=
+  qpu_home=$(git config --get "gh.${qpu_slug%%/*}.private-issues" 2>/dev/null | LC_ALL=C tr 'A-Z' 'a-z')
+  qpu_d=$(printf '%s' "${qc_disc%%#*}" | LC_ALL=C tr 'A-Z' 'a-z')
+  if [ "$qc_kind" != idea ] || [ -z "$qc_idea" ] || [ -z "$qc_disc" ] || [ -z "$qpu_home" ] || [ "$qpu_d" != "$qpu_home" ]; then
+    die "$1 has no private Discussion to publish"
+  fi
+  qpu_id=$1 qpu_f=$qc_idea qpu_who=$qc_who qpu_sid=${qc_sid:--} qpu_title=$qc_title
+  if disc_run publish "$qpu_f" --ref "$qc_disc"; then
+    qpu_ref=$(printf '%s' "$dr_out" | sed -n '1s/\t.*//p')
+    [ -z "$qpu_ref" ] || queue_shape_line "$qpu_id" "$qpu_who" "$qpu_sid" - "$qpu_ref" "$qpu_title" "$qpu_f"
+    printf '%s\n' "$dr_out"
+  else
+    [ -z "$dr_err" ] || printf '%s\n' "$dr_err" >&2
+    exit 1
+  fi
 }
 
 queue_add() {
@@ -3524,6 +3646,10 @@ queue_add() {
     log_add "$qa_who" note "queue: $qa_id is waiting and nothing is in flight"
     tell_lead "$(repo_root_q)" - -
   fi
+  # a plan from a card with a Discussion: the plan's Sign-off goes to it as a comment
+  if [ "$qa_kind" = plan ] && queue_card_load "$qa_id" && [ -n "$qc_disc" ] && [ -n "$qc_idea" ]; then
+    disc_run post "$qc_idea" --ref "$qc_disc" --plan "$qa_file" || [ $? -eq 6 ] || warn "$qc_disc could not be given the plan; the card is added"
+  fi
   return 0
 }
 
@@ -3541,9 +3667,23 @@ queue_move() {
     *) qm_bad=1;;
   esac
   [ -z "$qm_bad" ] || { warn "queue: $qm_id is $qm_st; $qm_ev does not apply"; exit 3; }
+  # a card with a Discussion: GitHub first, so a failed call leaves both as they were
+  qm_disc=
+  case $qm_ev in
+    park|drop|reopen)
+      if queue_card_load "$qm_id" && [ -n "$qc_disc" ]; then
+        if [ "$qm_ev" = reopen ]; then disc_run reopen "$qc_disc"; else disc_run "$qm_ev" "$qc_disc" "$4"; fi
+        qm_rc=$?
+        [ "$qm_rc" -eq 0 ] || [ "$qm_rc" -eq 6 ] || { warn "$qc_disc could not be changed on GitHub; nothing changed here"; exit 1; }
+      fi;;
+    done)
+      if queue_card_load "$qm_id" && [ -n "$qc_disc" ] && [ "$qc_kind" = idea ]; then qm_disc=$qc_disc; fi;;
+  esac
   qm_val=${3--}
   [ "$qm_ev" != take ] || qm_val="order=$(queue_py list | awk -F'\t' -v i="$qm_id" '$2 == i { print $1 }')"
   queue_append "$qm_id" "$qm_ev" "$(log_who)" "$qm_val" "${4:--}"
+  [ -z "$qm_disc" ] || warn "close its Discussion with: discussions resolve $qm_disc <the issue or pull request>"
+  return 0
 }
 
 queue_show() {
@@ -3620,7 +3760,7 @@ context after a merge and nothing otherwise, and always exits 0.
 JSON
 }
 
-# queue add|shape|list|next|show|set|take|done|reopen|drop|park|link|hook|settings
+# queue add|shape|post|publish|list|next|show|set|take|done|reopen|drop|park|link|hook|settings
 cmd_queue() {
   [ $# -ge 1 ] || usage
   cq_v=$1; shift
@@ -3629,6 +3769,8 @@ cmd_queue() {
     settings) queue_settings; exit 0;;
     add) queue_add "$@"; exit 0;;
     shape) queue_shape "$@"; exit 0;;
+    post) queue_post "$@"; exit 0;;
+    publish) queue_publish "$@"; exit 0;;
     list|next)
       cq_all=
       if [ "$cq_v" = list ] && [ "${1-}" = --all ]; then cq_all=all; shift; fi
