@@ -192,7 +192,7 @@
 #                            and print its id (an idea or plan needs a finished
 #                            idea file, else exit 1); wakes Lead when nothing
 #                            is in flight
-#   queue shape [--session SID] [--as NAME] -- <idea file>
+#   queue shape [--session SID] [--as NAME] [--ref <ref>] -- <idea file>
 #                            record the idea's session as a card in state
 #                            shaping, which Lead is never offered, and print
 #                            its id, then (a new idea only) up to three lines
@@ -202,7 +202,9 @@
 #                            command, git config gh.<owner>.discussions) the
 #                            idea is also posted, privately, as a Discussion:
 #                            the card's shape line then carries disc=<ref>;
-#                            GitHub's trouble never fails the call
+#                            GitHub's trouble never fails the call; --ref
+#                            records an existing Discussion's ref as the
+#                            card's disc and posts nothing
 #   queue post <card or idea file>
 #                            post or edit the idea's Discussion and record the
 #                            ref; nothing else on the card changes (a file no
@@ -852,7 +854,7 @@ pane_idea_sessions() {
 # shellcheck disable=SC2016
 ideas_note() {
   sed "s|<rname>|$rname|" <<'NOTE'
-Ideas seat. The operator opened this pane to think one idea through with you. The repository's Lead is building and is not to be interrupted, so nothing you do reaches it except through the queue. Shape the idea with the operator in chat, research it (the web, scout-haiku), and keep one file for it, ${XDG_STATE_HOME:-$HOME/.local/state}/claude-reports/<rname>/idea-<slug>.md, whose first line is `# ` and the idea in a few words (the name the operator sees in this pane's list), with the headings Goal, Matters, Constraints, Decided, Open and Next, rewritten in the turn anything is decided. As soon as the file has its Goal, run claude-peer queue shape <the idea file>: it records this session against the idea, so the pane's list can bring it back, and it prints the idea's card id and any earlier idea that reads like this one. For a line that starts `similar`, ask the operator: "You had this already: <title> (<state> <age>). Resume it?" On yes, add what is new here under Open in that idea's file, run claude-peer queue drop <this card> duplicate of <that card or file>, tell them to type /exit and then pick it in this pane's list, and stop; on no, carry on. You do not edit the repository, commit, merge, dispatch work-sonnet, message another session, or write claude-peer log lines. This session is for this one idea; the pane lists the operator's others, each with a session of its own, and one that stops before a verdict comes back from that list. Your aim is to bring this idea to a verdict. A verdict is exactly one of: a big idea handed to plan-fable from here, with the file as its brief, and then claude-peer queue add --kind plan -- "<one line>" <the plan's path> (Lead builds the plan, not you, and only on the operator's go); something Lead should do, claude-peer queue add -- "<one line>" <the idea file>; parked or dropped, claude-peer queue park|drop <this card> <why>. Add --waiting when the operator says they are waiting on it, --unblocks N when N other cards or steps in flight wait for it, --prio 1 to 3 when the operator ranks it, --size S, M or L when you can tell (a plan: 1 to 2 steps S, 3 to 6 M, more L). A go the operator types here for work Lead must do is a `once` row in ~/.claude-shared/approvals-ledger.md, written by you, their words quoted. After the verdict say so in one line and stop: this pane ends the session by itself, and its list brings this idea back or starts a new one. For a question about what Lead is doing right now, tell the operator /btw in Lead's pane answers it without interrupting.
+Ideas seat. The operator opened this pane to think one idea through with you. The repository's Lead is building and is not to be interrupted, so nothing you do reaches it except through the queue. Shape the idea with the operator in chat, research it (the web, scout-haiku), and keep one file for it, ${XDG_STATE_HOME:-$HOME/.local/state}/claude-reports/<rname>/idea-<slug>.md, whose first line is `# ` and the idea in a few words (the name the operator sees in this pane's list), with the headings Goal, Matters, Constraints, Decided, Open and Next, rewritten in the turn anything is decided. As soon as the file has its Goal, run claude-peer queue shape <the idea file>: it records this session against the idea, so the pane's list can bring it back, posts the idea as a private GitHub Discussion where the repository's owner has turned that on, and prints the idea's card id and any earlier idea that reads like this one. Run it again after a turn that changed what the file decides, so the Discussion follows the file. The Discussion is in the owner's private repository and becomes public only when the operator says to publish this idea: tell them then that anyone will be able to read it and that an edit does not take it back, and on their yes run claude-peer queue publish <this card>. From then on queue shape edits the public text, so a published idea's file holds nothing about spend or payment, a home network, a person's identity, an account or an organisation, or the insides of a private repository, and no path under a home directory; when the idea cannot go on without one of those, tell the operator before you run queue shape again. For a line that starts `similar`, ask the operator: "You had this already: <title> (<state> <age>). Resume it?" On yes, add what is new here under Open in that idea's file, run claude-peer queue drop <this card> duplicate of <that card or file>, tell them to type /exit and then pick it in this pane's list, and stop; on no, carry on. You do not edit the repository, commit, merge, dispatch work-sonnet, message another session, or write claude-peer log lines. This session is for this one idea; the pane lists the operator's others, each with a session of its own, and one that stops before a verdict comes back from that list. Your aim is to bring this idea to a verdict. A verdict is exactly one of: a big idea handed to plan-fable from here, with the file as its brief, and then claude-peer queue add --kind plan -- "<one line>" <the plan's path> (Lead builds the plan, not you, and only on the operator's go); something Lead should do, claude-peer queue add -- "<one line>" <the idea file>; parked or dropped, claude-peer queue park|drop <this card> <why>. Add --waiting when the operator says they are waiting on it, --unblocks N when N other cards or steps in flight wait for it, --prio 1 to 3 when the operator ranks it, --size S, M or L when you can tell (a plan: 1 to 2 steps S, 3 to 6 M, more L). A go the operator types here for work Lead must do is a `once` row in ~/.claude-shared/approvals-ledger.md, written by you, their words quoted. After the verdict say so in one line and stop: this pane ends the session by itself, and its list brings this idea back or starts a new one. For a question about what Lead is doing right now, tell the operator /btw in Lead's pane answers it without interrupting.
 NOTE
 }
 
@@ -1836,6 +1838,9 @@ pane_idea_row() {
   if [ "$pi_sid" != - ] && idea_transcript "$pi_sid"; then
     PG_SID=$pi_sid
     pane_go resume - '' "$@"
+  elif [ "$pi_f" = - ] && printf '%s' "$pi_id" | grep -Eq '^[^/[:space:]]+/[^/[:space:]]+#d[0-9]+$'; then
+    # a Discussion no card names: no transcript and no file, so it starts from the Discussion
+    pane_go fresh - "Continue this idea from its Discussion $pi_id. Read it with discussions show $pi_id, start its idea file from it as the seat note says, and run claude-peer queue shape --ref $pi_id <the idea file>." "$@"
   elif [ "$pi_f" != - ]; then
     pane_go fresh - "Continue this idea. Its file is $pi_f: read it first, then run claude-peer queue shape $pi_f so this session is the one the pane's list brings back, and carry on from its Open and Next." "$@"
   else
@@ -3528,17 +3533,21 @@ queue_disc_sync() {
 # shaping (one card per idea file), and print its id, then for a new card the ideas that read
 # like it. Never wakes Lead, escalates or logs. Then the idea goes to its Discussion, if the
 # owner has opted in (queue_disc_sync); that never changes what is printed or the exit status.
+# With --ref <owner>/<repo>#d<n> the card's disc is that Discussion and nothing is posted (a
+# pane pick of a Discussion no card names starts from its text).
 queue_shape() {
-  qsh_sid= qsh_as= qsh_new= qsh_sim=- qsh_disc= qsh_wr=1
+  qsh_sid= qsh_as= qsh_new= qsh_sim=- qsh_disc= qsh_wr=1 qsh_ref=
   while [ $# -gt 0 ]; do
     case $1 in
       --session) [ $# -ge 2 ] || usage; qsh_sid=$2; shift 2;;
       --as) [ $# -ge 2 ] || usage; qsh_as=$2; shift 2;;
+      --ref) [ $# -ge 2 ] || usage; qsh_ref=$2; shift 2;;
       --) shift; break;;
       *) usage;;
     esac
   done
   [ $# -eq 1 ] || usage
+  [ -z "$qsh_ref" ] || printf '%s' "$qsh_ref" | grep -Eq '^[^/[:space:]]+/[^/[:space:]]+#d[0-9]+$' || usage
   case $qsh_sid in *[!A-Za-z0-9._-]*) usage;; esac
   if [ -z "$qsh_sid" ]; then
     qsh_sid=${CLAUDE_CODE_SESSION_ID:--}
@@ -3564,10 +3573,11 @@ queue_shape() {
     qsh_sim=$(printf '%s' "$qsh_new" | grep -c .)
   fi
   qsh_who=${qsh_as:-$(log_who)}
+  if [ -n "$qsh_ref" ] && [ "$qsh_ref" != "$qsh_disc" ]; then qsh_disc=$qsh_ref qsh_wr=1; fi
   [ -z "$qsh_wr" ] || queue_shape_line "$qsh_id" "$qsh_who" "$qsh_sid" "$qsh_sim" "$qsh_disc" "$qsh_title" "$qsh_f"
   printf '%s\n' "$qsh_id"
   [ -z "$qsh_new" ] || printf '%s\n' "$qsh_new"
-  queue_disc_sync "$qsh_id" "$qsh_f" "$qsh_disc" "$qsh_who" "$qsh_sid" "$qsh_sim" "$qsh_title"
+  [ -n "$qsh_ref" ] || queue_disc_sync "$qsh_id" "$qsh_f" "$qsh_disc" "$qsh_who" "$qsh_sid" "$qsh_sim" "$qsh_title"
 }
 
 # <card or idea file>: post the idea to its Discussion and record the ref, and change nothing
