@@ -687,6 +687,22 @@ profile's settings source as an additional `PreToolUse` matcher, keeping
 its `exit 2` branch intact — that branch is what makes a missing
 `~/bin/denyguard` block Bash instead of silently allowing it.
 
+### Public-text guard wiring — every profile's `settings.json`
+
+`bin/executable_publicguard` (see `.claude/rules/publicguard.md`) refuses text
+bound for a public repository that names something an overlay keeps private.
+The program is identity-free; what it checks, and where it is wired, is the
+overlay's:
+
+- **The hook.** Paste `publicguard settings`'s output into each profile's
+  settings source as an additional `PreToolUse` matcher.
+- **A checker.** `git config --add publicguard.check '<label>:<command line>'`;
+  what the command must do is in `.claude/rules/publicguard.md`.
+- **The home rule.** `git config --type=bool publicguard.home true`.
+- **The owner's private repository**, `gh.<owner>.private-issues`, is what a
+  refusal tells the session to file the detail in; unset, the refusal says
+  "the owner's private repository".
+
 ### Shared-memory topic hooks — every profile's `settings.json`
 
 `bin/executable_shared-memory` adds the shared memory's on-demand topics to a

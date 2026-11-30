@@ -269,6 +269,7 @@ rule first.
 | `claude-profiles` | `claude()`, per-repo pins, the second-session question, agent stubs |
 | `browser-routing` | `open-as`, `chrome-pairing`, the iTerm2 browser tab, Finicky |
 | `denyguard` | the Bash deny hook, what it cannot see, why it fails closed |
+| `publicguard` | the check on text bound for a public repository: checkers, the home rule, why an unreadable visibility refuses, the tally |
 | `memoryguard` | the memory-write hook, the placement decision and its seat, stopgaps, the audit |
 | `shared-memory` | which shared-memory topics load always, by hook, or on demand; the hooks and their wiring; the approvals topic and its ledger |
 | `loginguard` | the org pin per profile, the prompt hook, the removal after a wrong login, why it fails closed |
