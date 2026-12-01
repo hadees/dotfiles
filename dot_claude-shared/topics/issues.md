@@ -36,12 +36,10 @@ and the repository and nothing else. Working from one is `issue-reading.md`.
 - Labels, only where `gh label list` has them. `idea`: there is no `Done
   when` yet. `blocked`: it waits on something that is not the operator; name
   it with `--blocked-by <n>` when that is an issue, else in a first comment
-  starting `Blocked by:`. `needs-plan`: it needs a plan before it can be
-  built; the plan lives in a private Discussion and `discussions go` makes
-  the issues. `agent-ready` (shaped: may be built without more design) is
-  the operator's word; a Lead sets it only during a triage the operator
-  asked for. `dependencies`
-  and `security` are a dependency bot's: leave them.
+  starting `Blocked by:`. `needs-plan`: it waits for a plan. `agent-ready`
+  (shaped: may be built without more design) is set on the operator's word,
+  never on your own; a Lead may also set it during a triage the operator
+  asked for. `dependencies` and `security` are a dependency bot's: leave them.
 - Where `gh-doctor`'s `issues:` line reads `stamp guard on`, a session's
   issue ends with these two lines, last in the body: `_Filed by a Claude
   session._` and, under it, `<!-- workboard:filed-by-session v1 -->`. The
