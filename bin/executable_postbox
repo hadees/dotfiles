@@ -1141,8 +1141,9 @@ cmd_hook() {
 # profile is reachable natively, so the mail is refused with the native
 # address in the reason. Two or more recipients, a recipient in another
 # profile, or one nobody here is running: allowed — those are the gaps
-# postbox exists for. Anything unparseable is allowed; this is a nudge
-# toward the better path, not a sandbox.
+# postbox exists for. So is any mail from a session started with SendMessage
+# disallowed (an Ideas pane): the native path is closed to it. Anything
+# unparseable is allowed; this is a nudge toward the better path, not a sandbox.
 cmd_guard() {
   need_python
   PAYLOAD=$(cat)
@@ -1172,6 +1173,11 @@ print("\n".join(seen))' 2>/dev/null)
   [ "$(printf '%s\n' "$recipients" | wc -l | tr -d ' ')" = 1 ] || exit 0
   to=$recipients
   [ "$to" = "$own" ] && exit 0
+  # The calling claude's own command line, from CLAUDE_PID (`ps` is stubbed in tests).
+  case ${CLAUDE_PID-} in ''|*[!0-9]*) ;; *)
+    ps -o args= -p "$CLAUDE_PID" 2>/dev/null | sed -n 's/.*--disallowed[-]*[Tt]ools[ =]//p' | sed 's/ --.*//' |
+      grep -Eq '(^|[ ,])SendMessage([ ,]|$)' && exit 0 ;;
+  esac
   # The registry of this profile: which live session's directory has that
   # name? (Observed layout, not a documented interface.)
   d=${CLAUDE_CONFIG_DIR:-$HOME/.claude}

@@ -86,6 +86,11 @@ STUB
 #!/bin/sh
 case $1 in -s) printf '%s\n' "${FAKE_OS:-Darwin}" ;; -m) printf 'arm64\n' ;; *) printf 'Darwin\n' ;; esac
 STUB
+  # ps: the guard reads its caller's command line; FAKE_PS_ARGS is what it sees.
+  cat > "$BIN/ps" <<'STUB'
+#!/bin/sh
+printf '%s\n' "${FAKE_PS_ARGS:-}"
+STUB
   chmod +x "$BIN"/*
   export FAKE_OS=Darwin
   export PATH="$BIN:$PATH"
@@ -1011,6 +1016,23 @@ postbox: Claude Peers: Alpha ended after 3h (build T3)" ]
   [[ "$output" == *'"hookEventName": "PreToolUse"'* ]]
   [[ "$output" == *'GreenCastle is the session \"other-project-a1\" in this same profile'* ]]
   [[ "$output" == *"SendMessage"* ]]
+}
+
+@test "guard: a caller started with SendMessage disallowed may mail a same-profile session" {
+  export CLAUDE_CONFIG_DIR="$HOME/.claude-other"
+  other="$HOME/code/other-project"
+  mkdir -p "$other"
+  live_session "$CLAUDE_CONFIG_DIR" "$other" "other-project-a1"
+  git config --file "$GIT_CONFIG_GLOBAL" postbox.code/other-project.name GreenCastle
+  export CLAUDE_PID=4242
+  FAKE_PS_ARGS='claude --model x --disallowedTools Edit,SendMessage,ListAgents,Agent(work-sonnet) --settings {}' \
+    run payload '{"tool_name":"mcp__postbox__send_message","tool_input":{"to":["GreenCastle"]},"cwd":"'"$WORK"'"}' guard
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  # still refused when SendMessage is not among the disallowed tools
+  FAKE_PS_ARGS='claude --disallowedTools Edit,ListAgents --settings {}' \
+    run payload '{"tool_name":"mcp__postbox__send_message","tool_input":{"to":["GreenCastle"]},"cwd":"'"$WORK"'"}' guard
+  [[ "$output" == *'"permissionDecision": "deny"'* ]]
 }
 
 @test "guard: the same recipient given as a cc or via reply_message is refused too" {
