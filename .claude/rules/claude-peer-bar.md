@@ -207,7 +207,7 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   text first, an empty line, then the note.
 - **The seat note** (`ideas_note`) is the text the operator signed, worded in the
   third person as "the operator", "they", "their" and "the operator's"; the operator
-  approved that wording (2026-11-25); its messaging sentence and two removals came on their word, 2026-12-01. "The library" is left out of its research sources,
+  approved that wording (2026-11-25); its messaging sentence and two removals: their word, 2026-12-01. "The library" is left out of its research sources,
   a tool only some machines have. Only `<rname>`, the session-name prefix, is replaced. It tells the
   session to keep one idea file under `${XDG_STATE_HOME:-$HOME/.local/state}/claude-reports/<rname>/`,
   to run `claude-peer queue shape` once the file has its Goal (which also posts it as a private
@@ -216,7 +216,7 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   to finish with one `claude-peer queue add` (or `park` or `drop`), to write a `once`
   row to the approvals ledger for a go, and not to edit, commit, merge, dispatch
   `work-sonnet` or write `claude-peer log` lines; it may message Lead and other
-  repositories' sessions, and they it. The edit and dispatch tools are removed at launch; the note is the part no tool enforces.
+  repositories' sessions, and Lead may message it. Edit and dispatch tools are removed at launch; the note is the part no tool enforces.
 - **Drift.** When the session returns and before the `end` line, a worktree with a
   branch it did not have at start, a `HEAD` other than `pg_h0`, or a non-empty `git
   status --porcelain` writes a `note` `pane drift: <branch <name>|commits|dirty> in
