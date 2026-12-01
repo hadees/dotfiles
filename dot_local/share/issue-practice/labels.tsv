@@ -1,5 +1,6 @@
 # The labels of the issue scheme: name, colour, description. No form sets one.
 agent-ready	0e8a16	Shaped: an agent may build this without further design
+needs-plan	fbca04	Buildable once a plan exists
 needs-human	d93f0b	Waits on a decision, login, secret or approval only a person can give
 blocked	b60205	Waits on something else: another issue, a release, a date, another party
 parked	c5def5	Kept, and deliberately not worked or decided now
