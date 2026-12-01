@@ -26,8 +26,9 @@ POSIX `sh`:
   processes, not to the Bash tool) and `asdf` on `PATH`, it runs the node
   `asdf which node` names from `$HOME`, with the caller's arguments, stdin and
   cwd. An `ASDF_NODEJS_VERSION` in the environment is honoured by asdf itself.
-- Otherwise, or when the home default does not resolve, it passes through to
-  the next `node` on `PATH` (skipping itself by `-ef`), so project work keeps
+- Otherwise, or when the home default does not resolve or is the wrapper
+  itself (asdf's version `system` names the first non-shim node on `PATH`),
+  it passes through to the next `node` on `PATH` (skipping itself by `-ef`), so project work keeps
   the repo's pin and still fails loudly when that pin is missing.
 - No other node at all: `claude-plugin-node: no node on PATH` on stderr, exit
   127. That is the only thing it ever prints; a hook's stdout becomes model
@@ -36,8 +37,9 @@ POSIX `sh`:
 **Two degraded reasons are logged**, one tab-separated line each (UTC time,
 reason, `$PWD`, `$CLAUDE_PLUGIN_ROOT`) in
 `${XDG_STATE_HOME:-~/.local/state}/claude-plugin-node/degraded.log`:
-`home-default-unresolved` (plugin context, asdf present, no home default: the
-wrapper fell through to the repo's node) and `no-node-on-path` (plugin
+`home-default-unresolved` (plugin context, asdf manages node, no home default:
+the wrapper fell through to the repo's node; an asdf without the `nodejs`
+plugin logs nothing) and `no-node-on-path` (plugin
 context, no node anywhere). Count either with `grep -c <reason> <log>` or
 `wc -l`; a failure to write the log never changes behaviour or exit status.
 The home default must stay installed, or every hook falls back to the pin.

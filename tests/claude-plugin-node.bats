@@ -18,15 +18,29 @@ setup() {
 
   # The home default: reports its cwd, arguments and stdin.
   printf '#!/bin/sh\nprintf "home|%%s|%%s|%%s\\n" "$PWD" "$*" "$(cat)"\n' > "$BATS_TEST_TMPDIR/home-node"
-  # asdf answers `which node` only from the fake home, as a pinned repo's cwd would not.
-  printf '#!/bin/sh\n[ "$1 $2" = "which node" ] && [ "$PWD" = "$HOME" ] && [ -x "%s" ] && echo "%s"\n' \
-    "$BATS_TEST_TMPDIR/home-node" "$BATS_TEST_TMPDIR/home-node" > "$BATS_TEST_TMPDIR/asdfbin/asdf"
+  # asdf answers `which node` only from the fake home, as a pinned repo's cwd would not,
+  # and lists a nodejs plugin unless NO_PLUGIN is set. Each call is counted, and
+  # past 20 it answers nothing, so a self-exec loop ends instead of hanging.
+  # WHICH_NODE overrides the answer.
+  cat > "$BATS_TEST_TMPDIR/asdfbin/asdf" <<SH
+#!/bin/sh
+echo x >> "$BATS_TEST_TMPDIR/asdf-calls"
+[ "\$(wc -l < "$BATS_TEST_TMPDIR/asdf-calls")" -le 20 ] || exit 1
+case "\$1 \$2" in
+  "plugin list") [ -n "\${NO_PLUGIN-}" ] || echo nodejs ;;
+  "which node") [ "\$PWD" = "\$HOME" ] && [ -x "$BATS_TEST_TMPDIR/home-node" ] && echo "\${WHICH_NODE:-$BATS_TEST_TMPDIR/home-node}" ;;
+esac
+exit 0
+SH
   # The asdf shim for an uninstalled pin.
   printf '#!/bin/sh\necho "shim $*"\necho "No version is set for command node" >&2\nexit "${SHIM_EXIT:-126}"\n' \
     > "$BATS_TEST_TMPDIR/shimbin/node"
   chmod +x "$BATS_TEST_TMPDIR/home-node" "$BATS_TEST_TMPDIR/asdfbin/asdf" "$BATS_TEST_TMPDIR/shimbin/node" "$WRAP/node"
 
   BASE="/usr/bin:/bin"
+  # The tools the wrapper itself needs and nothing else, for a PATH with no node anywhere.
+  mkdir -p "$BATS_TEST_TMPDIR/tools"
+  for t in sh mkdir date; do ln -s "$(command -v $t)" "$BATS_TEST_TMPDIR/tools/$t"; done
 }
 
 # Run the wrapper by absolute path, as a hook finds it, in a pinned repo's cwd,
@@ -73,14 +87,14 @@ hook() {
 }
 
 @test "no other node: exit 127, one stderr line, empty stdout, and a log line only in plugin context" {
-  hook "$WRAP:$BASE" 127
+  hook "$WRAP:$BATS_TEST_TMPDIR/tools" 127
   [ "$status" -eq 127 ]
   [ -z "$output" ]
   [ "$stderr" = "claude-plugin-node: no node on PATH" ]
   [ ! -e "$LOG" ]
 
   export CLAUDE_PLUGIN_ROOT=/plugin
-  hook "$WRAP:$BASE" 127
+  hook "$WRAP:$BATS_TEST_TMPDIR/tools" 127
   [ "$status" -eq 127 ]
   [ -z "$output" ]
   [ "$(wc -l < "$LOG" | tr -d ' ')" -eq 1 ]
@@ -101,4 +115,21 @@ hook() {
   [ "$status" -eq 0 ]
   [ "$output" = "shim a b" ]
   [ "$stderr" = "No version is set for command node" ]
+}
+
+@test "asdf naming the wrapper itself (version system) falls through instead of looping" {
+  export CLAUDE_PLUGIN_ROOT=/plugin SHIM_EXIT=0 WHICH_NODE="$WRAP/node"
+  hook "$WRAP:$BATS_TEST_TMPDIR/asdfbin:$BATS_TEST_TMPDIR/shimbin:$BASE" 0
+  [ "$status" -eq 0 ]
+  [ "$output" = "shim a b" ]
+  [ "$(grep -c . "$BATS_TEST_TMPDIR/asdf-calls")" -le 3 ]
+}
+
+@test "an asdf without the nodejs plugin falls through and logs nothing" {
+  export CLAUDE_PLUGIN_ROOT=/plugin SHIM_EXIT=0 NO_PLUGIN=1
+  rm "$BATS_TEST_TMPDIR/home-node"
+  hook "$WRAP:$BATS_TEST_TMPDIR/asdfbin:$BATS_TEST_TMPDIR/shimbin:$BASE" 0
+  [ "$status" -eq 0 ]
+  [ "$output" = "shim a b" ]
+  [ ! -e "$LOG" ]
 }

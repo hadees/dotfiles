@@ -24,10 +24,13 @@ degraded() {
 
 if [ -n "${CLAUDE_PLUGIN_ROOT-}" ] && command -v asdf >/dev/null 2>&1; then
 	home_node=$(cd "$HOME" 2>/dev/null && asdf which node 2>/dev/null)
-	if [ -n "$home_node" ] && [ -f "$home_node" ] && [ -x "$home_node" ]; then
+	# With the version `system`, asdf names the first non-shim node on PATH,
+	# which is this script: exec-ing it would loop.
+	if [ -n "$home_node" ] && [ -f "$home_node" ] && [ -x "$home_node" ] && ! [ "$home_node" -ef "$self" ]; then
 		exec "$home_node" "$@"
 	fi
-	degraded home-default-unresolved
+	# Only a machine where asdf manages node has a home default to miss.
+	asdf plugin list 2>/dev/null | grep -qx nodejs && degraded home-default-unresolved
 fi
 
 oldifs=$IFS
