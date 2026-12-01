@@ -15,7 +15,9 @@ fills those two gaps and nothing else. The native path stays first: a
 `PreToolUse` hook (`postbox guard`) refuses a mail addressed to a single
 recipient who is a live session in the sender's own profile, and says which
 `SendMessage` name to use instead. Two or more recipients, or one in another
-profile, go through.
+profile, go through, and so does any mail from a session whose own command line
+(`ps -o args= -p $CLAUDE_PID`) disallows `SendMessage`, as an Ideas pane's does:
+the native path is closed to it.
 
 The server is `am` from mcp_agent_mail_rust, installed by `postbox install`
 as a **pinned, signature-verified release** — never the project's one-line
