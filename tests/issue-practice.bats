@@ -235,10 +235,10 @@ print(h.hexdigest())' "$SRC"
   [ "$output" = "forms: current issue-practice 1" ]
 }
 
-@test "labels: seven lines, three fields each, the signed names" {
+@test "labels: eight lines, three fields each, the signed names" {
   ip labels
   [ "$status" -eq 0 ]
-  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 7 ]
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 8 ]
   absent grep -q '^#' <<< "$output"
   names=
   while IFS="$TAB" read -r name colour desc rest; do
@@ -252,8 +252,8 @@ print(h.hexdigest())' "$SRC"
   done <<EOF
 $output
 EOF
-  [ "$names" = " agent-ready needs-human blocked parked ai:claude ai:gpt ai:gemini" ]
-  [ "$(grep -c "$TAB" "$SRC/labels.tsv")" -eq 7 ]
+  [ "$names" = " agent-ready needs-plan needs-human blocked parked ai:claude ai:gpt ai:gemini" ]
+  [ "$(grep -c "$TAB" "$SRC/labels.tsv")" -eq 8 ]
 }
 
 @test "labels check: its own output is current, with the allowed variations" {
@@ -285,7 +285,7 @@ EOF
   [ "$output" = "labels: missing blocked" ]
   ip labels check < /dev/null
   [ "$status" -eq 1 ]
-  [ "$output" = "labels: missing agent-ready needs-human blocked parked ai:claude ai:gpt ai:gemini" ]
+  [ "$output" = "labels: missing agent-ready needs-plan needs-human blocked parked ai:claude ai:gpt ai:gemini" ]
   sed 's/^parked.*$/parked/' "$BATS_TEST_TMPDIR/l" > "$BATS_TEST_TMPDIR/n"
   ip labels check < "$BATS_TEST_TMPDIR/n"
   [ "$status" -eq 1 ]
