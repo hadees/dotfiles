@@ -608,6 +608,15 @@ function claude() {
 				''|0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff]) unset CLAUDE_CODE_DISABLE_TERMINAL_TITLE;;
 			esac;
 		fi;
+		# Plugin hooks run a bare `node`, which asdf's shim fails on (exit 126)
+		# when the repo's .tool-versions pins a version that is not installed.
+		# Hooks inherit this PATH, so a wrapper first on it can run the home
+		# directory's node for them (claude-plugin-node.md); the Bash tool's
+		# PATH comes from the shell snapshot and the wrapper passes through
+		# there anyway. Only with asdf, so any other PATH is left untouched.
+		if (( $+commands[asdf] )) && [[ -x $HOME/.local/libexec/claude-plugin-node/node ]]; then
+			path=("$HOME/.local/libexec/claude-plugin-node" ${path:#"$HOME/.local/libexec/claude-plugin-node"});
+		fi;
 		exec command claude "$@";
 	)
 }

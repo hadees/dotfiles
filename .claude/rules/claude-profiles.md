@@ -208,6 +208,8 @@ that plants a healthy stub proxy; `tests/claude-proxy.bats` meets the lines.
 
 **The same block keeps the Needs You panel up.** `claude()` makes one call on an attended launch, `claude_tab_panel_ensure`, and `.zshrc` makes the same call in every interactive shell, so the first shell of an iTerm2 run starts the panel. It prints nothing and returns 0, testing in the calling shell only `$ITERM_SESSION_ID`, the `panel.installed` marker in `claude-tab`'s state directory and an executable `~/bin/claude-tab`; the rest runs in a background subshell off the terminal (`ztcp` has no connect timeout). It connects once to the marker's port (47600 if invalid) and ends if something listens; otherwise, or when `panel.reload` is owed, it mints the cookie as above and execs `claude-tab panel ensure` (`claude-tab-panel.md`). A wedged port costs each new shell one background process and two `panel.log` lines; `claude-tab panel status` names why.
 
+**The same block puts a `node` wrapper first on the session's `PATH`.** When `asdf` is a command and `~/.local/libexec/claude-plugin-node/node` is executable, `claude()` makes that directory the first `PATH` entry (any earlier occurrence removed), on every launch, attended or not; otherwise `PATH` is exactly what it was. Plugin hooks inherit it, so a hook's bare `node` runs the home default instead of an uninstalled repo pin that fails with exit 126 (`claude-plugin-node.md`). `tests/claude-profiles.bats` checks the entry, the byte-identical `PATH` without asdf or without the wrapper, and a nested launch.
+
 **Each profile must be logged in once** with `claude auth login`; credentials
 live in the macOS Keychain and cannot be copied between profiles — verified,
 copying `.claude.json` does not carry a session.

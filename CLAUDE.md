@@ -267,6 +267,7 @@ rule first.
 | `packages` | Brewfile and apt lists, the install scripts, `update()` |
 | `composed-identity-files` | ssh config fragments, `allowed_signers`, first-wins against last-wins |
 | `claude-profiles` | `claude()`, per-repo pins, the second-session question, agent stubs |
+| `claude-plugin-node` | the `node` wrapper first on a session's `PATH`: plugin hooks run the home node, not a repo's uninstalled pin; its degraded log |
 | `browser-routing` | `open-as`, `chrome-pairing`, the iTerm2 browser tab, Finicky |
 | `denyguard` | the Bash deny hook, what it cannot see, why it fails closed |
 | `publicguard` | the check on text bound for a public repository: checkers, the home rule, why an unreadable visibility refuses, the tally |

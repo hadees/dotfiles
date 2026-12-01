@@ -477,6 +477,62 @@ PY
   [ "$output" = 'SUB=1h MAIN=1h MATCH=^(work-|unstick-)' ]
 }
 
+# A PATH with no asdf anywhere on it, wherever the real one lives: stubs, a
+# git that forwards to the real one, and the system dirs.
+bare_path() {
+  mkdir -p "$BATS_TEST_TMPDIR/tools"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$BATS_TEST_TMPDIR/tools/git"
+  chmod +x "$BATS_TEST_TMPDIR/tools/git"
+  echo "$BATS_TEST_TMPDIR/bin:$BATS_TEST_TMPDIR/tools:/usr/bin:/bin"
+}
+
+plugin_node_dir() {
+  PLUGIN_NODE_DIR="$HOME/.local/libexec/claude-plugin-node"
+  mkdir -p "$PLUGIN_NODE_DIR"
+  printf '#!/bin/sh\n' > "$PLUGIN_NODE_DIR/node"
+  chmod +x "$PLUGIN_NODE_DIR/node"
+}
+
+@test "claude: the plugin-node wrapper's directory goes first on PATH when asdf and the wrapper exist" {
+  plugin_node_dir
+  printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/asdf"
+  chmod +x "$BATS_TEST_TMPDIR/bin/asdf"
+  printf '#!/bin/sh\necho "$PATH"\n' > "$BATS_TEST_TMPDIR/bin/claude"
+  run zsh -c "source '$DOTFUNCTIONS'; claude"
+  [ "$status" -eq 0 ]
+  [ "${output%%:*}" = "$PLUGIN_NODE_DIR" ]
+}
+
+@test "claude: PATH is byte-identical when asdf is absent" {
+  plugin_node_dir
+  printf '#!/bin/sh\necho "$PATH"\n' > "$BATS_TEST_TMPDIR/bin/claude"
+  PATH="$(bare_path)"
+  run zsh -c "source '$DOTFUNCTIONS'; claude"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$PATH" ]
+}
+
+@test "claude: PATH is byte-identical when the plugin-node wrapper is absent" {
+  printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/asdf"
+  chmod +x "$BATS_TEST_TMPDIR/bin/asdf"
+  printf '#!/bin/sh\necho "$PATH"\n' > "$BATS_TEST_TMPDIR/bin/claude"
+  run zsh -c "source '$DOTFUNCTIONS'; claude"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$PATH" ]
+}
+
+@test "claude: a launch from inside a session leaves one occurrence of the plugin-node directory" {
+  plugin_node_dir
+  printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/asdf"
+  chmod +x "$BATS_TEST_TMPDIR/bin/asdf"
+  printf '#!/bin/sh\necho "$PATH"\n' > "$BATS_TEST_TMPDIR/bin/claude"
+  PATH="/usr/local/sbin:$PLUGIN_NODE_DIR:$PATH"
+  run zsh -c "source '$DOTFUNCTIONS'; claude"
+  [ "$status" -eq 0 ]
+  [ "${output%%:*}" = "$PLUGIN_NODE_DIR" ]
+  [ "$(printf '%s' "$output" | tr ':' '\n' | grep -cxF "$PLUGIN_NODE_DIR")" -eq 1 ]
+}
+
 @test "claude: an already-set cache TTL beats the default" {
   printf '#!/bin/sh\necho "SUB=${CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL-UNSET}"\n' \
     > "$BATS_TEST_TMPDIR/bin/claude"
