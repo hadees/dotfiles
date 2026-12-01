@@ -198,11 +198,11 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   claim. The registry layout (`sessions/<pid>.json`, its `name`) is observed, not an
   interface.
 - **The arguments** follow `--permission-mode` and come before `--agent`: `--disallowedTools
-  <deny list>`, then `--settings '{"crossSessionInbound":"refuse"}'`, then the seat note
-  joins the system prompt. The deny list is **one** argument, because `--disallowedTools`
-  is variadic and would take the prompt for a tool name; `--settings` after it is what
-  ends it. `git config claude-peer.pane-deny` replaces it (default
-  `Edit,NotebookEdit,SendMessage,ListAgents,Agent(work-sonnet),Agent(unstick-fable)`;
+  <deny list>`, then the seat note joins the system prompt (no `--settings`: the pane
+  receives messages from Lead and other sessions). The deny list is **one** argument,
+  because `--disallowedTools` is variadic and would take the prompt for a tool name;
+  `--append-system-prompt` after it is what ends it. `git config claude-peer.pane-deny` replaces it (default
+  `Edit,NotebookEdit,Agent(work-sonnet),Agent(unstick-fable)`;
   `none` passes no deny pair; a value that starts with `-` is said once and the default
   used). A context's `system:` text and the note are one `--append-system-prompt`, the
   text first, an empty line, then the note.
@@ -216,8 +216,9 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   in `claude-peer-ideas.md`),
   to finish with one `claude-peer queue add` (or `park` or `drop`), to write a `once`
   row to the approvals ledger for a go, and not to edit, commit, merge, dispatch
-  `work-sonnet`, message another session or write `claude-peer log` lines. The tools
-  that would do those are removed at launch; the note is the part no tool enforces.
+  `work-sonnet` or write `claude-peer log` lines; it may message Lead and other
+  repositories' sessions when the idea needs them, and they may message it. The tools
+  that would edit or dispatch are removed at launch; the note is the part no tool enforces.
 - **Drift.** When the session returns and before the `end` line, a worktree with a
   branch it did not have at start, a `HEAD` other than `pg_h0`, or a non-empty `git
   status --porcelain` writes a `note` `pane drift: <branch <name>|commits|dirty> in
