@@ -26,10 +26,16 @@ POSIX `sh`:
   processes, not to the Bash tool) and `asdf` on `PATH`, it runs the node
   `asdf which node` names from `$HOME`, with the caller's arguments, stdin and
   cwd. An `ASDF_NODEJS_VERSION` in the environment is honoured by asdf itself.
-- Otherwise, or when the home default does not resolve or is the wrapper
-  itself (asdf's version `system` names the first non-shim node on `PATH`),
-  it passes through to the next `node` on `PATH` (skipping itself by `-ef`), so project work keeps
+- Otherwise, or when the home default does not resolve, it passes through to
+  the next `node` on `PATH` (skipping itself by `-ef`), so project work keeps
   the repo's pin and still fails loudly when that pin is missing.
+- **The `system` loop is cut twice.** With the version `system`, asdf's shim
+  runs the first non-shim `node` on `PATH`, which is the wrapper. When asdf
+  names the wrapper as the home default, it runs the first node outside itself
+  and asdf's shims directory (`${ASDF_DATA_DIR:-~/.asdf}/shims`). A hook that
+  falls through to the shim carries `CLAUDE_PLUGIN_NODE_PASS=1`, and a wrapper
+  started with it takes that same shim-free scan without calling asdf. The
+  marker is set only in plugin context.
 - No other node at all: `claude-plugin-node: no node on PATH` on stderr, exit
   127. That is the only thing it ever prints; a hook's stdout becomes model
   context.

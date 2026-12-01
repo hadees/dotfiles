@@ -7,12 +7,18 @@
 # Plugin hook processes get CLAUDE_PLUGIN_ROOT; the Bash tool does not. With it
 # set and asdf present, run the node asdf resolves from $HOME. Anything else
 # passes through to the next node on PATH, so project work keeps its own pin.
+# asdf's version `system` makes its shim run the first non-shim node on PATH,
+# which is this script, so the shim's way back in is cut: a hook that falls
+# through to the shim carries CLAUDE_PLUGIN_NODE_PASS, and a wrapper started
+# with it, or told `system` by asdf, runs the first node outside this script and
+# asdf's shims directory, which is what `system` means.
 # Never writes to stdout (a hook's stdout becomes model context); stderr only
 # when there is no node at all. Degraded events go to
 # ${XDG_STATE_HOME:-$HOME/.local/state}/claude-plugin-node/degraded.log
 # (tab-separated: UTC time, reason, $PWD, $CLAUDE_PLUGIN_ROOT).
 
 self=$0
+shims=${ASDF_DATA_DIR:-$HOME/.asdf}/shims
 
 degraded() {
 	{
@@ -22,27 +28,41 @@ degraded() {
 	} >/dev/null 2>&1 || :
 }
 
-if [ -n "${CLAUDE_PLUGIN_ROOT-}" ] && command -v asdf >/dev/null 2>&1; then
+# Exec the first node on PATH that is not this script (nor, with $noshims set,
+# in asdf's shims directory); returns when there is none.
+scan() {
+	oldifs=$IFS
+	IFS=:
+	for dir in $PATH; do
+		if [ -n "$noshims" ] && [ "${dir:-.}" -ef "$shims" ]; then continue; fi
+		candidate=${dir:-.}/node
+		if [ -f "$candidate" ] && [ -x "$candidate" ] && ! [ "$candidate" -ef "$self" ]; then
+			IFS=$oldifs
+			exec "$candidate" "$@"
+		fi
+	done
+	IFS=$oldifs
+}
+
+noshims=
+if [ -n "${CLAUDE_PLUGIN_NODE_PASS-}" ]; then
+	noshims=1
+elif [ -n "${CLAUDE_PLUGIN_ROOT-}" ] && command -v asdf >/dev/null 2>&1; then
 	home_node=$(cd "$HOME" 2>/dev/null && asdf which node 2>/dev/null)
-	# With the version `system`, asdf names the first non-shim node on PATH,
-	# which is this script: exec-ing it would loop.
-	if [ -n "$home_node" ] && [ -f "$home_node" ] && [ -x "$home_node" ] && ! [ "$home_node" -ef "$self" ]; then
-		exec "$home_node" "$@"
+	if [ -n "$home_node" ] && [ -f "$home_node" ] && [ -x "$home_node" ]; then
+		if ! [ "$home_node" -ef "$self" ]; then
+			exec "$home_node" "$@"
+		fi
+		noshims=1
+	else
+		# Only a machine where asdf manages node has a home default to miss.
+		asdf plugin list 2>/dev/null | grep -qx nodejs && degraded home-default-unresolved
+		CLAUDE_PLUGIN_NODE_PASS=1
+		export CLAUDE_PLUGIN_NODE_PASS
 	fi
-	# Only a machine where asdf manages node has a home default to miss.
-	asdf plugin list 2>/dev/null | grep -qx nodejs && degraded home-default-unresolved
 fi
 
-oldifs=$IFS
-IFS=:
-for dir in $PATH; do
-	candidate=${dir:-.}/node
-	if [ -f "$candidate" ] && [ -x "$candidate" ] && ! [ "$candidate" -ef "$self" ]; then
-		IFS=$oldifs
-		exec "$candidate" "$@"
-	fi
-done
-IFS=$oldifs
+scan "$@"
 
 echo 'claude-plugin-node: no node on PATH' >&2
 [ -z "${CLAUDE_PLUGIN_ROOT-}" ] || degraded no-node-on-path
