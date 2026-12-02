@@ -16,23 +16,26 @@ repository's rules, never what was done to the branch. You orchestrate; it judge
      in `~/.claude-shared/topics/gpt-seats.md` for its model. No such agent
      (the proxy is not installed), a preflight that does not say ready, or a
      run that fails on ChatGPT quota: `cleanroom-opus`, and say so in one line.
+     The same when the repository's owner is kept off GPT: `git config
+     --get credential.https://github.com/<owner>.username` names its account,
+     and `git config --bool --get cleanroom.gpt.<account>` says `false`.
    - Written by GPT or Hermes: `cleanroom-opus`.
 3. Dispatch it with only: the target (`<owner>/<repo>#<n>`, or the branch and
-   its base), the head sha and a slug of its own (`<branch>-gpt`,
-   `<branch>-opus`). Never your account of the fixes, a diff summary
-   or the list of comments you addressed: that is what the clean room keeps
-   out.
+   its base), the head sha and a slug of its own: the branch with `/` as `-`,
+   then `-gpt` or `-opus`. Never your account of the fixes, a diff summary or
+   the list of comments you addressed: that is what the clean room keeps out.
    - When a miss would be costly (a migration, deletion or retention, access
      or permissions, anything a revert cannot undo), run `cleanroom-opus` on
      `model: "fable"`: as the reviewer when step 2 picked `cleanroom-opus`,
-     else as a second one on the same head, slug `<branch>-fable`, briefed
-     `report only` (one seat posts per round). Say so in one line. The operator may ask for it on any branch. This is the one Fable
+     else as a second one on the same head, slug ending `-fable`, briefed
+     `report only` (one seat posts per round). Say so in one line. The
+     operator may ask for it on any branch. This is the one Fable
      seat you start unasked (operator, 2026-12-01: "a way to bump it to fable
      when we think would really make a difference"); `review-fable` still
      waits to be named.
-4. Read each reply. Every one `DONE`: nothing is open; the loop ends, go on to the
-   repository's other merge reviews. `DONE_WITH_CONCERNS`: something is open.
-   `BLOCKED` or `NEEDS_CONTEXT`: read the report and act on it.
+4. Read each reply. Every one `DONE`: nothing is open; the loop ends, go on to
+   the repository's other merge reviews. `DONE_WITH_CONCERNS`: something is
+   open. `BLOCKED` or `NEEDS_CONTEXT`: read the report and act on it.
 5. Fix **everything** left open at once: every `FAIL` thread and every new
    finding, in one batch (one `work-sonnet` per independent piece, or
    yourself for a dependent chain). Never one fix per review.

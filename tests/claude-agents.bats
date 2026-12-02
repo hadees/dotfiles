@@ -499,7 +499,7 @@ raw_body() {
     [ -f "${d%/agents}/skills/cleanroom-review/SKILL.md.tmpl" ] || { echo "missing skill stub beside $d"; false; }
   done
   b="$(cat "$ROOT/.chezmoitemplates/claude-skills/cleanroom-review/SKILL.md")"
-  for p in 'name: cleanroom-review' 'cleanroom-opus' 'in one batch' 'model: "fable"' 'unstick-fable' 'Never your account' 'cleanroom-gpt' 'gpt-seats.md'; do
+  for p in 'name: cleanroom-review' 'cleanroom-opus' 'in one batch' 'model: "fable"' 'unstick-fable' 'Never your account' 'cleanroom-gpt' 'gpt-seats.md' 'cleanroom.gpt.<account>'; do
     grep -qF -- "$p" <<< "$b" || { echo "cleanroom-review: no '$p'"; false; }
   done
 }

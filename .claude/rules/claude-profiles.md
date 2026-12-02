@@ -53,7 +53,7 @@ names it as a review.
 `~/.claude-shared/skills/<name>`, which an overlay-owned profile links each
 skill at.
 A body shared by more than one seat lives in `.chezmoitemplates/claude-agent-bodies/`
-(today `planner.md`, taking `seatName`, which `plan-fable` invokes with
+(`cleanroom.md`, above, and `planner.md`, taking `seatName`, which `plan-fable` invokes with
 `{{ template "claude-agent-bodies/planner.md" (dict "seatName" "plan-fable") -}}`
 after its frontmatter, and `plan-gpt` the same with `"plan-gpt"`). The one
 difference between the two rendered bodies is a block between
