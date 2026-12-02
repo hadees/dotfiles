@@ -536,7 +536,7 @@ function claude() {
 		if (( ${argv[(I)(-h|--help|-v|--version)]} )); then
 			unset CLAUDE_CODEX_ROUTE CLAUDE_CODEX_REASON;
 		else
-			if (( $+functions[claude_proxy_decide] )) && claude_proxy_decide; then :; else reply=(direct helper-error ''); fi;
+			if (( $+functions[claude_proxy_decide] )) && claude_proxy_decide $dir; then :; else reply=(direct helper-error ''); fi;
 			export CLAUDE_CODEX_ROUTE=$reply[1] CLAUDE_CODEX_REASON=$reply[2];
 			case $reply[1] in
 				routed)
@@ -659,19 +659,23 @@ function claude_proxy_probe() {
 # The decision for a NEW launch, as the array reply=(route reason endpoint).
 # route is routed|direct|external; reason is healthy, opt-out, not-installed,
 # missing-curl, unreachable, unexpected-health, external-base-url,
-# external-provider, credential-override or invalid-mode (a failing helper is
-# claude()'s own helper-error). endpoint is the loopback URL when routed, the
-# caller's own when external (never printed: it may carry a credential), else
-# empty. Precedence: an external route wins, even over the opt-out; then
-# CLAUDE_CODEX_PROXY=0; then an API key or auth token (left alone, so no
-# subscription routing); then unset, empty or 1 routes when the executable
-# exists and the health check passes. Returns 0, or 2 when a helper is gone.
-# Prints nothing and probes only when it has to.
+# external-provider, credential-override, invalid-mode or profile-off (a
+# failing helper is claude()'s own helper-error). endpoint is the loopback URL
+# when routed, the caller's own when external (never printed: it may carry a
+# credential), else empty. The optional first argument is the profile's config
+# directory: `git config --bool claude.<dir>.proxy` false (the `~` or the
+# absolute spelling, as claude_browser_alias reads its pin) keeps that profile
+# off the proxy for good. Precedence: an external route wins, even over the
+# opt-out; then that profile switch; then CLAUDE_CODEX_PROXY=0; then an API key
+# or auth token (left alone, so no subscription routing); then unset, empty or
+# 1 routes when the executable exists and the health check passes. Returns 0,
+# or 2 when a helper is gone. Prints nothing and probes only when it has to.
 function claude_proxy_decide() {
 	emulate -L zsh;
-	local REPLY;
+	local REPLY dir=${1%/};
 	(( $+functions[claude_proxy_probe] && $+functions[claude_proxy_external] )) || return 2;
 	if claude_proxy_external; then reply=(external $REPLY "${ANTHROPIC_BASE_URL-}"); return 0; fi;
+	if [[ -n $dir ]] && [[ "$(command git config --bool "claude.${dir/#$HOME/~}.proxy" 2>/dev/null)" == false || "$(command git config --bool "claude.$dir.proxy" 2>/dev/null)" == false ]]; then reply=(direct profile-off ''); return 0; fi;
 	if [[ ${CLAUDE_CODEX_PROXY-} == 0 ]]; then reply=(direct opt-out ''); return 0; fi;
 	if [[ -n ${ANTHROPIC_API_KEY-}${ANTHROPIC_AUTH_TOKEN-} ]]; then reply=(direct credential-override ''); return 0; fi;
 	case ${CLAUDE_CODEX_PROXY-} in ''|1) ;; *) reply=(direct invalid-mode ''); return 0;; esac;
@@ -695,7 +699,7 @@ function claude_proxy_session() {
 	if [[ -z $route$reason ]]; then reply=('' unmarked-session ''); return 0; fi;
 	case $route/$reason in
 		routed/healthy) (( ours && ! ext ));;
-		direct/(opt-out|not-installed|missing-curl|unreachable|unexpected-health|credential-override|invalid-mode|helper-error)) [[ -z $url ]] && (( ! ext ));;
+		direct/(opt-out|profile-off|not-installed|missing-curl|unreachable|unexpected-health|credential-override|invalid-mode|helper-error)) [[ -z $url ]] && (( ! ext ));;
 		external/external-(base-url|provider)) (( ext ));;
 		*) false;;
 	esac || { reply=('' state-mismatch ''); return 2; };
@@ -725,7 +729,8 @@ function claude_gpt_ready() {
 }
 
 # The one stderr line for a declined route, from the reason in claude_proxy_decide.
-# Prints nothing and returns 1 for healthy or an unknown reason.
+# Prints nothing and returns 1 for healthy, profile-off (a deliberate setting,
+# not a decline) or an unknown reason.
 function claude_proxy_notice() {
 	emulate -L zsh;
 	local why;
@@ -1155,7 +1160,8 @@ function claude-doctor() {
 		elif [[ -n ${CLAUDECODE-} ]]; then
 			px_scope=session; reply=('' unmarked-session '');
 		else
-			claude_proxy_decide || reply=(direct helper-error '');
+			# claude() passes no directory for a bare launch; so does this.
+			if [[ -n $bare ]]; then claude_proxy_decide; else claude_proxy_decide $dir; fi || reply=(direct helper-error '');
 		fi;
 		if [[ $reply[1] == routed ]]; then
 			if [[ $px_scope == session ]]; then claude_proxy_probe; else REPLY=ok; fi;
@@ -1165,6 +1171,7 @@ function claude-doctor() {
 			case $reply[1]/$reply[2] in
 				routed/*) [[ $REPLY == ok ]] && px_tail='; GPT route ready, authentication untested' || px_tail='; GPT unavailable';;
 				direct/opt-out) px_tail='; Remote Control direct launch; GPT unavailable';;
+				direct/profile-off) px_tail='; profile kept off the proxy; GPT unavailable';;
 				direct/*) px_tail='; GPT unavailable';;
 				external/*) px_tail='; GPT route unverified';;
 				*) px_tail='; unverified (not launched by the claude wrapper, or its state disagrees); GPT unavailable';;

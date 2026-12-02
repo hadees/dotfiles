@@ -202,7 +202,7 @@ Inside the launch subshell, `claude_proxy_decide` picks routed (the proxy on
 caller's own base URL, socket or provider, left alone), and exports
 `CLAUDE_CODEX_ROUTE` and `CLAUDE_CODEX_REASON` so the session knows how it
 started. `CLAUDE_CODEX_PROXY=0 claude` is the per-launch opt-out for Remote
-Control, which does not work through a custom base URL. A declined route prints
+Control, which does not work through a custom base URL. `git config --bool claude.<dir>.proxy false` (an overlay's, per profile) keeps a profile direct for good, reason `profile-off`, without the stderr line. A declined route prints
 one stderr line, only on an attended launch and only to somebody who opted in
 (the executable exists or `CLAUDE_CODEX_PROXY` is set; `not-installed` is never
 said; `git config claude.proxy-check false` silences it). It never fails the

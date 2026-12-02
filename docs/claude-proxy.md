@@ -109,14 +109,16 @@ decision (`claude_proxy_decide`) is made afresh each time, in this order:
    `CLAUDE_CODEX_ROUTE=routed` marker comes with it (a parent session of ours
    launched this one); without the marker it is somebody's own proxy and is
    left alone.
-2. `CLAUDE_CODEX_PROXY=0` goes direct (**opt-out**) and drops an inherited
+2. A profile whose `claude.<dir>.proxy` is false goes direct, reason
+   `profile-off` (below).
+3. `CLAUDE_CODEX_PROXY=0` goes direct (**opt-out**) and drops an inherited
    loopback URL.
-3. `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` set: direct, reason
+4. `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` set: direct, reason
    `credential-override`, credentials untouched. The wrapper never sets
    either; they would break the subscription route.
-4. Any `CLAUDE_CODEX_PROXY` value other than unset, empty, `0` or `1` goes
+5. Any `CLAUDE_CODEX_PROXY` value other than unset, empty, `0` or `1` goes
    direct (`invalid-mode`).
-5. Otherwise it routes when `~/.cargo/bin/claude-codex` is executable and
+6. Otherwise it routes when `~/.cargo/bin/claude-codex` is executable and
    `GET http://127.0.0.1:18765/healthz` answers `200` with `{"ok":true}`.
    The probe is `command curl -q --noproxy '*'` with one-second connect and
    total limits, no redirects and no credentials. No executable is
@@ -154,6 +156,16 @@ the only moment the route changes: a daemon that dies later leaves the
 session routed with its health unavailable, and one that recovers does not
 turn a direct session into a routed one.
 
+**A profile can be kept off the proxy.** `git config --bool claude.<dir>.proxy
+false`, keyed by the profile's config directory the way `claude.<dir>.browser`
+is (`~/.claude-<name>` or the absolute path), makes every launch of that profile
+direct with reason `profile-off`, so a `gpt-*` agent can never reach OpenAI from
+it. An overlay sets it per profile, as machine-local config. It outranks the
+opt-out but not a caller's own external route, prints no stderr line (it is a
+setting, not a failure), and `claude_gpt_ready` answers
+`GPT_ROUTE_UNAVAILABLE reason=profile-off`. GPT agents are then unavailable in
+that profile, and the `cleanroom-review` skill falls back to `cleanroom-opus`.
+
 **Remote Control** needs a direct launch, the one accepted difference: start
 it with `CLAUDE_CODEX_PROXY=0 claude`. The line above says why GPT agents are
 absent from that session.
@@ -164,7 +176,7 @@ with `emulate -L zsh`):
 | Helper | Does |
 | --- | --- |
 | `claude_proxy_probe` | Sets `REPLY` to `ok`, `missing-curl`, `unreachable` or `unexpected-health`; returns 0 only for `ok`. |
-| `claude_proxy_decide` | Sets `reply=(route reason endpoint)` for a new launch; returns 2 when a helper it needs is gone. |
+| `claude_proxy_decide [DIR]` | Sets `reply=(route reason endpoint)` for a new launch of the profile in `DIR` (optional, read for `claude.<dir>.proxy`); returns 2 when a helper it needs is gone. |
 | `claude_proxy_session` | Reads the markers and the actual environment of the running session into the same array, never probing and never deciding. No markers is `unmarked-session` (route empty, returns 0); markers the environment contradicts are `state-mismatch` (route empty, returns 2). |
 | `claude_gpt_ready MODEL` | Preflight for a `gpt-*` agent, from `claude_proxy_session` plus a probe. Prints `GPT_ROUTE_READY model=<id> auth=untested`, `GPT_ROUTE_UNAVAILABLE reason=<reason>` or `GPT_ROUTE_ERROR reason=invalid-model|helper-error`; returns 0, 1 or 2. Ready means routed and answering, not logged in or within quota. |
 | `claude_proxy_external`, `claude_proxy_notice` | The external test shared by the two decisions, and the stderr line above. |
