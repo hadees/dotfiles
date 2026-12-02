@@ -46,13 +46,14 @@ loads (the five questions in its body count what every later session carries); t
 dispatching session runs it before the pull request and before the merge, it never
 puts a question to the operator, and a repository uses it once its own `CLAUDE.md`
 names it as a review.
-`cleanroom-opus` is the clean-room reviewer; the `cleanroom-review` skill runs
-it before every merge. Skills deploy like the agents: one template in
+`cleanroom-opus` and `cleanroom-gpt` are one clean-room reviewer
+(`claude-agent-bodies/cleanroom.md`) on two model families, run by the
+`cleanroom-review` skill before every merge. Skills deploy like the agents: one template in
 `.chezmoitemplates/claude-skills/`, one stub per profile's `skills/`, plus
 `~/.claude-shared/skills/<name>`, which an overlay-owned profile links each
 skill at.
 A body shared by more than one seat lives in `.chezmoitemplates/claude-agent-bodies/`
-(today `planner.md`, taking `seatName`, which `plan-fable` invokes with
+(`cleanroom.md`, above, and `planner.md`, taking `seatName`, which `plan-fable` invokes with
 `{{ template "claude-agent-bodies/planner.md" (dict "seatName" "plan-fable") -}}`
 after its frontmatter, and `plan-gpt` the same with `"plan-gpt"`). The one
 difference between the two rendered bodies is a block between
