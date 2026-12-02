@@ -1016,7 +1016,9 @@ clean tree. A `publicguard preflight` that does all of this is not built.
    tailnet; `tailnet-mount.<name>.*` if that tailnet serves a directory
    worth mounting; `tailnet-lan.<label>.gateway` for each LAN behind that
    tailnet's subnet router; a `workspace.<name>.dir` for each of that account's
-   projects you want reopened after a restart; Finicky rules.
+   projects you want reopened after a restart; Finicky rules;
+   `cleanroom.gpt.<account> = false` if that account's code must not go to
+   the GPT clean-room reviewer (unset, it goes wherever claude-codex runs).
    A profile other than the default lists the default directory's memory
    (`CLAUDE.md`, `CLAUDE.local.md`, `CLAUDE.work.md`, `rules/**`, as absolute
    paths) in `claudeMdExcludes` in its `settings.json`, except a file it
