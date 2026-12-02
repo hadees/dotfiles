@@ -246,7 +246,8 @@ publicguard's refusal hint keep reading `gh.<owner>.private-issues`:
 [claude "~/.claude-<name>"]
 	browser = <alias>
 	# Optional: never route this profile through claude-codex, so no GPT
-	# agent can run in it (docs/claude-proxy.md).
+	# agent can run in it (a caller's own external base URL or provider
+	# still outranks it; docs/claude-proxy.md).
 	proxy = false
 
 # Optional, per repo: a project whose own logins live in a Chrome profile of
@@ -1000,7 +1001,8 @@ clean tree. A `publicguard preflight` that does all of this is not built.
    and a `claude.<dir>.browser` alias so that profile's login page opens in
    the browser profile signed into that account, and `claude.<dir>.proxy =
    false` for a profile whose sessions must never reach a GPT model (it stops
-   every GPT agent in that profile); `claude.<owner>/<repo>.browser`
+   every GPT agent in that profile, bar a caller's own external route, which
+   outranks it: `docs/claude-proxy.md`); `claude.<owner>/<repo>.browser`
    for a repo whose pages live in a Chrome profile of their own); if that
    profile's `settings.json` carries a `permissions.deny` block, paste
    `denyguard settings`'s output into its `PreToolUse` array too, so Bash is

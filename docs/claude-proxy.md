@@ -144,8 +144,8 @@ claude: direct because proxy is unreachable; GPT agents unavailable in this sess
 claude: external base URL preserved; GPT routing is unverified in this session.
 ```
 
-(`missing-curl`, `unexpected-health`, `credential-override`, `invalid-mode`
-and `helper-error` have their own wording; an external provider says
+(`missing-curl`, `unexpected-health`, `credential-override`, `invalid-mode`,
+`helper-error` and `git-unreadable` have their own wording; an external provider says
 `external provider preserved`.) A routed launch prints nothing. Neither does a
 clone that never opted in: a line is printed only when
 `~/.cargo/bin/claude-codex` exists or `CLAUDE_CODEX_PROXY` is set (the opt-out
