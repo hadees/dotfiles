@@ -159,15 +159,19 @@ turn a direct session into a routed one.
 **A profile can be kept off the proxy.** `git config --bool claude.<dir>.proxy
 false`, keyed by the profile's config directory the way `claude.<dir>.browser`
 is (`~/.claude-<name>` or the absolute path), makes every launch of that profile
-direct with reason `profile-off`, so a `gpt-*` agent can never reach OpenAI from
-it. An overlay sets it per profile, as machine-local config. It outranks the
-opt-out but not a caller's own external route, prints no stderr line (it is a
-setting, not a failure), and `claude_gpt_ready` answers
-`GPT_ROUTE_UNAVAILABLE reason=profile-off`. A value git cannot read as a
-boolean fails closed the same way, and `claude-doctor` calls the pin INVALID.
-The directory is the profile's, or for a launch with no profile resolved the
-inherited `CLAUDE_CONFIG_DIR`, else `~/.claude`. GPT agents are unavailable
-there; the clean-room loop uses `cleanroom-opus`.
+direct with reason `profile-off`, so no `gpt-*` agent can reach OpenAI from it
+through this proxy. An overlay sets it per profile, as machine-local config. It
+outranks the opt-out but not a caller's own external route (an external base
+URL, socket or provider the caller set stays theirs, as the order above says),
+prints no stderr line (it is a setting, not a failure), and `claude_gpt_ready`
+answers `GPT_ROUTE_UNAVAILABLE reason=profile-off`. A value that exists and is
+no boolean fails closed the same way, and `claude-doctor` calls the pin
+INVALID. When git itself cannot answer (no git, an unreadable config) the
+launch is direct too, with reason `git-unreadable`, a stderr line to somebody
+who opted in, and a doctor note saying git config is unreadable. The directory
+is the profile's, or for a launch with no profile resolved the inherited
+`CLAUDE_CONFIG_DIR`, else `~/.claude`. GPT agents are unavailable there; the
+clean-room loop uses `cleanroom-opus`.
 
 **Remote Control** needs a direct launch, the one accepted difference: start
 it with `CLAUDE_CODEX_PROXY=0 claude`. The line above says why GPT agents are

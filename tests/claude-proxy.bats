@@ -250,6 +250,32 @@ not_probed() { [ ! -e "$BATS_TEST_TMPDIR/curl.args" ]; }
   not_probed
 }
 
+@test "profile-off: the doctor names an invalid pin once, even where the directory spells the same both ways" {
+  local other="$BATS_TEST_TMPDIR/elsewhere/.claude-z"
+  git config --file "$GIT_CONFIG_GLOBAL" "claude.$other.proxy" flase
+  doctor_line "export CLAUDE_PROFILE='$other'"
+  [[ "$proxy_line" == "proxy:   scope=next-launch mode=direct reason=profile-off; INVALID pin (claude.$other.proxy is no boolean)"* ]]
+  [ "$(grep -o 'INVALID pin' <<< "$proxy_line" | wc -l)" -eq 1 ]
+}
+
+@test "git-unreadable: no git or an unreadable config is direct with its own reason, not an INVALID pin" {
+  mkdir "$BATS_TEST_TMPDIR/nogit"
+  zrun 'PATH="'"$BATS_TEST_TMPDIR"'/nogit" claude_proxy_decide "$HOME/.claude-x"; print -r -- "rc=$? ${(j:|:)reply}"'
+  [ "${lines[0]}" = "rc=0 direct|git-unreadable|" ]
+  zrun 'CLAUDE_CODEX_ROUTE=direct CLAUDE_CODEX_REASON=git-unreadable; claude_proxy_session; print -r -- "${(j:|:)reply}"; claude_gpt_ready gpt-x'
+  [ "${lines[0]}" = "direct|git-unreadable|" ]
+  [ "${lines[1]}" = "GPT_ROUTE_UNAVAILABLE reason=git-unreadable" ]
+  zrun 'claude_proxy_notice git-unreadable'
+  [ "$output" = "claude: direct because git config could not be read for the proxy pin; GPT agents unavailable in this session." ]
+  # A git that fails on the pin's key only: the launch is direct, the doctor says unreadable.
+  mkdir "$BATS_TEST_TMPDIR/fakegit"
+  printf '#!/bin/sh\ncase "$*" in *claude.*.proxy*) exit 128;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$BATS_TEST_TMPDIR/fakegit/git"
+  chmod +x "$BATS_TEST_TMPDIR/fakegit/git"
+  doctor_line 'export PATH="'"$BATS_TEST_TMPDIR"'/fakegit:$PATH" CLAUDE_PROFILE="$HOME/.claude-x"'
+  [[ "$proxy_line" == "proxy:   scope=next-launch mode=direct reason=git-unreadable; git config unreadable for claude.~/.claude-x.proxy"* ]]
+  [[ "$proxy_line" != *INVALID* ]]
+}
+
 @test "profile-off: the session marker pair is accepted, and the preflight names the reason" {
   zrun 'CLAUDE_CODEX_ROUTE=direct CLAUDE_CODEX_REASON=profile-off; claude_proxy_session; print -r -- "rc=$? ${(j:|:)reply}"'
   [ "${lines[0]}" = "rc=0 direct|profile-off|" ]
