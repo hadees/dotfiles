@@ -1,6 +1,6 @@
 ---
 name: cleanroom-review
-description: Use it before merging any branch you built, and after you fix review comments on one: the clean-room review loop. Not a substitute for context-sonnet: a diff of loaded text gets both.
+description: Use it before merging any branch, and after you fix review comments on one: the clean-room review loop. Not a substitute for context-sonnet: a diff of loaded text gets both.
 ---
 
 # Clean-room review loop
@@ -17,7 +17,10 @@ never what was done to the branch. You orchestrate; it judges.
    the clean room keeps out.
    - Pass `model: "fable"` when a miss would be costly: a migration, deletion
      or retention, access or permissions, anything a revert cannot undo. Say
-     so in one line. The operator may ask for it on any branch.
+     so in one line. The operator may ask for it on any branch. This is the
+     one Fable seat you start unasked (operator, 2026-12-01: "a way to bump it
+     to fable when we think would really make a difference"); `review-fable`
+     still waits to be named.
 3. Read its reply. `DONE`: nothing is open; the loop ends, go on to the
    repository's other merge reviews. `DONE_WITH_CONCERNS`: something is open.
    `BLOCKED` or `NEEDS_CONTEXT`: read the report and act on it.

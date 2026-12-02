@@ -483,7 +483,7 @@ raw_body() {
   [ "$(fmval "$RENDERED/cleanroom-opus.md" model)" = opus ] || { echo "not on opus"; false; }
   ! grep -qw 'Agent' <<< "$(fmval "$RENDERED/cleanroom-opus.md" tools)" || { echo "reviewer can dispatch"; false; }
   b="$(body "$RENDERED/cleanroom-opus.md")"
-  for p in 'clean room' 'by execution' 'never one fix' 'resolveReviewThread' 'A thread a teammate opened' 'Never in the repository' 'never ask the operator' 'repo-relative' '.git/info/exclude'; do
+  for p in 'clean room' 'by execution' 'never one fix' 'resolveReviewThread' 'A thread a teammate opened' 'Never in the repository' 'never ask the operator' 'repo-relative' 'outside the repository' '.git/info/exclude'; do
     grep -qF -- "$p" <<< "$b" || { echo "cleanroom-opus: no '$p'"; false; }
   done
 }

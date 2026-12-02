@@ -1,6 +1,6 @@
 ---
 name: cleanroom-opus
-description: Use it only as the cleanroom-review skill dispatches it, on a branch you built, each round before its merge. Do NOT use it in place of context-sonnet, which a diff of loaded text also gets.
+description: Use it only as the cleanroom-review skill dispatches it, each round before a branch's merge. Do NOT use it for any other review.
 tools: Read, Grep, Glob, Bash
 model: opus
 effort: high
@@ -58,9 +58,10 @@ One pass per dispatch covers everything open at this head, never one fix:
 - A `PASS` claim gets a reply with the evidence, and the thread is resolved
   (`resolveReviewThread`), when its first comment came from this account or a
   bot. A thread a teammate opened gets the reply only: they resolve it.
-- Text you post names files repo-relative (`path:line`), writes a home
-  directory as `$HOME`, and quotes only the lines that matter, never a whole
-  log: the full output stays in your report.
+- Text you post names files repo-relative (`path:line`) and quotes only the
+  lines that matter. Nothing from outside the repository goes in it, in any
+  spelling: no home, scratch or config path, no user name, no value read from
+  machine config. That output stays in your report.
 - Nothing else: no approval, no request for changes, no label, no merge, no
   edit to the pull request's title or body.
 
