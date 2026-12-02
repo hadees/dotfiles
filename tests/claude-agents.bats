@@ -472,3 +472,29 @@ raw_body() {
     grep -qF -- "$p" <<< "$b" || { echo "context-sonnet: no '$p'"; false; }
   done
 }
+
+@test "cleanroom-opus renders in every stub directory, keeps a short description, and carries its method" {
+  local d b p
+  for d in "${STUB_DIRS[@]}"; do
+    [ -f "$d/cleanroom-opus.md.tmpl" ] || { echo "missing stub in $d"; false; }
+  done
+  d="$(fmval "$RENDERED/cleanroom-opus.md" description)"
+  [ "${#d}" -lt 400 ] || { echo "description is ${#d} characters"; false; }
+  [ "$(fmval "$RENDERED/cleanroom-opus.md" model)" = opus ] || { echo "not on opus"; false; }
+  ! grep -qw 'Agent' <<< "$(fmval "$RENDERED/cleanroom-opus.md" tools)" || { echo "reviewer can dispatch"; false; }
+  b="$(body "$RENDERED/cleanroom-opus.md")"
+  for p in 'clean room' 'by execution' 'never one fix' 'resolveReviewThread' 'A thread a teammate opened' 'Never in the repository' 'never ask the operator'; do
+    grep -qF -- "$p" <<< "$b" || { echo "cleanroom-opus: no '$p'"; false; }
+  done
+}
+
+@test "the cleanroom-review skill reaches every profile that has agents, and keeps its loop" {
+  local d b
+  for d in "${STUB_DIRS[@]}"; do
+    [ -f "${d%/agents}/skills/cleanroom-review/SKILL.md.tmpl" ] || { echo "missing skill stub beside $d"; false; }
+  done
+  b="$(cat "$ROOT/.chezmoitemplates/claude-skills/cleanroom-review/SKILL.md")"
+  for p in 'name: cleanroom-review' 'cleanroom-opus' 'in one batch' 'model: "fable"' 'unstick-fable' 'Never your account'; do
+    grep -qF -- "$p" <<< "$b" || { echo "cleanroom-review: no '$p'"; false; }
+  done
+}
