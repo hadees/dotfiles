@@ -482,6 +482,11 @@ raw_body() {
   [ "${#d}" -lt 400 ] || { echo "description is ${#d} characters"; false; }
   [ "$(fmval "$RENDERED/cleanroom-opus.md" model)" = opus ] || { echo "not on opus"; false; }
   ! grep -qw 'Agent' <<< "$(fmval "$RENDERED/cleanroom-opus.md" tools)" || { echo "reviewer can dispatch"; false; }
+  [ "$(body "$RENDERED/cleanroom-opus.md")" = "$(body "$RENDERED/cleanroom-gpt.md")" ] || { echo "the two clean-room seats differ"; false; }
+  [ "$(fmval "$RENDERED/cleanroom-gpt.md" model)" = gpt-6-astra ] || { echo "cleanroom-gpt is not on gpt-6-astra"; false; }
+  for d in "${STUB_DIRS[@]}"; do
+    [ -f "$d/cleanroom-gpt.md.tmpl" ] || { echo "missing cleanroom-gpt stub in $d"; false; }
+  done
   b="$(body "$RENDERED/cleanroom-opus.md")"
   for p in 'clean room' 'by execution' 'never one fix' 'resolveReviewThread' 'A thread a teammate opened' 'Never in the repository' 'never ask the operator' 'repo-relative' 'outside the repository' '.git/info/exclude'; do
     grep -qF -- "$p" <<< "$b" || { echo "cleanroom-opus: no '$p'"; false; }
@@ -494,7 +499,7 @@ raw_body() {
     [ -f "${d%/agents}/skills/cleanroom-review/SKILL.md.tmpl" ] || { echo "missing skill stub beside $d"; false; }
   done
   b="$(cat "$ROOT/.chezmoitemplates/claude-skills/cleanroom-review/SKILL.md")"
-  for p in 'name: cleanroom-review' 'cleanroom-opus' 'in one batch' 'model: "fable"' 'unstick-fable' 'Never your account'; do
+  for p in 'name: cleanroom-review' 'cleanroom-opus' 'in one batch' 'model: "fable"' 'unstick-fable' 'Never your account' 'cleanroom-gpt' 'claude_gpt_ready gpt-6-astra'; do
     grep -qF -- "$p" <<< "$b" || { echo "cleanroom-review: no '$p'"; false; }
   done
 }
