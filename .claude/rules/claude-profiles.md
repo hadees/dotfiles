@@ -21,7 +21,7 @@ Two profiles are deployed:
 | --- | --- | --- |
 | `~/.claude` | work (the default config dir; keeps the existing login, plugins, and session history) | `dot_claude/` here + the work overlay's `settings.json` and `CLAUDE.work.md` |
 | `~/.claude-hadees` | personal | `private_dot_claude-hadees/` here + the personal overlay's `settings.json` |
-| `~/.claude-shared` | memory imported by both (an index, `CLAUDE.md`, importing the always-loaded topics from `topics/` and listing the rest, which `shared-memory` adds by hook or a session reads on demand), plus the agent definitions an overlay-owned profile symlinks at | `dot_claude-shared/` here |
+| `~/.claude-shared` | memory imported by both (an index, `CLAUDE.md`, importing the always-loaded topics from `topics/` and listing the rest, which `shared-memory` adds by hook or a session reads on demand), plus the agent definitions and skills an overlay-owned profile symlinks at | `dot_claude-shared/` here |
 
 Overlays may add further profiles (mapping, pins, and config dir all their
 own); this repo neither knows nor cares which — with one exception that cost
@@ -48,7 +48,9 @@ puts a question to the operator, and a repository uses it once its own `CLAUDE.m
 names it as a review.
 `cleanroom-opus` is the clean-room reviewer; the `cleanroom-review` skill runs
 it before every merge. Skills deploy like the agents: one template in
-`.chezmoitemplates/claude-skills/`, one stub per profile's `skills/`.
+`.chezmoitemplates/claude-skills/`, one stub per profile's `skills/`, plus
+`~/.claude-shared/skills/<name>`, which an overlay-owned profile links each
+skill at.
 A body shared by more than one seat lives in `.chezmoitemplates/claude-agent-bodies/`
 (today `planner.md`, taking `seatName`, which `plan-fable` invokes with
 `{{ template "claude-agent-bodies/planner.md" (dict "seatName" "plan-fable") -}}`

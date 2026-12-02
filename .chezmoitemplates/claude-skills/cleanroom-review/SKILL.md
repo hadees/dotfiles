@@ -36,4 +36,5 @@ never what was done to the branch. You orchestrate; it judges.
 - On a pull request the reviewer posts its own findings, replies and
   resolutions. Do not resolve a thread it marked `FAIL`, or one a teammate
   opened.
-- A new commit voids the round: the next head is always reviewed whole.
+- A new commit of the branch's own voids the round, and the next head is
+  reviewed whole; merging the base in does not.
