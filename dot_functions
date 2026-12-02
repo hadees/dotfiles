@@ -536,7 +536,7 @@ function claude() {
 		if (( ${argv[(I)(-h|--help|-v|--version)]} )); then
 			unset CLAUDE_CODEX_ROUTE CLAUDE_CODEX_REASON;
 		else
-			if (( $+functions[claude_proxy_decide] )) && claude_proxy_decide $dir; then :; else reply=(direct helper-error ''); fi;
+			if (( $+functions[claude_proxy_decide] )) && claude_proxy_decide ${dir:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}; then :; else reply=(direct helper-error ''); fi;
 			export CLAUDE_CODEX_ROUTE=$reply[1] CLAUDE_CODEX_REASON=$reply[2];
 			case $reply[1] in
 				routed)
@@ -663,19 +663,26 @@ function claude_proxy_probe() {
 # failing helper is claude()'s own helper-error). endpoint is the loopback URL
 # when routed, the caller's own when external (never printed: it may carry a
 # credential), else empty. The optional first argument is the profile's config
-# directory: `git config --bool claude.<dir>.proxy` false (the `~` or the
-# absolute spelling, as claude_browser_alias reads its pin) keeps that profile
-# off the proxy for good. Precedence: an external route wins, even over the
+# directory: `git config --bool claude.<dir>.proxy` false, or a value that is
+# no boolean (the `~` or the absolute spelling, as claude_browser_alias reads
+# its pin), keeps that profile off the proxy for good. Precedence: an external route wins, even over the
 # opt-out; then that profile switch; then CLAUDE_CODEX_PROXY=0; then an API key
 # or auth token (left alone, so no subscription routing); then unset, empty or
 # 1 routes when the executable exists and the health check passes. Returns 0,
 # or 2 when a helper is gone. Prints nothing and probes only when it has to.
 function claude_proxy_decide() {
 	emulate -L zsh;
-	local REPLY dir=${1%/};
+	local REPLY dir=${1%/} key val rc;
 	(( $+functions[claude_proxy_probe] && $+functions[claude_proxy_external] )) || return 2;
 	if claude_proxy_external; then reply=(external $REPLY "${ANTHROPIC_BASE_URL-}"); return 0; fi;
-	if [[ -n $dir ]] && [[ "$(command git config --bool "claude.${dir/#$HOME/~}.proxy" 2>/dev/null)" == false || "$(command git config --bool "claude.$dir.proxy" 2>/dev/null)" == false ]]; then reply=(direct profile-off ''); return 0; fi;
+	# A value git cannot read as a boolean (rc 128, unset is 1) fails closed:
+	# the profile is off, and claude-doctor says the pin is INVALID.
+	if [[ -n $dir ]]; then
+		for key in "claude.${dir/#$HOME/~}.proxy" "claude.$dir.proxy"; do
+			val="$(command git config --bool "$key" 2>/dev/null)"; rc=$?;
+			if [[ $val == false ]] || (( rc >= 2 )); then reply=(direct profile-off ''); return 0; fi;
+		done;
+	fi;
 	if [[ ${CLAUDE_CODEX_PROXY-} == 0 ]]; then reply=(direct opt-out ''); return 0; fi;
 	if [[ -n ${ANTHROPIC_API_KEY-}${ANTHROPIC_AUTH_TOKEN-} ]]; then reply=(direct credential-override ''); return 0; fi;
 	case ${CLAUDE_CODEX_PROXY-} in ''|1) ;; *) reply=(direct invalid-mode ''); return 0;; esac;
@@ -1153,15 +1160,16 @@ function claude-doctor() {
 	# when the session is one (never re-decided, so a recovered daemon does not
 	# rewrite history), else a prediction for the next launch here.
 	local -a reply;
-	local px_scope=next-launch px_ver px_state px_tail='' px_health='' px_bin="$HOME/.cargo/bin/claude-codex";
+	local px_scope=next-launch px_ver px_state px_tail='' px_health='' px_bin="$HOME/.cargo/bin/claude-codex" pxdir=$dir pxkey;
+	[[ -n $bare ]] && pxdir=${CLAUDE_CONFIG_DIR:-$HOME/.claude};
 	if (( $+functions[claude_proxy_session] && $+functions[claude_proxy_decide] && $+functions[claude_proxy_probe] )); then
 		if [[ -n ${CLAUDE_CODEX_ROUTE-}${CLAUDE_CODEX_REASON-} ]]; then
 			px_scope=session; claude_proxy_session;
 		elif [[ -n ${CLAUDECODE-} ]]; then
 			px_scope=session; reply=('' unmarked-session '');
 		else
-			# claude() passes no directory for a bare launch; so does this.
-			if [[ -n $bare ]]; then claude_proxy_decide; else claude_proxy_decide $dir; fi || reply=(direct helper-error '');
+			# A bare launch runs in the inherited config dir, else the default.
+			claude_proxy_decide ${pxdir} || reply=(direct helper-error '');
 		fi;
 		if [[ $reply[1] == routed ]]; then
 			if [[ $px_scope == session ]]; then claude_proxy_probe; else REPLY=ok; fi;
@@ -1177,6 +1185,10 @@ function claude-doctor() {
 				*) px_tail='; unverified (not launched by the claude wrapper, or its state disagrees); GPT unavailable';;
 			esac;
 		fi;
+		for pxkey in "claude.${pxdir/#$HOME/~}.proxy" "claude.$pxdir.proxy"; do
+			command git config --bool "$pxkey" >/dev/null 2>&1;
+			(( $? >= 2 )) && px_tail+="; INVALID pin ($pxkey is no boolean) — read as false, the profile stays off the proxy";
+		done;
 		print -r -- "proxy:   scope=$px_scope mode=${reply[1]:-unknown} reason=$reply[2]$px_health$px_tail";
 	else
 		print -r -- "proxy:   unknown: the routing helpers are not defined (see defined: above)";

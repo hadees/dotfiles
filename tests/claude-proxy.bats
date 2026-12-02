@@ -227,6 +227,29 @@ not_probed() { [ ! -e "$BATS_TEST_TMPDIR/curl.args" ]; }
   [[ "$output" == *"ROUTE=routed REASON=healthy"* ]]
 }
 
+@test "profile-off: a bare launch uses the default dir, or the inherited CLAUDE_CONFIG_DIR" {
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude.proxy' false
+  zrun 'claude'
+  [[ "${lines[0]}" == "ROUTE=direct REASON=profile-off URL=UNSET" ]]
+  git config --file "$GIT_CONFIG_GLOBAL" --unset 'claude.~/.claude.proxy'
+  zrun 'claude'
+  [[ "${lines[0]}" == "ROUTE=routed REASON=healthy"* ]]
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude-x.proxy' false
+  zrun 'CLAUDE_CONFIG_DIR="$HOME/.claude-x" claude'
+  [[ "${lines[0]}" == "ROUTE=direct REASON=profile-off URL=UNSET" ]]
+}
+
+@test "profile-off: a value that is no boolean fails closed, and the doctor calls the pin INVALID" {
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude-x.proxy' flase
+  zrun 'claude_proxy_decide "$HOME/.claude-x"; print -r -- "rc=$? ${(j:|:)reply}"'
+  [ "${lines[0]}" = "rc=0 direct|profile-off|" ]
+  zrun 'CLAUDE_PROFILE="$HOME/.claude-x" claude'
+  [[ "${lines[0]}" == "ROUTE=direct REASON=profile-off URL=UNSET" ]]
+  doctor_line 'export CLAUDE_PROFILE="$HOME/.claude-x"'
+  [[ "$proxy_line" == "proxy:   scope=next-launch mode=direct reason=profile-off; INVALID pin (claude.~/.claude-x.proxy is no boolean)"* ]]
+  not_probed
+}
+
 @test "profile-off: the session marker pair is accepted, and the preflight names the reason" {
   zrun 'CLAUDE_CODEX_ROUTE=direct CLAUDE_CODEX_REASON=profile-off; claude_proxy_session; print -r -- "rc=$? ${(j:|:)reply}"'
   [ "${lines[0]}" = "rc=0 direct|profile-off|" ]

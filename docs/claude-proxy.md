@@ -163,8 +163,11 @@ direct with reason `profile-off`, so a `gpt-*` agent can never reach OpenAI from
 it. An overlay sets it per profile, as machine-local config. It outranks the
 opt-out but not a caller's own external route, prints no stderr line (it is a
 setting, not a failure), and `claude_gpt_ready` answers
-`GPT_ROUTE_UNAVAILABLE reason=profile-off`. GPT agents are then unavailable in
-that profile, and the `cleanroom-review` skill falls back to `cleanroom-opus`.
+`GPT_ROUTE_UNAVAILABLE reason=profile-off`. A value git cannot read as a
+boolean fails closed the same way, and `claude-doctor` calls the pin INVALID.
+The directory is the profile's, or for a launch with no profile resolved the
+inherited `CLAUDE_CONFIG_DIR`, else `~/.claude`. GPT agents are unavailable
+there; the clean-room loop uses `cleanroom-opus`.
 
 **Remote Control** needs a direct launch, the one accepted difference: start
 it with `CLAUDE_CODEX_PROXY=0 claude`. The line above says why GPT agents are
