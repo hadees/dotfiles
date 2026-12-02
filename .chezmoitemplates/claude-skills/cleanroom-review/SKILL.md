@@ -15,10 +15,11 @@ repository's rules, never what was done to the branch. You orchestrate; it judge
    - Written by Claude (the usual case): `cleanroom-gpt`, after the preflight
      in `~/.claude-shared/topics/gpt-seats.md` for its model. No such agent
      (the proxy is not installed), a preflight that does not say ready, or a
-     run that fails on ChatGPT quota: `cleanroom-opus`, and say so in one line.
-     The same when the repository's owner is kept off GPT: `git config
-     --get credential.https://github.com/<owner>.username` names its account,
-     and `git config --bool --get cleanroom.gpt.<account>` says `false`.
+     run that fails on authentication or a ChatGPT limit: `cleanroom-opus`,
+     and say so in one line. The same when the repository's owner is kept off
+     GPT: `git config --get credential.https://github.com/<owner>.username`,
+     the owner lowercased, names its account, and `git config --bool --get
+     cleanroom.gpt.<account>` says `false`.
    - Written by GPT or Hermes: `cleanroom-opus`.
 3. Dispatch it with only: the target (`<owner>/<repo>#<n>`, or the branch and
    its base), the head sha and a slug of its own: the branch with `/` as `-`,

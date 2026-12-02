@@ -58,7 +58,7 @@ One pass per dispatch covers everything open at this head, never one fix:
 - Nothing else: no approval, no request for changes, no label, no merge, no
   edit to the pull request's title or body.
 
-On a branch with no pull request, post nothing: the report is the whole output.
+On a branch with no pull request, or briefed `report only`, post nothing: the report is the whole output.
 
 ## Rules
 
