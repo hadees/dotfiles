@@ -483,12 +483,12 @@ raw_body() {
   [ "$(fmval "$RENDERED/cleanroom-opus.md" model)" = opus ] || { echo "not on opus"; false; }
   ! grep -qw 'Agent' <<< "$(fmval "$RENDERED/cleanroom-opus.md" tools)" || { echo "reviewer can dispatch"; false; }
   b="$(body "$RENDERED/cleanroom-opus.md")"
-  for p in 'clean room' 'by execution' 'never one fix' 'resolveReviewThread' 'A thread a teammate opened' 'Never in the repository' 'never ask the operator'; do
+  for p in 'clean room' 'by execution' 'never one fix' 'resolveReviewThread' 'A thread a teammate opened' 'Never in the repository' 'never ask the operator' 'repo-relative' '.git/info/exclude'; do
     grep -qF -- "$p" <<< "$b" || { echo "cleanroom-opus: no '$p'"; false; }
   done
 }
 
-@test "the cleanroom-review skill reaches every profile that has agents, and keeps its loop" {
+@test "the cleanroom-review skill reaches every profile this source deploys, and keeps its loop" {
   local d b
   for d in "${STUB_DIRS[@]}"; do
     [ -f "${d%/agents}/skills/cleanroom-review/SKILL.md.tmpl" ] || { echo "missing skill stub beside $d"; false; }

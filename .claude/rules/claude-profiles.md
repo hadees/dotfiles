@@ -1,5 +1,6 @@
 ---
 paths:
+  - "**/.chezmoitemplates/claude-skills/**"
   - "**/dot_functions"
   - "**/dot_claude/**"
   - "**/dot_claude-shared/**"
@@ -45,14 +46,11 @@ loads (the five questions in its body count what every later session carries); t
 dispatching session runs it before the pull request and before the merge, it never
 puts a question to the operator, and a repository uses it once its own `CLAUDE.md`
 names it as a review.
-`cleanroom-opus` is the clean-room review every built branch gets before its
-merge, in a loop until it reports `DONE`, run by the `cleanroom-review` skill
-(`.chezmoitemplates/claude-skills/`, one stub per profile's `skills/`, like the
-agents; the first skill deployed this way): it is
-briefed with the target and never the fixer's account, proves verdicts by
-running things in its own worktree, and on a pull request is the one seat that
-writes to GitHub (inline findings, replies, resolving the threads it proves
-fixed, never one a teammate opened). The dispatcher may pass `model: "fable"`.
+`cleanroom-opus` is the clean-room reviewer and the `cleanroom-review` skill the
+loop that runs it before every merge; the skill is the first deployed like the
+agents, from `.chezmoitemplates/claude-skills/` through one stub per profile; an overlay-owned profile links each skill
+under its `skills/` at `~/.claude-shared/skills/<name>` (its `skills/` holds
+Claude Code's own synced skills, so the directory is not linked whole).
 A body shared by more than one seat lives in `.chezmoitemplates/claude-agent-bodies/`
 (today `planner.md`, taking `seatName`, which `plan-fable` invokes with
 `{{ template "claude-agent-bodies/planner.md" (dict "seatName" "plan-fable") -}}`

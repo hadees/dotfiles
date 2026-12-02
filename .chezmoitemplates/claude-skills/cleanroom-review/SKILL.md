@@ -1,6 +1,6 @@
 ---
 name: cleanroom-review
-description: Run the clean-room review loop on a branch you built, before its merge — a pull request or a branch with none. Use whenever a branch is ready for review, after you fix review comments, or when the operator asks for a clean-room review. It dispatches cleanroom-opus, fixes everything left open in one batch, and repeats until nothing is open. Do NOT use it on text-only reviews context-sonnet covers, or to merge.
+description: Use it before merging any branch you built, and after you fix review comments on one: the clean-room review loop. Not a substitute for context-sonnet: a diff of loaded text gets both.
 ---
 
 # Clean-room review loop
