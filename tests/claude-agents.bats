@@ -488,7 +488,7 @@ raw_body() {
     [ -f "$d/cleanroom-gpt.md.tmpl" ] || { echo "missing cleanroom-gpt stub in $d"; false; }
   done
   b="$(body "$RENDERED/cleanroom-opus.md")"
-  for p in 'clean room' 'by execution' 'never one fix' 'resolveReviewThread' 'A thread a teammate opened' 'Never in the repository' 'never ask the operator' 'repo-relative' 'outside the repository' '.git/info/exclude'; do
+  for p in 'clean room' 'by execution' 'never one fix' 'resolveReviewThread' 'A thread a teammate opened' 'Never in the repository' 'never ask the operator' 'repo-relative' 'outside the repository' '.git/info/exclude' 'briefed `report only`, post nothing'; do
     grep -qF -- "$p" <<< "$b" || { echo "cleanroom-opus: no '$p'"; false; }
   done
 }

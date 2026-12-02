@@ -16,7 +16,8 @@ repository's rules, never what was done to the branch. You orchestrate; it judge
      in `~/.claude-shared/topics/gpt-seats.md` for its model. No such agent
      (the proxy is not installed), a preflight that does not say ready, or a
      run that fails on authentication or a ChatGPT limit: `cleanroom-opus`,
-     and say so in one line. The same when the repository's owner is kept off
+     and say so in one line (a deliberate fallback for this reviewer, unlike the
+     planner seats in that topic). The same when the repository's owner is kept off
      GPT: `git config --get credential.https://github.com/<owner>.username`,
      the owner lowercased, names its account, and `git config --bool --get
      cleanroom.gpt.<account>` says `false`.
