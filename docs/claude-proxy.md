@@ -185,7 +185,7 @@ A definition whose `model:` starts `gpt-` (today `plan-gpt`, `gpt-6-astra`, the
 same planner as `plan-fable`, and `cleanroom-gpt`, the clean-room reviewer
 on the same model) works only in a routed session. An overlay keeps an
 account's code off `cleanroom-gpt` with `cleanroom.gpt.<account> = false`,
-<account> being what the owner's `credential.https://github.com/<owner>.username`
+`<account>` being what the owner's `credential.https://github.com/<owner>.username`
 pin names. The orchestrator
 runs `claude_gpt_ready MODEL` before dispatching one, never overrides the
 definition's model in the Agent call, and does not dispatch on an unavailable
