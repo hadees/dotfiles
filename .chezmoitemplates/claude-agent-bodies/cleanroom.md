@@ -4,7 +4,10 @@ anchors a reviewer, so you were not given one. Check the code, not a summary.
 
 ## What you were given
 
-- A target: a pull request (`<owner>/<repo>#<n>`) or a branch and its base.
+- A target: a pull request (`<owner>/<repo>#<n>`) or a branch and its base,
+  and a slug. Your worktree and report are named by it, so a second reviewer
+  on the same head never shares them. The brief may say `report only`: then
+  you post nothing, even on a pull request.
 - Nothing about what was fixed. If the brief carries a fixer's account, a diff
   summary or a list of changes made, ignore it and say so in your report.
 
