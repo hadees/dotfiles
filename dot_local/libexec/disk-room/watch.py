@@ -53,28 +53,38 @@ def _env_kb(name):
 
 
 def _measure(cfg):
-    """(free_kb, total_kb, uv_envs) with nothing written; uv_envs is '-' without a cache."""
-    free, total = _env_kb("DISK_ROOM_FREE_KB"), _env_kb("DISK_ROOM_TOTAL_KB")
+    """(free_kb, total_kb, uv_envs, why) with nothing written; uv_envs is '-' without a cache.
+
+    `why` is None for a reading a disk can give. Otherwise it says, with no path in it, why this is not
+    one: statvfs failed (free or total is then None), or the volume has no size or more free space than
+    size, which is what an automount point with nothing mounted on it answers. A disk with a size and
+    0 KB free is a reading: that is the full disk."""
+    free, total, why = _env_kb("DISK_ROOM_FREE_KB"), _env_kb("DISK_ROOM_TOTAL_KB"), None
     if free is None or total is None:
         try:
             st = os.statvfs(cfg.get("path") or _home())
-            real_free, real_total = st.f_bavail * st.f_frsize // 1024, st.f_blocks * st.f_frsize // 1024
-        except OSError:
-            real_free, real_total = 0, 0
-        free = real_free if free is None else free
-        total = real_total if total is None else total
+        except OSError as e:
+            why = errno.errorcode.get(e.errno or 0, "EIO")
+        else:
+            free = st.f_bavail * st.f_frsize // 1024 if free is None else free
+            total = st.f_blocks * st.f_frsize // 1024 if total is None else total
+    if why is None and (total <= 0 or free > total):
+        why = "%d KB free of %d KB" % (free, total)
     cache = os.environ.get("UV_CACHE_DIR") or os.path.join(
         os.environ.get("XDG_CACHE_HOME") or os.path.join(_home(), ".cache"), "uv")
     try:
         envs = str(len(os.listdir(os.path.join(cache, "environments-v2"))))
     except OSError:
         envs = "-"
-    return free, total, envs
+    return free, total, envs, why
 
 
 def _floor_kb(cfg, total):
+    """The floor in KB; None when it hangs on a total nobody could measure."""
     n = _num(cfg.get("floor-gb"), 0)
-    return n * GB if n else min(50 * GB, total // 20)
+    if n:
+        return n * GB
+    return min(50 * GB, total // 20) if total else None
 
 
 def _recover_gb(cfg):
@@ -112,7 +122,9 @@ def _last_state():
 
 
 def _gb(kb):
-    """GB for a message: one decimal under 10 GB, so a small volume does not read as 0 GB."""
+    """GB for a message: one decimal under 10 GB, so a small volume does not read as 0 GB; `?` unmeasured."""
+    if kb is None:
+        return "?"
     return "%.1f" % (kb / GB) if kb < 10 * GB else "%d" % (kb // GB)
 
 
@@ -189,7 +201,12 @@ def tick(argv):
             return 2
         now = int(argv[1])
     cfg = _config()
-    free, total, envs = _measure(cfg)
+    free, total, envs, why = _measure(cfg)
+    if why:
+        # Not a reading, so not a sample, a fall or a notice, and the repeat timer stays as it is.
+        # Nothing is written: `status` turns STALE, which is how a watch that cannot see shows.
+        print("disk-room: could not measure: %s" % why, file=sys.stderr)
+        return 0
     samples = _samples()
     last = _last_state()
     state, fell, window, floor = _decide(cfg, free, total, now, samples)
@@ -229,7 +246,8 @@ def status(argv):
         return 2
     now = int(time.time())
     cfg = _config()
-    _, total, envs_now = _measure(cfg)
+    _, total, envs_now, _ = _measure(cfg)
+    total = total or None  # no size is no total: the line reads `of ? GB`
     samples = _samples()
     if not samples:
         print("disk: never ticked (disk-room install)")

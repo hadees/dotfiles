@@ -228,6 +228,44 @@ notices() { wc -l < "$NOTIFIED" | tr -d ' '; }
   [ "$(grep -c 'could not write' <<< "$stderr")" = 2 ]
 }
 
+@test "a path that cannot be measured is no sample, no notice and no fall: one stderr line, state untouched" {
+  tick "$T0" 500 > /dev/null
+  cp "$STATE/state" "$BATS_TEST_TMPDIR/state.before"
+  git config --file "$GIT_CONFIG_GLOBAL" disk-room.path "$BATS_TEST_TMPDIR/not-mounted"
+  run -0 --separate-stderr "$DR" tick --at "$((T0 + 600))"
+  [ -z "$output" ]
+  [ "$stderr" = "disk-room: could not measure: ENOENT" ]
+  [ ! -e "$NOTIFIED" ]
+  [ "$(wc -l < "$STATE/samples.tsv" | tr -d ' ')" = 1 ]
+  cmp "$STATE/state" "$BATS_TEST_TMPDIR/state.before"
+}
+
+@test "a volume with no size, or more free than size, is not a reading; a sized disk with 0 KB free is one" {
+  tick "$T0" 500 > /dev/null
+  DISK_ROOM_FREE_KB=0 DISK_ROOM_TOTAL_KB=0 run -0 --separate-stderr "$DR" tick --at "$((T0 + 600))"
+  [ -z "$output" ]
+  [ "$stderr" = "disk-room: could not measure: 0 KB free of 0 KB" ]
+  DISK_ROOM_FREE_KB="$(kb 20)" DISK_ROOM_TOTAL_KB="$(kb 10)" run -0 --separate-stderr "$DR" tick --at "$((T0 + 900))"
+  [ -z "$output" ]
+  [ "$stderr" = "disk-room: could not measure: $(kb 20) KB free of $(kb 10) KB" ]
+  [ ! -e "$NOTIFIED" ]
+  [ "$(wc -l < "$STATE/samples.tsv" | tr -d ' ')" = 1 ]
+  DISK_ROOM_FREE_KB=0 DISK_ROOM_TOTAL_KB="$(kb 1000)" run -0 "$DR" tick --at "$((T0 + 1200))"
+  [ "$output" = "0.0 GB free, under the 50 GB floor." ]
+  [ "$(notices)" = 1 ]
+  [ "$(tail -n1 "$STATE/samples.tsv" | cut -f2)" = 0 ]
+}
+
+@test "status with a total nobody can measure reads ? GB, and the floor too unless disk-room.floor-gb sets it" {
+  tick "$T0" 40 > /dev/null
+  git config --file "$GIT_CONFIG_GLOBAL" disk-room.path "$BATS_TEST_TMPDIR/not-mounted"
+  run -0 "$DR" status
+  [[ "${lines[0]}" == "disk: STALE: 40 GB free of ? GB, LOW (floor ? GB), last tick"* ]]
+  git config --file "$GIT_CONFIG_GLOBAL" disk-room.floor-gb 200
+  run -0 "$DR" status
+  [[ "${lines[0]}" == "disk: STALE: 40 GB free of ? GB, LOW (floor 200 GB), last tick"* ]]
+}
+
 @test "order: on the first low tick the notifier runs before samples.tsv exists" {
   run -0 tick "$T0" 40
   [ "$(cat "$NOTIFIED.order")" = absent ]
