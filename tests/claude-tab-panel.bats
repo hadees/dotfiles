@@ -1411,3 +1411,73 @@ ensure_ready() {
   [ ! -e "$SD/panel.reload" ]
   [ ! -e "$SD/panel.installed" ]
 }
+
+# page_polled: the page's poll, as the Toolbelt makes it.
+page_polled() { curl -s --noproxy '*' -o /dev/null -H 'X-Claude-Tab: 1' "http://127.0.0.1:$port/snapshot.json"; }
+
+# stale_ready: ensure has started the server and registered once; a page that
+# polled would be stale after one second.
+stale_ready() {
+  ensure_ready
+  run sh "$CT" panel ensure
+  [ "$status" -eq 0 ]
+  [ "$(lines_of "$REG_LOG")" = 1 ]
+  git config --file "$GIT_CONFIG_GLOBAL" claude-tab.panel-stale-seconds 1
+}
+
+@test "ensure registers again for a page that polled and went quiet, once per ten minutes" {
+  stale_ready
+  page_polled
+  sleep 2
+  run sh "$CT" panel ensure
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(lines_of "$REG_LOG")" = 2 ]
+  [ -e "$SD/panel.reregister" ]
+  grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z claude-tab: page last polled [0-9]+s ago; registering again$' "$SD/panel.log"
+  [ "$(grep -c "registering again" "$SD/panel.log")" = 1 ]
+  run sh "$CT" panel ensure
+  [ "$(lines_of "$REG_LOG")" = 2 ]
+  python3 -I -c 'import os,sys; os.utime(sys.argv[1], (1000,) * 2)' "$SD/panel.reregister"
+  run sh "$CT" panel ensure
+  [ "$(lines_of "$REG_LOG")" = 3 ]
+}
+
+@test "ensure does not register again for a page that never polled" {
+  stale_ready
+  sleep 2
+  run sh "$CT" panel ensure
+  [ "$status" -eq 0 ]
+  [ "$(lines_of "$REG_LOG")" = 1 ]
+  [ ! -e "$SD/panel.reregister" ]
+}
+
+@test "ensure does not register again for a quiet page when panel-stale-seconds is 0, or without a fresh cookie" {
+  stale_ready
+  page_polled
+  sleep 2
+  git config --file "$GIT_CONFIG_GLOBAL" claude-tab.panel-stale-seconds 0
+  run sh "$CT" panel ensure
+  [ "$(lines_of "$REG_LOG")" = 1 ]
+  [ ! -e "$SD/panel.reregister" ]
+  git config --file "$GIT_CONFIG_GLOBAL" claude-tab.panel-stale-seconds 1
+  cookie stale
+  run sh "$CT" panel ensure
+  [ "$(lines_of "$REG_LOG")" = 1 ]
+  [ ! -e "$SD/panel.reregister" ]
+}
+
+@test "every line ensure and start leave in panel.log carries a UTC time" {
+  reg_stub
+  port=$(free_port)
+  git config --file "$GIT_CONFIG_GLOBAL" claude-tab.panel-port "$port"
+  export CLAUDE_TAB_PANEL_TICK=0.1 CLAUDE_TAB_PANEL_COOKIE_WAIT=0.01
+  SD=$HOME/.local/state/claude-tab
+  mkdir -p "$SD"
+  echo "$port" > "$SD/panel.installed"
+  run sh "$CT" panel ensure
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "panel on" "$SD/panel.log")" = 1 ]
+  grep -Fq "claude-tab: no fresh iTerm2 API cookie" "$SD/panel.log"
+  [ "$(grep -vc -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z claude-tab: ' "$SD/panel.log")" = 0 ]
+}
