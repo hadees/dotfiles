@@ -146,7 +146,9 @@ will not mention it.
 
 ## Commit signing
 
-Requires git ≥ 2.34. The configuration lives in `~/.gitconfig.local` from the
+Requires git ≥ 2.34. A mac with an on-disk signing key does not sign through
+1Password at all (`.claude/rules/git-identity.md`); the lines below are the
+1Password branch. The configuration lives in `~/.gitconfig.local` from the
 private overlay, never in the tracked `.gitconfig`:
 
 ```
@@ -162,8 +164,10 @@ identities are handled with `includeIf`, which is what this setup does.
 
 Two points that are easy to get wrong:
 
-- **`user.signingkey` must be the `.pub`**, not a private key and not a random
-  file. A private key there produces `error: Load key ...: invalid format`.
+- **`user.signingkey` must be the `.pub`** when the signer is `op-ssh-sign`,
+  not a private key and not a random file. A private key there produces
+  `error: Load key ...: invalid format`; for an on-disk key, set
+  `gpg.ssh.program` to `ssh-keygen` instead.
 - **`gpg.ssh.program` exists so that signing does not depend on
   `SSH_AUTH_SOCK`.** That is not a convenience note — it is why `op-ssh-sign`
   is an independent channel, and why agent health tells you nothing about

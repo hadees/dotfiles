@@ -74,7 +74,7 @@ by retrying blindly:
 | `failed to fill whole buffer` | 3 | app locked / approval not granted / app restarted | Unlock 1Password, approve the prompt, re-run the commit. No config change. |
 | `No SSH private key found for the specified public key` | 3 | `user.signingkey` names a `.pub` whose private half is not in the vault | Point `user.signingkey` at a `.pub` that matches a key item, or add the key to 1Password |
 | `signer: … NOT FOUND` from `git-doctor` | 3 | `gpg.ssh.program` path wrong, or no app (remote box) | Fix the path, or on a remote unset `commit.gpgsign` |
-| `error: Load key … invalid format` | 3 | `user.signingkey` points at a private key or a non-key file | It must be the `.pub` |
+| `error: Load key … invalid format` | 3 | `user.signingkey` points at a private key or a non-key file | It must be the `.pub`, or, for an on-disk key, set `gpg.ssh.program` to `ssh-keygen` |
 | `Permission denied (publickey)` on push | 2 | agent socket wrong/missing, or key not authorised on the forge | Check `agent:` in the doctor; unlock the app |
 | `account is not signed in` | 1 | CLI session lapsed | `op signin` |
 
@@ -97,6 +97,9 @@ off.** It is a transient unlock problem; disabling signing to get past it
 leaves the setting off and the next hundred commits unsigned.
 
 ## How signing is configured here
+
+A mac with an on-disk signing key does not sign through 1Password at all
+(`.claude/rules/git-identity.md`); the four lines below are the 1Password branch.
 
 Signing is **entirely machine-local** — the tracked `.gitconfig` does not
 enable it, so a fresh clone defaults to unsigned rather than failing on a

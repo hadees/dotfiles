@@ -183,6 +183,47 @@ per-repo `.git/config`), each with the hook's own arguments and stdin — for
 pre-push, the list of refs being pushed — the way to attach a machine-local
 check to a repo without tracking it, see below.
 
+#### An on-disk signing key (mac)
+
+A mac that should commit with no app, agent or unlock in the path signs with a
+key file instead of 1Password. Per account, once, on that mac:
+
+```bash
+K=~/.ssh/id_github_<account>_signing
+[ -e "$K" ] || [ -e "$K.pub" ] || /usr/bin/ssh-keygen -q -t ed25519 -N '' -C 'commit signing <YYYY-MM>' -f "$K"
+```
+
+The guard refuses to touch a key that exists: a second key under the same
+name would orphan the one GitHub already knows. The order matters:
+
+1. create the key (above);
+2. register `$K.pub` on the account as a **Signing Key** (Settings > SSH and
+   GPG keys > New SSH key > Key type), never as an Authentication Key, so a
+   copied key can sign and nothing else;
+3. confirm: `gh api users/<account>/ssh_signing_keys --jq '.[].key'` holds the
+   blob and `gh api users/<account>/keys --jq '.[].key'` does not;
+4. add the key as one more line in the overlay's signers fragment,
+   `<principal> namespaces="git" ssh-ed25519 <blob>`;
+5. `dotfiles`.
+
+A key that signs before it is registered makes commits that show Unverified.
+The key title is world-readable (GitHub lists an account's signing keys to
+anyone), so it names no machine.
+
+The overlay's gitconfig template picks the signer at apply time with
+chezmoi's `stat`: when the key file exists on a mac, `user.signingkey` is the
+private path and `gpg.ssh.program` is `/usr/bin/ssh-keygen`; otherwise
+`user.signingkey` is the `.pub` selector and the program is `op-ssh-sign`.
+Each identity file sets the program itself in both branches, because git's
+last include wins. `git-doctor`'s `key:` line says which one the cwd signs
+with.
+
+Rollback: move the key file aside and run `dotfiles`; the template falls back
+to 1Password. Retirement: delete the key on the account, add
+`valid-before="YYYYMMDD"` to its fragment line (do not delete the line), remove
+the two files, run `dotfiles`. GitHub keeps commits it already verified as
+verified.
+
 ### GitHub account per owner — the credential pins (load-bearing)
 
 ```gitconfig
@@ -1034,5 +1075,7 @@ clean tree. A `publicguard preflight` that does all of this is not built.
    wrapper resolves it, then `routes` to see the new account's projects take
    their column values and nothing else move.
 4. Once per machine: `gh auth login`, `claude auth login` in its profile,
-   `wrangler auth create <profile>`.
+   `wrangler auth create <profile>`; on a mac that should commit unattended,
+   also the account's on-disk signing key and its registration as a Signing
+   Key (see "An on-disk signing key (mac)" under Git identity).
 5. Nothing in the public repo changes.
