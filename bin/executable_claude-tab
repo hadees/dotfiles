@@ -1806,9 +1806,23 @@ def detach(log, argv):
         os.chdir("/")
         null = os.open(os.devnull, os.O_RDONLY)
         out = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        r, w = os.pipe()
+        if os.fork() == 0:
+            # the stamper: puts a UTC time in front of every line the server
+            # writes, a traceback's included; it ends when the server does
+            try:
+                os.dup2(null, 0)
+                os.dup2(null, 1)
+                os.dup2(null, 2)
+                os.close(w)
+                with os.fdopen(r, "rb") as src:
+                    for line in src:
+                        os.write(out, time.strftime("%Y-%m-%dT%H:%M:%SZ ", time.gmtime()).encode() + line)
+            finally:
+                os._exit(0)
         os.dup2(null, 0)
-        os.dup2(out, 1)
-        os.dup2(out, 2)
+        os.dup2(w, 1)
+        os.dup2(w, 2)
         os.closerange(3, 256)
         os.execv(argv[0], argv)
     finally:
@@ -2034,7 +2048,9 @@ cmd_panel_uninstall() {
 # start the server, in panel.reload, until a registration succeeds: a call that
 # starts it waits for a cookie (an iTerm2 restart has the wrapper minting one at
 # the same moment), a later call that finds the flag tries once with no wait.
-# Failures are one line each in panel.log.
+# Failures are one line each in panel.log, each with a UTC time in front. A page
+# that polled before and has been silent for longer than panel-stale-seconds
+# (default 300, 0 is off) owes a reload too: ensure_stale_page.
 cmd_panel_ensure() {
   en_dir=$(panel_dir)
   [ -e "$en_dir/panel.installed" ] || return 0
@@ -2051,13 +2067,52 @@ cmd_panel_ensure() {
   return 0
 }
 
+# panel_log <file> <text>: one line per line of text, a UTC time in front.
+panel_log() {
+  [ -n "$2" ] || return 0
+  printf '%s\n' "$2" | sed "s/^/$(date -u +%Y-%m-%dT%H:%M:%SZ) /" >> "$1"
+}
+
+# ensure_run <log> <command...>: stdout dropped, stderr into the log with times.
+ensure_run() {
+  er_log=$1
+  shift
+  er_err=$( ( "$@" ) 2>&1 >/dev/null )
+  er_rc=$?
+  panel_log "$er_log" "$er_err"
+  return "$er_rc"
+}
+
+# A live server whose page polled before and has been silent for longer than
+# panel-stale-seconds: register again, which reloads every open copy, at most
+# once per ten minutes (the mtime of panel.reregister). `polled` null is a hidden
+# Toolbelt or an unticked tool, not a dead page.
+ensure_stale_page() {
+  es_dir=$1
+  es_stale=$(git config --get claude-tab.panel-stale-seconds 2>/dev/null) || es_stale=''
+  case $es_stale in ''|*[!0-9]*) es_stale=300;; esac
+  es_polled=$(printf '%s\n' "$2" | sed -n 's/.*"polled": \([0-9]*\).*/\1/p')
+  [ "$es_stale" -gt 0 ] && [ -n "$es_polled" ] || return 0
+  es_age=$(( $(date +%s) - es_polled ))
+  [ "$es_age" -gt "$es_stale" ] || return 0
+  [ -z "$(find "$es_dir/panel.reregister" -mmin -10 2>/dev/null)" ] || return 0
+  ( api_cookie_env ) || return 0
+  : > "$es_dir/panel.reregister"
+  panel_log "$es_dir/panel.log" "claude-tab: page last polled ${es_age}s ago; registering again"
+  ensure_run "$es_dir/panel.log" cmd_panel_register --quiet || :
+}
+
 ensure_body() {
   eb_dir=$1
   eb_started=''
-  if ! panel_py fetch "$(panel_port)" /health >/dev/null 2>&1; then
-    ( cmd_panel_start ) >/dev/null 2>>"$eb_dir/panel.log" || return 0
+  if ! eb_health=$(panel_py fetch "$(panel_port)" /health 2>/dev/null); then
+    ensure_run "$eb_dir/panel.log" cmd_panel_start || return 0
     : > "$eb_dir/panel.reload"
     eb_started=1
+  fi
+  if [ -z "$eb_started" ] && [ ! -e "$eb_dir/panel.reload" ]; then
+    ensure_stale_page "$eb_dir" "$eb_health"
+    return 0
   fi
   [ -e "$eb_dir/panel.reload" ] || return 0
   if [ -n "$eb_started" ]; then
@@ -2069,7 +2124,7 @@ ensure_body() {
   else
     ( api_cookie_env ) || return 0
   fi
-  ( cmd_panel_register --quiet ) >/dev/null 2>>"$eb_dir/panel.log" || :
+  ensure_run "$eb_dir/panel.log" cmd_panel_register --quiet || :
 }
 
 cmd_panel() {
