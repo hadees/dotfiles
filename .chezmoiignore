@@ -63,6 +63,8 @@ bin/screen-heads-up
 bin/pane-sight
 bin/pane-read
 bin/pane-shot
+# peer-console types into the Console pane through the same API
+bin/peer-console
 # The needs-you page is served by claude-tab panel, which is macOS-only
 .local/share/claude-tab
 # The work board opens in iTerm2's browser and runs as a LaunchAgent: macOS-only

@@ -18,6 +18,8 @@ without asking the pane anything, `list` every nameable pane with its verdict,
 `status [--line]` what is missing. A name is a `claude-peer` slot, a session
 name, a `tabname` label, a pid or an iTerm2 session id. The calling session
 uses `pane-read` and `pane-shot` before asking the operator for a screenshot.
+The write half, typing into a pane, is not here: it is `peer-console`, a separate
+tool with its own rule.
 
 ## Why iTerm2's API and not AppleScript
 
