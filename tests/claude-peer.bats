@@ -6086,17 +6086,16 @@ fake_ideas_sessions() {
   export CLAUDE_CONFIG_DIR=$BATS_TEST_TMPDIR/cfg
 }
 
-@test "ideas seat: a Return start gets the deny list as one argument, then --settings, then the note" {
+@test "ideas seat: a Return start gets the deny list as one argument, then the note, and no --settings" {
   raw=$BATS_TEST_TMPDIR/raw
   FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane alpha
   press alpha ''
-  seat_n "$raw" 6
+  seat_n "$raw" 4
   [ "$(seat_args "$raw" | sed -n 1p)" = "A:--disallowedTools" ]
-  [ "$(seat_args "$raw" | sed -n 2p)" = "A:Edit,NotebookEdit,SendMessage,ListAgents,Agent(work-sonnet),Agent(unstick-fable)" ]
-  [ "$(seat_args "$raw" | sed -n 3p)" = "A:--settings" ]
-  [ "$(seat_args "$raw" | sed -n 4p)" = 'A:{"crossSessionInbound":"refuse"}' ]
-  [ "$(seat_args "$raw" | sed -n 5p)" = "A:--append-system-prompt" ]
-  note=$(seat_args "$raw" | sed -n 6p)
+  [ "$(seat_args "$raw" | sed -n 2p)" = "A:Edit,NotebookEdit,Agent(work-sonnet),Agent(unstick-fable)" ]
+  [ "$(seat_args "$raw" | sed -n 3p)" = "A:--append-system-prompt" ]
+  no grep -q -e '--settings' -e crossSessionInbound "$raw"
+  note=$(seat_args "$raw" | sed -n 4p)
   [[ "$note" == "A:Ideas seat. "* ]]
   [[ "$note" == *'/claude-reports/proj/idea-<slug>.md'* ]]
   [[ "$note" == *"claude-peer queue add --kind plan"* ]]
@@ -6106,10 +6105,14 @@ fake_ideas_sessions() {
   [[ "$note" == *"queue park|drop"* ]]
   [[ "$note" == *"the pane lists the operator's others"* ]]
   [[ "$note" == *"type /exit"* ]]
+  [[ "$note" == *"You may message the repository's Lead and other repositories' sessions"* ]]
+  [[ "$note" == *"Lead may message you"* ]]
+  [[ "$note" != *"not to be interrupted"* ]]
+  [[ "$note" != *"message another session"* ]]
   [[ "$note" != *"Your one aim"* ]]
   [[ "$note" != *"c brings it back"* ]]
   ! printf '%s' "$note" | grep -Eiw 'he|his|him|she|her'
-  [ "$(seat_args "$raw" | wc -l | tr -d ' ')" -eq 6 ]
+  [ "$(seat_args "$raw" | wc -l | tr -d ' ')" -eq 4 ]
 }
 
 @test "ideas seat: a typed task is still the last argument, after the seat's flags" {
@@ -6117,7 +6120,7 @@ fake_ideas_sessions() {
   FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane alpha
   run sh "$BIN" start alpha fix the thing
   [ "$status" -eq 0 ]
-  seat_n "$raw" 7
+  seat_n "$raw" 5
   [ "$(seat_args "$raw" | tail -1)" = "A:fix the thing" ]
   [ "$(seat_args "$raw" | grep -c '^A:--disallowedTools$')" -eq 1 ]
   [ "$(seat_args "$raw" | grep -c '^A:--append-system-prompt$')" -eq 1 ]
@@ -6129,7 +6132,7 @@ fake_ideas_sessions() {
   FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane alpha
   run sh "$BIN" start alpha --continue go on
   [ "$status" -eq 0 ]
-  seat_n "$raw" 10
+  seat_n "$raw" 8
   [ "$(seat_args "$raw" | sed -n 1,4p | tr '\n' ' ')" = "A:--continue A:--permission-mode A:auto A:--disallowedTools " ]
 }
 
@@ -6149,15 +6152,15 @@ fake_ideas_sessions() {
   FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane alpha
   hold_tty alpha
   press alpha ''
-  seat_n "$raw" 4
-  [ "$(seat_args "$raw" | sed -n 1p)" = "A:--settings" ]
+  seat_n "$raw" 2
+  [ "$(seat_args "$raw" | sed -n 1p)" = "A:--append-system-prompt" ]
   no grep -q disallowedTools "$raw"
   until_ok '[ "$(sh "$BIN" slots | cut -f2)" = waiting ]'
   git -C "$REPO" config claude-peer.pane-deny -x
   press alpha ''
   until_ok '[ "$(grep -c "^A:--disallowedTools\$" "$raw")" -eq 1 ]'
   [ "$(grep -c "claude-peer.pane-deny '-x' could read as a flag; ignored" "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 1 ]
-  grep -q '^A:Edit,NotebookEdit,SendMessage' "$raw"
+  grep -q '^A:Edit,NotebookEdit,Agent(work-sonnet)' "$raw"
 }
 
 @test "ideas seat: a context with system: gets one --append-system-prompt holding both, its text first" {
@@ -6821,15 +6824,15 @@ ISLHINT='n new idea, typed · q shell'
   hold_tty ideas
   pane_says ideas "$ISLHINT"
   typeline ideas ''
-  isl_n "$raw" 6
+  isl_n "$raw" 4
   [ "$(isl_args "$raw" | head -n 1)" = "A:--disallowedTools" ]
-  [ "$(isl_args "$raw" | wc -l | tr -d ' ')" -eq 6 ]
+  [ "$(isl_args "$raw" | wc -l | tr -d ' ')" -eq 4 ]
   no grep -q -e '--resume' "$raw"
   until_ok '[ "$(pane_count ideas "$ISLHINT")" -eq 2 ]'
   typeline ideas n
   pane_says ideas 'Idea: '
   typeline ideas 'a new thought'
-  isl_n "$raw" 13
+  isl_n "$raw" 9
   [ "$(isl_args "$raw" | tail -n 1)" = "A:a new thought" ]
 }
 
@@ -6841,10 +6844,10 @@ ISLHINT='n new idea, typed · q shell'
   FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane ideas
   pane_says ideas "$ISLHINT"
   typeline ideas 2
-  isl_n "$raw" 8
+  isl_n "$raw" 6
   [ "$(isl_args "$raw" | sed -n 1,2p | tr '\n' ' ')" = "A:--resume A:s-1 " ]
   [ "$(isl_args "$raw" | sed -n 3p)" = "A:--disallowedTools" ]
-  [ "$(isl_args "$raw" | wc -l | tr -d ' ')" -eq 8 ]
+  [ "$(isl_args "$raw" | wc -l | tr -d ' ')" -eq 6 ]
   no grep -q -e '--model' "$raw"
 }
 
@@ -6855,12 +6858,12 @@ ISLHINT='n new idea, typed · q shell'
   hold_tty ideas
   pane_says ideas "$ISLHINT"
   typeline ideas 2
-  isl_n "$raw" 7
+  isl_n "$raw" 5
   no grep -q -e '--resume' "$raw"
   [ "$(isl_args "$raw" | tail -n 1)" = "A:Continue this idea. Its file is $FB: read it first, then run claude-peer queue shape $FB so this session is the one the pane's list brings back, and carry on from its Open and Next." ]
   until_ok '[ "$(pane_count ideas "$ISLHINT")" -eq 2 ]'
   typeline ideas 3
-  isl_n "$raw" 14
+  isl_n "$raw" 10
   [[ "$(isl_args "$raw" | tail -n 1)" == "A:Continue this idea. Its file is $FA: read it first, then run claude-peer queue shape $FA "* ]]
   no grep -q -e '--resume' "$raw"
 }
@@ -7014,7 +7017,7 @@ dup_ask() {
   pane_says ideas 'Return starts the new idea · 1 or r resumes it: '
   [ "$(shell_runs)" -eq 0 ]
   typeline ideas ''
-  isl_n "$raw" 7
+  isl_n "$raw" 5
   grep -qF 'Earlier ideas the operator was shown and passed over for this one: Q3 (Rework the nightly backup rotation). Do not ask about them again.' "$raw"
   no grep -q -e '--resume' "$raw"
   until_ok '[ "$(pane_count ideas "$ISLHINT")" -eq 2 ]'
@@ -7048,7 +7051,7 @@ dup_ask() {
   pane_says ideas '  2  '
   grep -qE '^ *2  Nightly backup rotation for the archive \(shaping 12h\)$' "$BATS_TEST_TMPDIR/pane-ideas.out"
   typeline ideas 2
-  isl_n "$raw" 7
+  isl_n "$raw" 5
   [[ "$(isl_args "$raw" | tail -n 1)" == "A:Continue this idea. Its file is $FN"* ]]
   no grep -q -e '--resume' "$raw"
 }
@@ -7062,12 +7065,12 @@ dup_ask() {
   typeline ideas n
   pane_says ideas 'Idea: '
   typeline ideas 'a wholly different thought'
-  isl_n "$raw" 7
+  isl_n "$raw" 5
   [ "$(isl_args "$raw" | tail -n 1)" = "A:a wholly different thought" ]
   until_ok '[ "$(pane_count ideas "$ISLHINT")" -eq 2 ]'
   git config claude-peer.idea-match 0
   dup_ask ideas
-  isl_n "$raw" 14
+  isl_n "$raw" 10
   [ "$(isl_args "$raw" | tail -n 1)" = "A:nightly backup rotation" ]
   no grep -q 'You had this already: Rework' "$BATS_TEST_TMPDIR/pane-ideas.out"
 }
@@ -7103,7 +7106,7 @@ dup_ask() {
   pane_says ideas 'Return starts the new idea'
   run sh "$BIN" start ideas some other task
   until_ok '[ "$(shell_runs)" -eq 1 ]'
-  isl_n "$raw" 7
+  isl_n "$raw" 5
   [ "$(isl_args "$raw" | tail -n 1)" = "A:some other task" ]
   no grep -q 'Earlier ideas the operator was shown' "$raw"
   until_ok '[ "$(pane_count ideas "$ISLHINT")" -eq 2 ]'
@@ -7416,7 +7419,7 @@ qdisc() {
   pane_says ideas "$ISLHINT"
   grep -qE '^ 2  Show ideas by repository +· on GitHub +· ' "$BATS_TEST_TMPDIR/pane-ideas.out"
   typeline ideas 2
-  isl_n "$raw" 7
+  isl_n "$raw" 5
   no grep -q -e '--resume' "$raw"
   [ "$(isl_args "$raw" | tail -n 1)" = "A:Continue this idea from its Discussion octo/private#d1. Read it with discussions show octo/private#d1, start its idea file from it as the seat note says, and run claude-peer queue shape --ref octo/private#d1 <the idea file>." ]
 }
@@ -7425,8 +7428,8 @@ qdisc() {
   raw=$BATS_TEST_TMPDIR/raw
   FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane alpha
   press alpha ''
-  seat_n "$raw" 6
-  note=$(seat_args "$raw" | sed -n 6p)
+  seat_n "$raw" 4
+  note=$(seat_args "$raw" | sed -n 4p)
   new="posts the idea as a private GitHub Discussion where the repository's owner has turned that on, and prints the idea's card id and any earlier idea that reads like this one. Run it again after a turn that changed what the file decides, so the Discussion follows the file. The Discussion is in the owner's private repository and becomes public only when the operator says to publish this idea: tell them then that anyone will be able to read it and that an edit does not take it back, and on their yes run claude-peer queue publish <this card>. From then on queue shape edits the public text, so a published idea's file holds nothing about spend or payment, a home network, a person's identity, an account or an organisation, or the insides of a private repository, and no path under a home directory; when the idea cannot go on without one of those, tell the operator before you run queue shape again."
   [[ "$note" == *"so the pane's list can bring it back, $new For a line that starts \`similar\`"* ]]
   # with those sentences taken out, the old text is what is left

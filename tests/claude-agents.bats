@@ -80,7 +80,7 @@ has_heading() {
 # dot-directories, so every worktree's own `.chezmoitemplates` under
 # `.claude/worktrees` or `.worktrees` is loaded after the root's and replaces
 # it. `cat`, like `apply`, skips dot-directories and reads the root's alone.
-# plan-gpt is ignored unless claude-codex is installed in the sandbox HOME, so
+# plan-gpt and cleanroom-gpt are ignored unless claude-codex is installed in the sandbox HOME, so
 # an empty file stands in for it.
 setup_file() {
   command -v chezmoi > /dev/null 2>&1 || { echo "chezmoi is required: the lint reads the rendered definitions"; return 1; }
@@ -470,5 +470,36 @@ raw_body() {
   b="$(body "$RENDERED/context-sonnet.md")"
   for p in 'The five questions' 'moved and not trimmed' 'never ask the operator' 'REFRESH:' 'context-practice.md'; do
     grep -qF -- "$p" <<< "$b" || { echo "context-sonnet: no '$p'"; false; }
+  done
+}
+
+@test "cleanroom-opus renders in every stub directory, keeps a short description, and carries its method" {
+  local d b p
+  for d in "${STUB_DIRS[@]}"; do
+    [ -f "$d/cleanroom-opus.md.tmpl" ] || { echo "missing stub in $d"; false; }
+  done
+  d="$(fmval "$RENDERED/cleanroom-opus.md" description)"
+  [ "${#d}" -lt 400 ] || { echo "description is ${#d} characters"; false; }
+  [ "$(fmval "$RENDERED/cleanroom-opus.md" model)" = opus ] || { echo "not on opus"; false; }
+  ! grep -qw 'Agent' <<< "$(fmval "$RENDERED/cleanroom-opus.md" tools)" || { echo "reviewer can dispatch"; false; }
+  [ "$(body "$RENDERED/cleanroom-opus.md")" = "$(body "$RENDERED/cleanroom-gpt.md")" ] || { echo "the two clean-room seats differ"; false; }
+  [ "$(fmval "$RENDERED/cleanroom-gpt.md" model)" = gpt-6-astra ] || { echo "cleanroom-gpt is not on gpt-6-astra"; false; }
+  for d in "${STUB_DIRS[@]}"; do
+    [ -f "$d/cleanroom-gpt.md.tmpl" ] || { echo "missing cleanroom-gpt stub in $d"; false; }
+  done
+  b="$(body "$RENDERED/cleanroom-opus.md")"
+  for p in 'clean room' 'by execution' 'never one fix' 'resolveReviewThread' 'A thread a teammate opened' 'Never in the repository' 'never ask the operator' 'repo-relative' 'outside the repository' '.git/info/exclude' 'briefed `report only`, post nothing'; do
+    grep -qF -- "$p" <<< "$b" || { echo "cleanroom-opus: no '$p'"; false; }
+  done
+}
+
+@test "the cleanroom-review skill reaches every profile this source deploys, and keeps its loop" {
+  local d b
+  for d in "${STUB_DIRS[@]}"; do
+    [ -f "${d%/agents}/skills/cleanroom-review/SKILL.md.tmpl" ] || { echo "missing skill stub beside $d"; false; }
+  done
+  b="$(cat "$ROOT/.chezmoitemplates/claude-skills/cleanroom-review/SKILL.md")"
+  for p in 'name: cleanroom-review' 'cleanroom-opus' 'in one batch' 'model: "fable"' 'unstick-fable' 'Never your account' 'cleanroom-gpt' 'gpt-seats.md' 'cleanroom.gpt.<account>'; do
+    grep -qF -- "$p" <<< "$b" || { echo "cleanroom-review: no '$p'"; false; }
   done
 }

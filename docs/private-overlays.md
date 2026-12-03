@@ -245,6 +245,10 @@ publicguard's refusal hint keep reading `gh.<owner>.private-issues`:
 # above. Unpinned, Claude Code opens links in the system default browser.
 [claude "~/.claude-<name>"]
 	browser = <alias>
+	# Optional: never route this profile through claude-codex, so no GPT
+	# agent can run in it (a caller's own external base URL or provider
+	# still outranks it; docs/claude-proxy.md).
+	proxy = false
 
 # Optional, per repo: a project whose own logins live in a Chrome profile of
 # their own, whichever Claude profile runs it. Outranks the profile's pin.
@@ -995,7 +999,10 @@ clean tree. A `publicguard preflight` that does all of this is not built.
    `claude.profile.<account>` (plus a `claude.<owner>/<repo>.profile` pin for
    any single repo that should run under a different login than its owner's,
    and a `claude.<dir>.browser` alias so that profile's login page opens in
-   the browser profile signed into that account; `claude.<owner>/<repo>.browser`
+   the browser profile signed into that account, and `claude.<dir>.proxy =
+   false` for a profile whose sessions must never reach a GPT model (it stops
+   every GPT agent in that profile, bar a caller's own external route, which
+   outranks it: `docs/claude-proxy.md`); `claude.<owner>/<repo>.browser`
    for a repo whose pages live in a Chrome profile of their own); if that
    profile's `settings.json` carries a `permissions.deny` block, paste
    `denyguard settings`'s output into its `PreToolUse` array too, so Bash is
@@ -1009,7 +1016,9 @@ clean tree. A `publicguard preflight` that does all of this is not built.
    tailnet; `tailnet-mount.<name>.*` if that tailnet serves a directory
    worth mounting; `tailnet-lan.<label>.gateway` for each LAN behind that
    tailnet's subnet router; a `workspace.<name>.dir` for each of that account's
-   projects you want reopened after a restart; Finicky rules.
+   projects you want reopened after a restart; Finicky rules;
+   `cleanroom.gpt.<account> = false` if that account's code must not go to
+   the GPT clean-room reviewer (unset, it goes wherever claude-codex runs).
    A profile other than the default lists the default directory's memory
    (`CLAUDE.md`, `CLAUDE.local.md`, `CLAUDE.work.md`, `rules/**`, as absolute
    paths) in `claudeMdExcludes` in its `settings.json`, except a file it

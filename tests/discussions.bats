@@ -682,7 +682,7 @@ EOF
   mk repo octo private '{"on": false, "cats": [], "labels": []}'
   d setup -R octo/private
   [ "$status" -eq 1 ]
-  [ "$(sed -n 1,3p <<< "$output")" = "$(printf 'discussions: off\ncategories: ideas=missing plans=missing\nlabels: missing agent-ready needs-human blocked parked ai:claude ai:gpt ai:gemini')" ]
+  [ "$(sed -n 1,3p <<< "$output")" = "$(printf 'discussions: off\ncategories: ideas=missing plans=missing\nlabels: missing agent-ready needs-plan needs-human blocked parked ai:claude ai:gpt ai:gemini')" ]
   [[ "$output" == *'discussions: create a "Ideas" category (open-ended) in octo/private'"'"'s Discussions settings'* ]]
   [[ "$output" == *'discussions: create a "Plans" category (open-ended) in octo/private'"'"'s Discussions settings'* ]]
   # on with one category missing
@@ -706,7 +706,7 @@ print(json.dumps([l.rstrip("\n").split("\t") for l in sys.stdin if l.strip()]))'
   d setup -R octo/private --apply
   [ "$status" -eq 1 ]
   grep -q '^repo edit octo/private --enable-discussions$' "$GHSTUB/argv.log"
-  [ "$(grep -c '^label create ' "$GHSTUB/argv.log")" = "7" ]
+  [ "$(grep -c '^label create ' "$GHSTUB/argv.log")" = "8" ]
   grep -q '^label create parked --color c5def5 --description Kept, and deliberately not worked or decided now --force -R octo/private$' "$GHSTUB/argv.log"
   # on already: no repo edit
   : > "$GHSTUB/argv.log"

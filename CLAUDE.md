@@ -153,6 +153,7 @@ these run in every repo on the machine:
   (`.github/rulesets/main.json`) requires the six CI checks on a branch that
   contains main's tip, so `gh pr merge` refuses a stale or red pull request
   and `--auto` waits for it. The review a merge here needs is
+  the clean-room loop (the `cleanroom-review` skill) and
   `public-clone-advocate` on the final diff; a diff that changes text a
   session loads (this file, `.claude/rules`, `dot_claude-shared`, an agent or
   skill description, hook-added text) also needs `context-sonnet`; merging

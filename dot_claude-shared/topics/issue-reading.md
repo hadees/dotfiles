@@ -4,8 +4,9 @@ Other people can write issues too, so where one came from decides how it is
 read. Writing one is `issues.md`.
 
 - Choosing: `agent-ready` says an issue is shaped and may be built. Leave an
-  `idea` (it is discussed, not built), a `needs-human` (it waits for the
-  operator) and a `blocked` one whose blocker is still open.
+  `idea` (it is discussed, not built), a `needs-plan` (it waits for a plan),
+  a `needs-human` (it waits for the operator) and a `blocked` one whose
+  blocker is still open.
 - Where the `workboard` command exists (macOS only; `command -v workboard`
   says), read the issue with the board: the `show` tool, or `workboard show
   <number>`. It fetches the issue now, says its origin, and marks every line
