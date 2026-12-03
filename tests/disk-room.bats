@@ -72,11 +72,21 @@ notices() { wc -l < "$NOTIFIED" | tr -d ' '; }
   run -0 tick "$T0" 3 40
   [ -z "$output" ]
   run -0 tick "$((T0 + 300))" 1 40
-  [ "$output" = "1 GB free, under the 2 GB floor." ]
+  [ "$output" = "1.0 GB free, under the 2.0 GB floor." ]
   run -0 tick "$((T0 + 600))" 51 1000
   [ -z "$output" ]
   run -0 tick "$((T0 + 900))" 49 1000
   [ "$output" = "49 GB free, under the 50 GB floor." ]
+}
+
+@test "a volume under 20 GB reads in tenths, not 0 GB: 10 GB total, 0.5 GB floor" {
+  run -0 tick "$T0" 3 10
+  [ -z "$output" ]
+  DISK_ROOM_FREE_KB=$((300 * 1024)) DISK_ROOM_TOTAL_KB="$(kb 10)" run -0 "$DR" tick --at "$((T0 + 300))"
+  [ "$output" = "0.3 GB free, under the 0.5 GB floor." ]
+  [ "$(tail -n1 "$NOTIFIED")" = "Disk space|0.3 GB free, under the 0.5 GB floor." ]
+  DISK_ROOM_TOTAL_KB="$(kb 10)" run -0 "$DR" status
+  [[ "${lines[0]}" == "disk: STALE: 0.3 GB free of 10 GB, LOW (floor 0.5 GB), last tick"* ]]
 }
 
 @test "disk-room.floor-gb sets the floor" {
@@ -94,6 +104,16 @@ notices() { wc -l < "$NOTIFIED" | tr -d ' '; }
   run -0 tick "$((T0 + 7201))" 40
   [ "$(notices)" = 2 ]
   [ "$(wc -l < "$STATE/notices.tsv" | tr -d ' ')" = 2 ]
+}
+
+@test "a low that recovers and goes low again inside 120 minutes sends at once" {
+  tick "$T0" 40 > /dev/null
+  run -0 tick "$((T0 + 300))" 500
+  [ -z "$output" ]
+  run -0 tick "$((T0 + 600))" 40
+  [ "$(notices)" = 2 ]
+  run -0 tick "$((T0 + 900))" 40
+  [ "$(notices)" = 2 ]
 }
 
 @test "a different state sends at once" {

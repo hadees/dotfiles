@@ -105,6 +105,11 @@ def _last_state():
     return int(r[0]), r[1], int(r[2]), int(r[3]), int(r[4]), int(r[5]), r[6]
 
 
+def _gb(kb):
+    """GB for a message: one decimal under 10 GB, so a small volume does not read as 0 GB."""
+    return "%.1f" % (kb / GB) if kb < 10 * GB else "%d" % (kb // GB)
+
+
 def _hours(free, fell, window):
     return free / (fell / window) / 3600.0
 
@@ -127,9 +132,9 @@ def _decide(cfg, free, total, now, samples):
 
 def _message(state, free, floor, fell, window):
     if state == "low":
-        return "%d GB free, under the %d GB floor." % (free // GB, floor // GB)
-    return "Fell %d GB in %d min: full in about %d h at this rate. %d GB free." % (
-        round(fell / GB), round(window / 60), max(1, round(_hours(free, fell, window))), free // GB)
+        return "%s GB free, under the %s GB floor." % (_gb(free), _gb(floor))
+    return "Fell %d GB in %d min: full in about %d h at this rate. %s GB free." % (
+        round(fell / GB), round(window / 60), max(1, round(_hours(free, fell, window))), _gb(free))
 
 
 def _notify(cfg, title, message):
@@ -167,7 +172,7 @@ def _write(name, rows):
             os.unlink(path + ".tmp")
         except OSError:
             pass
-        print("disk-room: could not write %s: %s" % (name, errno.errorcode.get(e.errno, "EIO")), file=sys.stderr)
+        print("disk-room: could not write %s: %s" % (name, errno.errorcode.get(e.errno or 0, "EIO")), file=sys.stderr)
 
 
 def tick(argv):
@@ -184,7 +189,9 @@ def tick(argv):
     state, fell, window, floor = _decide(cfg, free, total, now, samples)
     notice_epoch, notice_state = (last[5], last[6]) if last else (0, "-")
     notice = None
-    if state != "ok":
+    if state == "ok":
+        notice_epoch, notice_state = 0, "-"  # a recovery: the next low is news again
+    else:
         message = _message(state, free, floor, fell, window)
         print(message)
         if state != notice_state or now - notice_epoch > _num(cfg.get("renotify-minutes"), 120) * 60:
@@ -222,13 +229,13 @@ def status(argv):
     last = _last_state()
     phrase = "steady"
     if last and last[1] == "low":
-        phrase = "LOW (floor %d GB)" % (_floor_kb(cfg, total) // GB)
+        phrase = "LOW (floor %s GB)" % _gb(_floor_kb(cfg, total))
     elif last and last[1] == "falling" and last[3] > 0 and last[4] > 0:
         phrase = "FALLING %d GB in %d min, full in about %d h" % (
             round(last[3] / GB), round(last[4] / 60), max(1, round(_hours(last[2], last[3], last[4]))))
     stale = "STALE: " if now - newest[0] > STALE_S else ""
-    print("disk: %s%d GB free of %d GB, %s, last tick %s ago" % (
-        stale, newest[1] // GB, total // GB, phrase, _age(now - newest[0])))
+    print("disk: %s%s GB free of %s GB, %s, last tick %s ago" % (
+        stale, _gb(newest[1]), _gb(total), phrase, _age(now - newest[0])))
     if newest[2] == "-":
         print("uv:   no uv cache")
     elif oldest is newest or not oldest[2].isdigit():
