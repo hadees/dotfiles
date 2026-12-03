@@ -161,11 +161,13 @@ these run in every repo on the machine:
   does. After a merge,
   Lead runs `dotfiles` itself to deploy it, unasked, with this checkout on
   `main` and pulled: `dotfiles` applies whatever branch the clone is on.
-- **Signing** is SSH-format through 1Password and machine-local: the
-  tracked `.gitconfig` never enables it. A signature that fails is nearly
-  always the app locked or an approval unanswered. Unlock, approve, retry
-  the same commit. Never commit unsigned, never turn `commit.gpgsign` off,
-  never set a repo-local identity or key.
+- **Signing** is SSH-format and machine-local: the tracked `.gitconfig` never
+  enables it. A Mac with an on-disk signing key (`git-doctor`'s `key:` line)
+  signs with no app and no unlock, so a signature that fails there is a fault
+  to report. Without that key the signer is 1Password, and a failure is
+  nearly always the app locked or an approval unanswered: unlock, approve,
+  retry the same commit. Never commit unsigned, never turn `commit.gpgsign`
+  off, never set a repo-local identity or key.
 
 `git-doctor` shows the gate's verdict and the signing state. `doctor` runs
 every `*-doctor`; run the relevant one before guessing at a routing
