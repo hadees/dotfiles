@@ -73,10 +73,16 @@ bin/workboard
 
 # A __pycache__ beside the work board's parts would be deployed from the working tree
 .local/libexec/workboard/__pycache__
+.local/libexec/disk-room/__pycache__
 
 {{ if or (ne .chezmoi.os "darwin") (ne .machineClass "mac") -}}
 # The work board's LaunchAgent is for the mac class on macOS only
 Library/LaunchAgents/local.workboard.plist
+{{ end -}}
+
+{{ if or (ne .chezmoi.os "darwin") (ne .machineClass "mac") -}}
+# The free-space watch's LaunchAgent is for the mac class on macOS only
+Library/LaunchAgents/local.disk-room.plist
 {{ end -}}
 
 {{ if or (ne .chezmoi.os "darwin") (ne .machineClass "mac") (not (stat (joinPath .chezmoi.homeDir ".cargo/bin/claude-codex"))) -}}
