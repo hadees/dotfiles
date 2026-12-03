@@ -4,11 +4,13 @@
   despite the `gpgsign` name. Which signer a machine uses is machine-local,
   and `git-doctor` names it in its `signing:`, `key:` and `signer:` lines.
   Decide by the `signer:` line and the `key:` line.
-- Signer `/usr/bin/ssh-keygen` and the key a file on disk (`key:` reads
+- Signer `ssh-keygen` (any path, or no `signer:` line: git then runs it from
+  `PATH`) and the key a file on disk (`key:` reads
   `private key on disk, loads with no passphrase`): no app, agent or unlock is
   in the path, so a signature that fails is a fault in the key or the config,
   never a lock, and nothing I unlock will clear it. That covers `does NOT load
-  unattended` (a passphrase, or a mode wider than 0600), `cannot read it`, and
+  unattended` (a passphrase, which only an attended commit can type, or a
+  mode wider than 0600), `cannot read it`, and
   an empty, truncated or non-key file (`git-doctor` may call it `public half
   only`). `Couldn't load public key` with `No such file or directory` means
   the key file is gone, or exists but is empty, truncated or not a key;
