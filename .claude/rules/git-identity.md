@@ -68,22 +68,14 @@ traces the same lookup for the cwd. Tests: `tests/git-ssh-pinned.bats`
 The WSL class keeps its `core.sshCommand = ssh.exe` — that ssh reads the
 Windows-side config, where these key paths mean nothing.
 
-**Transport on a mac.** The overlays rewrite `git@github-<account>:` to
-`https://<account>@github.com/`, and the plain `git@github.com:` and
-`ssh://git@github.com/` forms to `https://github.com/`, with
-`url.*.insteadOf`, mac class only. git then asks `git-credential-gh-user`,
-which serves the token for the username in the URL, or for the owner's pin
-when the URL has none, so an alias remote keeps its account even when its
-owner is unpinned. Why: a locked 1Password stopped fetch and push on
-2026-12-02, and the token is the one every `gh` call already uses, so no new
-secret exists. The clone's configured remote does not change, and
-`includeIf hasconfig:remote.*.url` matches that configured text (measured on
-git 2.56.0); the wrappers, the pre-commit gate and `routes` read it too, so
-identity and routing do not move. Hooks run for any transport and
-`publicguard` reads both URL shapes. `git-ssh-pinned` still serves every host
-that is not rewritten and every machine that is not a mac; gist remotes are
-not rewritten. `git-doctor`'s `rewrite:` line shows the URL git will really
-use. Rollback: remove the two `url` sections and run `dotfiles`.
+**Transport on a mac.** An overlay may rewrite `git@github-<account>:` and
+the plain `git@github.com:` forms to https with `url.*.insteadOf`, so
+`git-credential-gh-user` serves `gh`'s token and nothing waits on 1Password;
+without one, transport is ssh as above. The clone's configured remote does not
+change and `includeIf hasconfig:remote.*.url` still matches that text, so
+identity and routing do not move. The `gh:`/`github:` shorthands are not
+rewritten and stay on ssh. Setup and rollback: `docs/private-overlays.md`,
+"GitHub over https on a mac".
 
 On a machine without 1Password (e.g. a remote Linux box), nothing needs
 disabling — signing is simply never enabled there. To sign on a remote you

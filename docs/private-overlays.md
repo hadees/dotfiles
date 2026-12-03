@@ -300,8 +300,10 @@ owner has no pin. The second block is the same text in every overlay; a
 repeated value is harmless. The clone's configured remote does not change.
 
 Precondition: `gh auth login` for that account on that machine; `gh-doctor`'s
-`token:` line shows whether it is there. Check: `git remote get-url origin`
-prints the https form, and `git-doctor` prints a `rewrite:` line for the cwd.
+`token:` line shows whether it is there. Check: `git-doctor`'s `https:` line
+for the cwd (or `git remote get-url origin` printing an https URL). Remotes
+written with the `gh:` or `github:` shorthands stay on ssh: git rewrites a URL
+once, so use full URLs.
 Rollback: remove the `url` sections from the overlay and run `dotfiles`; git
 goes back to ssh through the 1Password agent.
 
