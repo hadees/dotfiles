@@ -97,11 +97,12 @@ Connection* button, models served over plain HTTP on the LAN, and per-model
 custom headers.
 
 The built-in model list is a data file, `Contents/Resources/ai-models.json`
-(`version` 4 in 3.7.7, 6 in 3.7.9): per model a vendor, an API type
+(`version` 4 in 3.7.7, 6 in 3.7.8 and 3.7.9, whose files are byte-identical):
+per model a vendor, an API type
 (`responses`, `anthropic`, `gemini`, `deepSeek`, `chatCompletions`,
 `appleIntelligence`), URL, context and
 response limits, feature list, an `economyModel` and, for some, reasoning
-efforts. 3.7.9 adds `gpt-6.1-terra`, `gemini-4-argon`, `claude-haiku-5-5` (now
+efforts. 3.7.8 adds `gpt-6.1-terra`, `gemini-4-argon`, `claude-haiku-5-5` (now
 the economy model of the Anthropic entries that named `claude-haiku-4-5`) and
 two xAI models, `grok-4.7` (marked recommended, its economy model `grok-4.3`)
 and `grok-4.3`. 3.7.8's release notes add that *Fetch Models* in the manual

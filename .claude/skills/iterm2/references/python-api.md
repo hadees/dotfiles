@@ -246,8 +246,10 @@ binary has nothing to check, so they are not in the manifest):
   line breaks a copy would not; approving a URL-load prompt after the script
   gave up waiting no longer loads the URL.
 
-3.7.8: tab groups nest one level deep, with matching Python API additions (the
-Python names were not read); see "Nested tab groups" in `session-status.md`.
+3.7.8: tab groups nest one level deep. Release notes: `create_tab_group` takes
+`parent=`, and a `TabGroup` has `parent_group_id` and `async_set_parent` (the
+package is not in the bundle, so these were not read off it); see "Nested tab
+groups" in `session-status.md`.
 
 ## LocalWriteOnlyProfile
 

@@ -96,8 +96,13 @@ mistake: 3.7.5 "was accidentally built without the bug fixes" listed under
 3.7.6, which followed the next day. A short-lived point release can be
 missing what its notes promise. 3.7.7 (built 2026-11-03), 3.7.8 (11-18) and
 3.7.9 (11-20) followed; 3.7.9's changelog lists one fix, a security hardening
-of replies sent back to programs. The 3.7.8 zip was not fetched, so what the
-bundle diff against 3.7.7 shows is not split between the two.
+of replies sent back to programs. The 3.7.7, 3.7.8 and 3.7.9 bundles were
+compared: everything this skill records as new since 3.7.7 is already in
+3.7.8. Between 3.7.8 and 3.7.9 `ai-models.json`, `imgcat`, the `.sdef` and
+`it2tip` are byte-identical, the `strings` of `it2` are the same, and the
+executable's differ, build-directory paths aside, by the build date and two
+method names, `stringByReplacingControlCharactersWithSpace` and
+`it_reportUnsafeControlCharacterSet`.
 
 Zip filenames underscore the dots (`3.6.11` becomes `iTerm2-3_6_11.zip`), and
 the nightly cask drops the `-nightly` suffix (`3_7_20260823`).
@@ -164,27 +169,44 @@ SUFeedURLForFinal    https://iterm2.com/appcasts/final_modern.xml
 SUFeedURLForTesting  https://iterm2.com/appcasts/testing_modern.xml
 ```
 
-At launch iTerm2 reads `CheckTestRelease` (user domain, default `NO`), picks
-one of those two, appends a random `?shard=N` for staged rollout, and writes
-the result into the **user-defaults `SUFeedURL`** that Sparkle actually reads.
-Sparkle's own automatic-check key is `SUEnableAutomaticChecks` (default
-`YES`). Both feed keys are checked by `scripts/verify.sh`.
+Since 3.7.8 iTerm2 hands Sparkle the feed through Sparkle 2's delegate method
+`feedURLString(for:)` (`sources/AppLaunch/iTermSoftwareUpdater.swift` at the
+upstream `v3.7.8beta1` and `v3.7.9` tags; the selector
+`feedURLStringForUpdater:` is in the executable). Each time Sparkle asks, it
+reads `CheckTestRelease` (user domain, default `NO`), picks one of those two
+keys and appends `?shard=N` for staged rollout. Nothing is stored. The
+`Info.plist` also has a plain `SUFeedURL`, equal to the final feed, which the
+source calls the fallback if that method returns nil. Sparkle's own
+automatic-check key is `SUEnableAutomaticChecks` (default `YES`). Both feed
+keys are checked by `scripts/verify.sh`.
+
+Through 3.7.7 it worked differently: at launch, and again whenever "Check for
+test releases" changed, iTerm2 wrote the chosen URL into the **user-defaults
+`SUFeedURL`** for its Sparkle 1.22.0 fork to read, and set
+`SUFeedAlternateAppNameKey` there too (`refreshSoftwareUpdateUserDefaults`,
+in 3.7.7's executable and in none later).
 
 Consequences worth remembering:
 
-- The user-domain `SUFeedURL` is an *output*. Setting it by hand is pointless;
-  it is rewritten at the next launch.
-- Toggling "Check for test releases" re-runs that immediately.
+- A user-domain `SUFeedURL` is neither a setting nor, any more, an output.
+  When the updater starts, 3.7.8 and later delete it and the user-domain
+  `SUFeedAlternateAppNameKey` (the executable logs "Removed stale feed URL
+  from user defaults"); neither exists in this machine's domain on 3.7.9.
+- "Check for test releases" has no change handler since 3.7.8; the preference
+  is read when the feed is next asked for.
 - Because a shard is random per install, two machines can legitimately be
   offered different versions on the same day.
-- `SUFeedAlternateAppNameKey` is a literal in the executable. Written when
-  the bundle carried a Sparkle fork (1.22.0, whose binary has the literal too).
-  3.7.8 and later bundle a different build, version string
-  `2.10.1-3254-g0858e9bc` (a git-describe form: a build from Sparkle's 2.10.1
-  line, not the release tag), in which the literal is absent: in 3.7.9 it
-  appears only in the iTerm2 executable. A zip containing an `iTerm` directory
-  updated the bundle under the fork; not re-tested on the new build.
-- 3.7.8 added a second, backup appcast (`appcasts/backup_update.xml?betas=`
+- `SUFeedAlternateAppNameKey` is still a literal in the executable, but since
+  3.7.8 its one use is that deletion. It was the key the Sparkle fork read
+  (1.22.0, whose binary has the literal too) to accept a zip whose app folder
+  is named `iTerm.app`. 3.7.8 and later bundle a different build, version
+  string `2.10.1-3254-g0858e9bc` (a git-describe form: a build from Sparkle's
+  2.10.1 line, not the release tag), in which the literal is absent: in 3.7.9
+  it appears only in the iTerm2 executable.
+- `NoSyncSoftwareUpdateTestFeed` (3.7.8) holds a token of letters, digits,
+  `-` and `_`; when set, a `test=<token>` query parameter is added to the
+  feed URL to ask iterm2.com for a test appcast (source; not exercised).
+- 3.7.8 added a second, backup check (`appcasts/backup_update.xml?betas=`
   in the binary) and `NoSyncBackupUpdate*` state (`references/preferences.md`).
 
 ## Why the Homebrew version disagrees with the app

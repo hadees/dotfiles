@@ -9,7 +9,7 @@ program behind the Claude Code integration.
 
 Verified against the 3.7.6 bundle (menu nib, executable strings, `it2
 --help`), re-checked on 3.7.7 and 3.7.9 (the 3.7.9 bundle diffed against
-3.7.7's), and the 3.7.0–3.7.9 release notes. None of it has a page on
+3.7.7's and 3.7.8's), and the 3.7.0–3.7.9 release notes. None of it has a page on
 iterm2.com; the in-app help text of the Session Status tool is the only
 first-party description, and it is quoted below.
 
@@ -51,10 +51,11 @@ first-party description, and it is quoted below.
 
 Statuses the app knows by name: `idle`, `working`, `waiting`, and since 3.7.5
 `done` and `error`, which sort just below `waiting`. 3.7.8 adds a purple
-**`background`** status for Claude Code and Codex (release notes); `it2`
-in 3.7.9 carries the literal `background` beside `#af5fff`, the one colour
-3.7.7's `it2` lacks. Whether it replaces the "working while background tasks
-remain" rule of 3.7.0 was not measured. A keypress in a `done`
+**`background`** status for Claude Code and Codex: `it2` since 3.7.8 carries
+the literal `background` and `#af5fff`, the one colour 3.7.7's `it2` lacks.
+The release notes say it is shown "instead of “working”" when a turn is over
+while agents or commands it started keep running, which is the 3.7.0 rule in
+the table below; not measured here. A keypress in a `done`
 or `error` session marks it seen and returns it to idle. Any other word is
 shown as written; where it sorts is unspecified.
 
@@ -163,7 +164,8 @@ Behaviour that changed inside 3.7, worth knowing before debugging a row:
 | 3.7.7 | `it2 session set-status` gained `--expires-on progress-end` with `--then-status/--then-dot-color/--then-text-color/--then-detail`, `--progress`, `--turn-open`, `--if-turn-open`, `--if-background-tasks`, `--background-tasks-delta`, `--json`, `--quiet-if-unresolved`, `--tmux/--tmux-pane`; `it2 session get-status` prints `status, text_color, dot_color, detail, background_tasks, turn_open`. |
 | 3.7.8 | Purple `background` status for Claude Code and Codex; Program Status Protocol (OSC 7501) reports from Claude Code are followed (release notes only). |
 | 3.7.8 | `it2 session delete-clipping`; `add-clipping` prints the ID; the Code Review model selector (under Workgroups, below). |
-| 3.7.9 | A security release: replies sent back to programs strip control characters that could be injected into the shell (title reports too), after a crafted file shown with `cat` could run commands through the Kitty image and drag-and-drop protocols (release notes; behaviour not tested). The bundle's `it2` also gained strings for an agent name in `set_session_status(agent`, an `agentFlagRefused` reply field, an `it2-consent.lock` file and the sentence "Ask macOS for permission to send iTerm2 AppleEvents, then exit."; what they do was not read. `cc-status` and `imgcat` differ byte-wise from 3.7.7's, `it2tip` does not. |
+| 3.7.8 | `it2` gained strings for an agent name in `set_session_status(agent` (beside the help sentence "Which agent's hook is writing this status (claude or codex). Set by handle-agent-hook."), an `agentFlagRefused` reply field, an `it2-consent.lock` file and the sentence "Ask macOS for permission to send iTerm2 AppleEvents, then exit."; what they do was not read. None is in 3.7.7's `it2`; 3.7.9's has the same `strings` as 3.7.8's. `cc-status` and `imgcat` differ byte-wise from 3.7.7's, `it2tip` does not. |
+| 3.7.9 | A security release: replies sent back to programs strip control characters that could be injected into the shell (title reports too), after a crafted file shown with `cat` could run commands through the Kitty image and drag-and-drop protocols (release notes; behaviour not tested). The executable gained `stringByReplacingControlCharactersWithSpace`, which 3.7.8's lacks; nothing else recorded here changed from 3.7.8. |
 
 ## Workgroups
 
@@ -286,10 +288,14 @@ needs tmux 3.8 for it).
 Tab groups nest one level deep (release notes). The binary has the parent
 group in the API (`parent_group_id` on creating a group, a `set_tab_group_parent`
 request), the refusals "A tab group can't be nested in itself" and "No such
-parent tab group in this window", and tmux integration saves and restores
-group parents, so groups survive a detach (release notes). The Python package
-is not in the app, so its method names were not read. A menu title **Move
-Tab to New Sub-group…** is in the executable (UTF-16).
+parent tab group in this window", and `TmuxController` selectors that save
+and read back group parents (`saveTabGroupParents:`,
+`getTabGroupParentsResponse:`); the release notes say tab groups of tmux
+Integration tabs are remembered by the tmux session and come back with their
+names and colors after a detach and reattach. The Python package is not in
+the app; the release notes give its names: `create_tab_group` takes
+`parent=`, and a `TabGroup` has `parent_group_id` and `async_set_parent`. A
+menu title **Move Tab to New Sub-group…** is in the executable (UTF-16).
 
 ## The Companion app
 
