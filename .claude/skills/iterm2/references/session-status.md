@@ -293,8 +293,8 @@ and read back group parents (`saveTabGroupParents:`,
 `getTabGroupParentsResponse:`); the release notes say tab groups of tmux
 Integration tabs are remembered by the tmux session and come back with their
 names and colors after a detach and reattach. The Python package is not in
-the app; the release notes give its names: `create_tab_group` takes
-`parent=`, and a `TabGroup` has `parent_group_id` and `async_set_parent`. A
+the app; at tag v3.7.9 `Window.async_create_tab_group(name, tabs,
+color=None, parent=None)` takes the parent (`create_tab_group` is the RPC), and a `TabGroup` has `parent_group_id` and `async_set_parent`. A
 menu title **Move Tab to New Sub-group…** is in the executable (UTF-16).
 
 ## The Companion app
