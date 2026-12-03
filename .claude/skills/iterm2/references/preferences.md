@@ -216,7 +216,7 @@ quotes) are invisible to `strings -a`; the rest are ASCII:
 - `useTaskIOMonitors` — "Use the new implementation of session input and
   output, which keeps sessions with heavy output from slowing down typing in
   other sessions?" Rolled out in stages: `NoSyncRolloutBucketUseTaskIOMonitors`
-  holds this machine's bucket (a number, 59 here) and `NoSyncTokenExecutionStatsFile`
+  holds the install's rollout bucket, a number assigned per install, and `NoSyncTokenExecutionStatsFile`
   names a stats file. The release notes call it an optional mode that processes
   each session's output independently.
 - `limitSessionsProcessingOutput` — "Limit how many sessions process output at

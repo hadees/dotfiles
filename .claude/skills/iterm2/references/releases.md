@@ -97,8 +97,8 @@ mistake: 3.7.5 "was accidentally built without the bug fixes" listed under
 missing what its notes promise. 3.7.7 (built 2026-11-03), 3.7.8 (11-18) and
 3.7.9 (11-20) followed; 3.7.9's changelog lists one fix, a security hardening
 of replies sent back to programs. The 3.7.7, 3.7.8 and 3.7.9 bundles were
-compared: everything this skill records as new since 3.7.7 is already in
-3.7.8. Between 3.7.8 and 3.7.9 `ai-models.json`, `imgcat`, the `.sdef` and
+compared: everything this skill records as new since 3.7.7 except
+`stringByReplacingControlCharactersWithSpace` (3.7.9) is already in 3.7.8. Between 3.7.8 and 3.7.9 `ai-models.json`, `imgcat`, the `.sdef` and
 `it2tip` are byte-identical, the `strings` of `it2` are the same, and the
 executable's differ, build-directory paths aside, by the build date and two
 method names, `stringByReplacingControlCharactersWithSpace` and
