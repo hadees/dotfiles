@@ -90,6 +90,7 @@ def toks(s):
     lex = shlex.shlex(s, posix=True, punctuation_chars=";&|<>()\n")
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
+    lex.commenters = ""   # a # inside a word (a URL fragment) is not a comment
     return list(lex)
 
 def argv(ts):

@@ -151,7 +151,8 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   refused by it. `status` shows `refused-net: <n> digests recorded, <m> runs refused`
   (14 days), or `refused-net: not wired` and a pointer to `settings` until `refused.tsv`
   exists.
-- **What it misses**: a reworded command; and a refusal by a hook or a `deny` rule, for
+- **What it misses**: a reworded command; a command with a lone escaped or quoted separator
+  (`find … -exec rm {} \;`), read as a chain, so it records no argv digest; and a refusal by a hook or a `deny` rule, for
   which the event never runs (https://code.claude.com/docs/en/hooks says so). Those rest on
   `denyguard` reading the `peer-console` call and on the rule text.
 - **Tell that it broke**: the payload's field renamed in a later Claude Code leaves

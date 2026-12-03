@@ -836,6 +836,12 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
 }
 
+@test "hook denied: a # inside a word is not a comment, so a chain with a URL fragment blocks nothing of its own" {
+  hook_denied Bash session-lead 'curl -s https://example.com/page#top && rm -rf build'
+  run peer-console run --timeout 1 -- curl -s https://example.com/page
+  [[ "$output" != *"why=refused-before"* ]] || { echo "the URL part was refused"; false; }
+}
+
 @test "hook denied: a chain handed to run or stage records no argv digest, so its first command is never refused" {
   hook_denied Bash session-lead 'peer-console run -- git fetch; git push --force origin main'
   hook_denied Bash session-lead 'peer-console stage --why x -- git status && git push --force'
