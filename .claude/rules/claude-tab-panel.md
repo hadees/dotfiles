@@ -142,8 +142,7 @@ file written when something changed or a minute passed (against what was last
 written, not the previous tick). The port is `--port`, else `git config
 claude-tab.panel-port`, else 47600, bound to `127.0.0.1` only; a port in use is
 one line and exit 1. It prints `claude-tab: panel on http://127.0.0.1:<port>/`
-once the first tick is done. The profile directories are read once at start,
-so a profile created later is seen after the next restart. One tick that
+once the first tick is done. Profile directories are read once, at start. One tick that
 raises is one line on stderr and the loop goes on; `generated_at` then stops
 moving, which is what the page's stale banner reads.
 
@@ -154,9 +153,8 @@ last fetched the snapshot with `X-Claude-Tab: 1`, else `null`), `GET /` (the fil
 allows only inline script and style and fetches to itself; a missing file is
 500 naming the path), `POST /seen` and `POST /go` with the body `pid=<digits>`.
 Everything else is 404 and nothing is read from a path in the request. Every
-request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` is 403 (DNS rebinding: a page on a name resolving to loopback still sends its own `Host`). A POST needs the header `X-Claude-Tab: 1`, which a cross-site
-form cannot send and a cross-origin `fetch` may not add without a preflight
-the server never answers; and a pid that is in the current snapshot, else 404.
+request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` is 403 (DNS rebinding sends the attacker's own `Host`). A POST needs the header `X-Claude-Tab: 1`, which no cross-site form
+or unpreflighted `fetch` can send; and a pid that is in the current snapshot, else 404.
 Both POSTs call `mark_seen`; `/go` then runs `focus <pid>` through
 `$CLAUDE_TAB_SELF` (a test handle; else this script under `/bin/sh`) with ten
 seconds, and answers 200 `{"ok": true}` or 409 with the last line of its
@@ -201,10 +199,8 @@ checkout is removed, and the tidy end is `claude-tab panel stop` then
 **`start`, `stop`, `snapshot`, `status`.** `start` does nothing when `/health`
 already answers on the port; else it runs `serve` detached (a double fork and a
 session of its own, HUP ignored), appends its output
-to `<state dir>/panel.log` (rotated to `.prev` past 262144 bytes; every line,
-from `start`, `ensure` and the server, starts with a UTC time,
-`YYYY-MM-DDTHH:MM:SSZ `: the server's output goes through a small process that
-stamps each line and ends with the server), waits up to
+to `<state dir>/panel.log` (rotated to `.prev` past 262144 bytes; each line starts
+with a UTC `YYYY-MM-DDTHH:MM:SSZ `), waits up to
 five seconds for `/health`, writes `<pid> <port>` to `panel.pid` from the answer
 and prints `claude-tab: panel started on http://127.0.0.1:<port>/`. `stop`
 sends TERM to the pid of `panel.pid` when `ps` shows `serve` and `claude-tab`
@@ -215,10 +211,9 @@ and `tally:` lines, then `page: polled <n>s ago` or `page: never polled`, then `
 and `server: not running` when nothing answers. The `server:` line ends
 `, following <script> (not <deployed>)` when the server follows another script than
 the deployed copy (`following an older build` for a server that predates the field).
-`page: never polled` with a server up, the Toolbelt visible and the
-tool ticked means the view loaded while nothing listened: `claude-tab panel register`
-reloads it. With the Toolbelt hidden or the tool unticked there is no view, or a
-paused one, and the same line means only that.
+`page: never polled` with a server up and the tool showing means the view
+loaded while nothing listened: `claude-tab panel register` reloads it. With the
+tool hidden or unticked the line means only that.
 The invariant anyone can check while a prompt is open: the pids of
 `claude-tab attention` rows waiting four seconds or more are exactly the
 `blocked` rows of `panel snapshot`.
@@ -241,33 +236,26 @@ terminal and no Claude session: the interpreter runs with stdin from
 and a Claude session's own Bash is the one place the permission classifier has
 refused it. Registering again with the same arguments reloads every open copy.
 iTerm2 keeps the tool (`NoSyncDynamicTools`, registered again at every launch),
-so a registration is needed once, and again only when the view loaded while
-nothing listened.
+so a registration is needed once, and again when the view loaded while nothing
+listened or stopped polling.
 
 `install` is `start`, `register --quiet`, then the marker `panel.installed` in
-the state directory (one line, the port) and two lines on where the tool is
-and that the Toolbelt must be showing; a failure leaves no marker.
+the state directory (one line, the port) and prints where the tool is; a failure leaves no marker.
 `uninstall` is `stop` and removing the marker (iTerm2 has no call that removes a
 registration, so the tool is unticked by hand; it removes `panel.reload` too).
 `ensure` is silent and runs one at a time: nothing without the marker; nothing
 when `panel.ensure.lock` (a directory in the state directory) exists and is under
 a minute old, an older one being taken over; nothing while `/health` answers and
-no reload is owed; else `start`. **A registration is owed exactly when `ensure`
-had to start the server**: that call creates the empty `panel.reload`, waits up
-to ten seconds for a fresh cookie (an iTerm2 restart has the wrapper minting one
-at the same moment), then `register --quiet`. Every successful `register` (this one, a typed
+no reload is owed; else `start`. **A registration is owed when `ensure` had to
+start the server**: that call creates the empty `panel.reload`, waits up
+to ten seconds for a fresh cookie (an iTerm2 restart mints one then), then `register --quiet`. Every successful `register` (this one, a typed
 one, `install`) removes the flag. When the cookie never came, the flag stays and
 `status` ends `tool: installed, reload pending`; every later `ensure` finds it
 and tries `register --quiet` once, without waiting and without a log line, when
-a fresh cookie is there. **A page that polled and then stopped also owes one**:
-with the server answering and no flag, a `/health` whose `polled` is older than
-`git config claude-tab.panel-stale-seconds` (default 300, not a number is 300, 0
-is off) makes `ensure` try `register --quiet` once, when a fresh cookie is there
-(no cookie, no try, no AppleScript fallback), and at most once per 600 seconds by
-the mtime of `panel.reregister` in the state directory, touched before the try
-so a failing registration does not retry on every shell; it writes one line to
-`panel.log`. `polled: null` never triggers it (a hidden Toolbelt or an unticked
-tool is normal). Each failed start or registration is one line in
+a fresh cookie is there. **A page that polled and then stopped owes one too**:
+`polled` older than `claude-tab.panel-stale-seconds` (300; 0 off; never `null`)
+makes `ensure` try it, at most every 600 s (`panel.reregister`'s mtime), with one
+log line. Each failed start or registration is one line in
 `panel.log`. `claude_tab_panel_ensure` in `.functions` starts `ensure`, from `claude()` and once
 per interactive shell in an iTerm2 session; who calls it and the gates are in
 `claude-profiles.md`. **The first install is one line the operator types in an iTerm2
