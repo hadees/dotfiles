@@ -201,7 +201,10 @@ checkout is removed, and the tidy end is `claude-tab panel stop` then
 **`start`, `stop`, `snapshot`, `status`.** `start` does nothing when `/health`
 already answers on the port; else it runs `serve` detached (a double fork and a
 session of its own, HUP ignored), appends its output
-to `<state dir>/panel.log` (rotated to `.prev` past 262144 bytes), waits up to
+to `<state dir>/panel.log` (rotated to `.prev` past 262144 bytes; every line,
+from `start`, `ensure` and the server, starts with a UTC time,
+`YYYY-MM-DDTHH:MM:SSZ `: the server's output goes through a small process that
+stamps each line and ends with the server), waits up to
 five seconds for `/health`, writes `<pid> <port>` to `panel.pid` from the answer
 and prints `claude-tab: panel started on http://127.0.0.1:<port>/`. `stop`
 sends TERM to the pid of `panel.pid` when `ps` shows `serve` and `claude-tab`
@@ -256,7 +259,15 @@ at the same moment), then `register --quiet`. Every successful `register` (this 
 one, `install`) removes the flag. When the cookie never came, the flag stays and
 `status` ends `tool: installed, reload pending`; every later `ensure` finds it
 and tries `register --quiet` once, without waiting and without a log line, when
-a fresh cookie is there. Each failed start or registration is one line in
+a fresh cookie is there. **A page that polled and then stopped also owes one**:
+with the server answering and no flag, a `/health` whose `polled` is older than
+`git config claude-tab.panel-stale-seconds` (default 300, not a number is 300, 0
+is off) makes `ensure` try `register --quiet` once, when a fresh cookie is there
+(no cookie, no try, no AppleScript fallback), and at most once per 600 seconds by
+the mtime of `panel.reregister` in the state directory, touched before the try
+so a failing registration does not retry on every shell; it writes one line to
+`panel.log`. `polled: null` never triggers it (a hidden Toolbelt or an unticked
+tool is normal). Each failed start or registration is one line in
 `panel.log`. `claude_tab_panel_ensure` in `.functions` starts `ensure`, from `claude()` and once
 per interactive shell in an iTerm2 session; who calls it and the gates are in
 `claude-profiles.md`. **The first install is one line the operator types in an iTerm2
