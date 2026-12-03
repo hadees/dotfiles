@@ -772,6 +772,17 @@ repo() { # dir — a fixture repo with one commit on main
   [[ "$output" == *"if not (my typeWhenReady(sid, c, 50)) then set end of unready to n"* ]]
 }
 
+@test "script: the tty fallback accepts the padding macOS ps puts after the shell name" {
+  entry a dir "$PROJ/one"
+  ws script
+  pat=$(printf '%s\n' "$output" | sed -n "s/.*grep -Eq '\\(.*\\)'\"\$/\\1/p")
+  [ -n "$pat" ]
+  printf 'Ss+  zsh             \n' | grep -Eq "$pat"
+  printf 'S+   -zsh\n' | grep -Eq "$pat"
+  ! printf 'S    zsh             \n' | grep -Eq "$pat" || { echo "accepted a shell not in the foreground"; false; }
+  ! printf 'S+   vim             \n' | grep -Eq "$pat" || { echo "accepted a non-shell"; false; }
+}
+
 @test "start: an entry whose shell never came up is named on stderr and nothing else changes" {
   entry a dir "$PROJ/one"; entry a window grp
   entry b dir "$PROJ/two"; entry b window grp

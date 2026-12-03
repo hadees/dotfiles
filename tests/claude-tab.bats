@@ -85,7 +85,7 @@ STUB
   # Automation-denied failure.
   export OSA_LOG="$BATS_TEST_TMPDIR/osa-log" OSA_SCRIPT="$BATS_TEST_TMPDIR/osa-script"
   export OSA_ALL="$BATS_TEST_TMPDIR/osa-all"
-  export RESTORE_N="$BATS_TEST_TMPDIR/restore-n"
+  export RESTORE_N="$BATS_TEST_TMPDIR/restore-n" WRITE_N="$BATS_TEST_TMPDIR/write-n"
   : > "$OSA_LOG"; : > "$OSA_ALL"
   cat > "$BIN/osascript" <<'STUB'
 #!/bin/sh
@@ -103,7 +103,11 @@ if grep -q '^-- restore:' "$OSA_SCRIPT"; then
   printf '%s\n' "$v"
 elif grep -q 'if not frontmost' "$OSA_SCRIPT"; then cat "$FAKE_FRONT" 2>/dev/null
 elif grep -q 'return out' "$OSA_SCRIPT"; then printf '%s\n' "${FAKE_TABS:-}"
-elif grep -q 'write text' "$OSA_SCRIPT"; then printf '%s\n' "${FAKE_WRITE-ok}"
+elif grep -q 'write text' "$OSA_SCRIPT"; then
+  # the n-th typing of a test is FAKE_WRITE_<n> when set, else FAKE_WRITE
+  n=$(( $(cat "$WRITE_N" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$WRITE_N"
+  eval "v=\${FAKE_WRITE_$n-\${FAKE_WRITE-ok}}"
+  printf '%s\n' "$v"
 elif grep -q 'select w' "$OSA_SCRIPT"; then printf '%s\n' "${FAKE_FOCUS-ok}"
 fi
 exit 0
@@ -1463,6 +1467,16 @@ newtab_text() {
   [[ "$output" == *"set sid to (id of current session of t)"* ]]
 }
 
+@test "the tty fallback accepts the padding macOS ps puts after the shell name" {
+  run newtab_text 7 "echo hi"
+  pat=$(printf '%s\n' "$output" | sed -n "s/.*grep -Eq '\\(.*\\)'\"\$/\\1/p")
+  [ -n "$pat" ]
+  printf 'Ss+  zsh             \n' | grep -Eq "$pat"
+  printf 'S+   -zsh\n' | grep -Eq "$pat"
+  ! printf 'S    zsh             \n' | grep -Eq "$pat" || { echo "accepted a shell not in the foreground"; false; }
+  ! printf 'S+   vim             \n' | grep -Eq "$pat" || { echo "accepted a non-shell"; false; }
+}
+
 @test "restore: a new tab whose shell never came up is said so on stderr, counted skipped, and nothing is typed into it" {
   restore_world
   r=$(make_repo r1); saved_row "$HOME/.claude-personal" sid-1 "$r" r1
@@ -1549,6 +1563,18 @@ reopen_world() {
   [ "$(grep -c 'create tab with default profile' "$OSA_ALL")" -eq 1 ]
   grep -q 'whose id is 9' "$OSA_ALL"
   ! grep -q activate "$OSA_ALL" || { echo "iTerm2 was activated"; false; }
+}
+
+@test "reopen --window new: a first directory whose shell never came up leaves its window for the next one" {
+  reopen_world
+  r2=$(make_repo second)
+  FAKE_WRITE_1="notready 9" FAKE_WRITE_2="ok" run sh "$CT" reopen --window new "$fresh" "$r2"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"never reached a shell prompt"* ]]
+  [[ "$output" == *"second: reopened"* ]]
+  [ "$(grep -c 'create window with default profile' "$OSA_ALL")" -eq 1 ]
+  [ "$(grep -c 'create tab with default profile' "$OSA_ALL")" -eq 1 ]
+  grep -q 'whose id is 9' "$OSA_ALL"
 }
 
 @test "reopen refuses cleanly: usage, off macOS, no iTerm2" {

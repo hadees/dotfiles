@@ -493,7 +493,7 @@ on typeWhenReady(sid, txt, tries)
               end try
               if not ready then
                 try
-                  do shell script "ps -t " & quoted form of (tty of s) & " -o stat=,ucomm= | grep -Eq '[+] +-?(zsh|bash|sh|fish|dash|ksh)$'"
+                  do shell script "ps -t " & quoted form of (tty of s) & " -o stat=,ucomm= | grep -Eq '[+] +-?(zsh|bash|sh|fish|dash|ksh) *$'"
                   set ready to true
                 end try
               end if
@@ -515,18 +515,18 @@ APPLESCRIPT
 
 # A new tab in window $1 (never a new window unless $1 is `new`), $2 typed into
 # it once its shell is ready. Answers `ok` (with the new window's id after it
-# for `new`), or `notready` when nothing was typed.
+# for `new`), or `notready` (likewise) when nothing was typed: the window stays.
 newtab_script() {
   case $1 in
     new) nt_make='set w to (create window with default profile)
   set wid to (id of w)
   set t to current tab of w'
-         nt_ret='"ok " & wid';;
+         nt_ret='"ok " & wid' nt_nr='"notready " & wid';;
     *)   nt_make="set w to (first window whose id is $1)
   tell w
     set t to (create tab with default profile)
   end tell"
-         nt_ret='"ok"';;
+         nt_ret='"ok"' nt_nr='"notready"';;
   esac
   osa_handlers
   cat <<APPLESCRIPT
@@ -536,7 +536,7 @@ tell application "iTerm2"
   $nt_make
   my reselectSession(frontId)
   set sid to (id of current session of t)
-  if not (my typeWhenReady(sid, "$(as_string "$2")", 50)) then return "notready"
+  if not (my typeWhenReady(sid, "$(as_string "$2")", 50)) then return $nt_nr
   return $nt_ret
 end tell
 APPLESCRIPT
@@ -1193,7 +1193,10 @@ EOF_LIVE
     case $out in
       ok) printf '%s: reopened\n' "$rp"; livep="$livep$rp$NL";;
       "ok "*) rw=${out#ok }; printf '%s: reopened\n' "$rp"; livep="$livep$rp$NL";;
-      notready) printf '%s: failed: the new tab never reached a shell prompt in 10 s; typed nothing\n' "$rp"; rfail=1;;
+      notready|"notready "*)
+        # the window `--window new` made stays, so the next directory is a tab of it
+        case $out in "notready "*) rw=${out#notready };; esac
+        printf '%s: failed: the new tab never reached a shell prompt in 10 s; typed nothing\n' "$rp"; rfail=1;;
       *) printf '%s: failed: iTerm2 opened no tab\n' "$rp"; rfail=1;;
     esac
   done

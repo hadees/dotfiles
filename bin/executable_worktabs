@@ -291,7 +291,7 @@ on typeWhenReady(sid, txt, tries)
               end try
               if not ready then
                 try
-                  do shell script "ps -t " & quoted form of (tty of s) & " -o stat=,ucomm= | grep -Eq '[+] +-?(zsh|bash|sh|fish|dash|ksh)$'"
+                  do shell script "ps -t " & quoted form of (tty of s) & " -o stat=,ucomm= | grep -Eq '[+] +-?(zsh|bash|sh|fish|dash|ksh) *$'"
                   set ready to true
                 end try
               end if

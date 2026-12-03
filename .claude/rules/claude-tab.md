@@ -45,13 +45,13 @@ code). No script `activate`s iTerm2. Before each `create tab` or `create window`
 the session the operator is on is remembered by id (`frontSession`); right
 after the create it is selected again (`reselectSession`: session, tab, then
 window, as `focus_script` does), so the new tab opens behind and the front
-window stays in front inside iTerm2. Then `typeWhenReady` polls every 0.2 s,
-50 times (10 s), for shell integration's `is at shell prompt`, else a shell
-(`zsh`, `bash`, …) as the foreground process of the session's tty (`ps -t`,
-stat with `+`); it is the only `write text` in those scripts, so a timeout
-types nothing. Observed before this: a first `write text` into a tab whose
-shell had not started was dropped and the tab sat at a bare `-zsh`. The
-script answers `notready` and `restore` says `the new tab for <label> never
+window stays in front inside iTerm2. Then `typeWhenReady` (poll and limit in
+the code comment) waits for shell integration's `is at shell prompt`, else a
+shell as the foreground process of the session's tty; it is the only
+`write text` in those scripts, so a timeout types nothing. A timeout in a
+`new` window keeps the window's id in its answer. Observed before this: a
+first `write text` into a tab whose shell had not started was dropped and the
+tab sat at a bare `-zsh`. The script answers `notready` and `restore` says `the new tab for <label> never
 reached a shell prompt in 10 s; typed nothing` and counts it skipped. Not run
 against a live iTerm2: whether `create window` itself pulls the app forward is
 unmeasured, and only the generated text is tested. `focus` and `next` keep
