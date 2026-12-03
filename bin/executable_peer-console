@@ -603,7 +603,7 @@ def poll_wait(elapsed):
 
 # --- run, stage, wait ------------------------------------------------------------------------
 
-async def await_run(conn, g, rec, a, sent):
+async def await_run(conn, g, rec, a):
     t0 = time.monotonic()
     last_change, sig, edited = t0, None, "-"
     while True:
@@ -628,7 +628,7 @@ async def await_run(conn, g, rec, a, sent):
                     line("cleared", id=rec["id"], dur=dur)
                     stop(8)
                 st = "staged"
-            elif sent and el > ACCEPT:
+            elif el > ACCEPT:
                 refuse("not-accepted")
         else:
             if rec["kind"] == "stage" and edited == "-":
@@ -687,7 +687,7 @@ async def v_run(conn, a):
         except SystemExit:
             drop_rec(g.cid)
             raise
-    await await_run(conn, g, {k: str(v) for k, v in rec.items()}, a, True)
+    await await_run(conn, g, {k: str(v) for k, v in rec.items()}, a)
 
 
 async def v_stage(conn, a):
@@ -728,7 +728,7 @@ async def v_wait(conn, a):
     rec = read_rec(g.cid)
     if not rec or rec.get("kind") not in ("run", "stage"):
         refuse("not-own")
-    await await_run(conn, g, rec, a, False)
+    await await_run(conn, g, rec, a)
 
 
 # --- answer, interrupt, read, status ------------------------------------------------------------

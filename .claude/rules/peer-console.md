@@ -89,7 +89,8 @@ and `here`:
 last prompt to be editing with nothing typed: running is `busy` (the output names who
 typed what), text at the prompt is `typing` (or `staged` when a stage record waits).
 `answer` and `interrupt` are the calling session's own `run` only (`not-own` otherwise,
-and always for a `stage`). `answer` also refuses with `secret-prompt` while the Console's
+and always for a `stage`). `wait` on a run still at the prompt after the accept wait is
+`not-accepted`, never `running`. `answer` also refuses with `secret-prompt` while the Console's
 terminal has echo off with canonical mode on (`termios` on the registered `tty`, what
 `stty -a` reads); a poll that sees it returns exit 7 at once. A quiet program
 (`--quiet`, default 20 seconds, no change on the screen) whose last line ends like a

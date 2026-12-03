@@ -451,6 +451,10 @@ stale_frame() {
   [ "$status" -eq 3 ]; [[ "$output" == *"why=not-accepted"* ]]
   [ "$(nsends)" -eq 1 ]
   [ -f "$STATE/runs/$CONSOLE" ]
+  # a later wait finds the line still at the prompt: not accepted, never "running"
+  run peer-console wait --timeout 2
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=not-accepted"* ]]
+  [ -f "$STATE/runs/$CONSOLE" ]
   run peer-console interrupt
   [ "$status" -eq 0 ]; [[ "$output" == "state=sent"* ]]
   [ "$(sent 2)" = '"\u0003"' ]
