@@ -280,6 +280,31 @@ publicguard's refusal hint keep reading `gh.<owner>.private-issues`:
 	private-issues = <owner>/<repo>
 ```
 
+#### GitHub over https on a mac
+
+A mac can send GitHub fetch and push over https with the token `gh` already
+keeps in the login keychain, so neither waits on 1Password. In the overlay's
+gitconfig template, mac class only, for the overlay's own account:
+
+```gitconfig
+[url "https://<account>@github.com/"]
+	insteadOf = git@github-<account>:
+[url "https://github.com/"]
+	insteadOf = git@github.com:
+	insteadOf = ssh://git@github.com/
+```
+
+The account in the first URL is the username git hands
+`git-credential-gh-user`, so an alias remote keeps its account even when its
+owner has no pin. The second block is the same text in every overlay; a
+repeated value is harmless. The clone's configured remote does not change.
+
+Precondition: `gh auth login` for that account on that machine; `gh-doctor`'s
+`token:` line shows whether it is there. Check: `git remote get-url origin`
+prints the https form, and `git-doctor` prints a `rewrite:` line for the cwd.
+Rollback: remove the `url` sections from the overlay and run `dotfiles`; git
+goes back to ssh through the 1Password agent.
+
 ### Claude Code profile per account
 
 ```gitconfig

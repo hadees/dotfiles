@@ -41,8 +41,12 @@
 - Never work around it: no `--no-gpg-sign`, no `commit.gpgsign = false`, no
   repo-local `user.signingkey` or `user.email`. Identity and signing come
   from the include chain keyed on the remote URL.
-- A push or fetch over ssh authenticates through the 1Password agent on
-  either setup, so it can wait on an unlock when a commit does not.
+- A push or fetch is authenticated apart from signing. Where `git-doctor`
+  prints a `rewrite:` line, GitHub remotes go over https with the token
+  `gh` keeps in the login keychain, and no app has to be unlocked; a
+  failure there is a missing `gh` login for that account, which is mine to
+  do. Without that line they go over ssh through the 1Password agent, and
+  can wait on an unlock when a commit does not.
 - `git-doctor` shows the selected identity, signing config, and whether the
   key and signer exist; `onepassword-doctor` reports the three channels
   separately; `doctor` runs every doctor.
