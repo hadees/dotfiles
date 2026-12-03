@@ -91,14 +91,15 @@ def toks(s):
     lex.whitespace_split = True
     return list(lex)
 
-def argv(ts):
+def argv(ts, whole):
     # what `run` is handed: the shell-split words up to the first shell operator, whose
-    # redirects and pipes the shell takes and the tool never sees. None when that operator
-    # separates commands: the denial may be of either side, so the left one proves nothing.
+    # redirects and pipes the shell takes and the tool never sees. For the whole command,
+    # None when that operator separates commands: the denial may be of either side, so the
+    # left one proves nothing. After the `--` of run or stage the left side is what run was handed.
     out = []
     for t in ts:
         if t and not t.strip("();<>|&\n"):
-            if "\n" in t or ";" in t or t in ("&", "&&", "||"):
+            if whole and ("\n" in t or ";" in t or t in ("&", "&&", "||")):
                 return None
             # ponytail: `2 >f` (a spaced digit) loses its argument too, which only costs a miss
             if t[0] in "<>" and out and out[-1].isdigit():
@@ -131,8 +132,8 @@ try:
         ts = toks(cmd)
     except ValueError:
         ts = []
-    for part in (ts, tail(ts)):
-        w = argv(part)
+    for part, whole in ((ts, True), (tail(ts), False)):
+        w = argv(part, whole)
         if w:
             ds.append(dig(w))
     ds = list(dict.fromkeys(ds))

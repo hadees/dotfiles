@@ -812,8 +812,7 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   hook_denied Bash session-lead 'git status && git push --force'
   hook_denied Bash session-lead 'cd /tmp; rm -rf build'
   hook_denied Bash session-lead $'cd /tmp\nrm -rf build'
-  hook_denied Bash session-lead 'peer-console run -- git status || git push --force'
-  [ "$(wc -l < "$STATE/refused.tsv")" -eq 4 ]
+  [ "$(wc -l < "$STATE/refused.tsv")" -eq 3 ]
   ! grep -q "$(digest 'git status')" "$STATE/refused.tsv"
   ! grep -q "$(digest 'cd /tmp')" "$STATE/refused.tsv"
   run peer-console run -- git status

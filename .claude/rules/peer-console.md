@@ -130,8 +130,8 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   `peer-console run|stage … -- <rest>` that of `<rest>`: shell-split, rejoined, and cut at
   the first shell operator (`|`, `;`, `&`, `<`, `>`, `(`; a digit just before a redirect
   goes with it), so `run` sees the same argv: quotes are gone and `2>&1` or `| tail` never
-  reached it. A cut at a command separator (`;`, `&`, `&&`, `||`, a newline) records no
-  argv digest: the denial may be of either side. `<rest>` starts after the first `--`
+  reached it. A cut of the whole command at a command separator (`;`, `&`, `&&`, `||`, a newline)
+  records no argv digest: the denial may be of either side. `<rest>` starts after the first `--`
   that is not an option's value, as `stage` parses it, so a `--why` holding ` -- `
   hides nothing. No command text is stored. It needs no iTerm2, runs under the `python3` on
   `PATH`, prints nothing and exits 0 whatever happens (a `PermissionDenied` hook's output
