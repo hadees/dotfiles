@@ -809,6 +809,15 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   [[ "$output" != *"why=refused-before"* ]] || { echo "a command nobody refused was blocked"; false; }
 }
 
+@test "hook denied: &> and &>> are redirects, so the command before them is never refused" {
+  hook_denied Bash session-lead 'make &> build.log'
+  hook_denied Bash session-lead 'make test &>> build.log'
+  run peer-console run --timeout 1 -- make
+  [[ "$output" != *"why=refused-before"* ]] || { echo "make was refused"; false; }
+  run peer-console run --timeout 1 -- make test
+  [[ "$output" != *"why=refused-before"* ]] || { echo "make test was refused"; false; }
+}
+
 @test "hook denied: a word the shell expands is a known miss: the hook hashes it as typed, run sees it expanded" {
   hook_denied Bash session-lead 'ls $HOME/code'
   run peer-console run --timeout 1 -- ls "$HOME/code"

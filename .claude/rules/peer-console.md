@@ -64,8 +64,8 @@ both for the tests. The state is under `$HOME/.local/state/peer-console/` (direc
 ## The gate
 
 The sanctioned route and the record, not a sandbox (`pane-sight.md` is the model): a
-session with Bash can call iTerm2's API itself. In order, for every verb but `banner`
-and `here`:
+session with Bash can call iTerm2's API itself. In order, for every verb but `banner`,
+`here`, `hook` and `settings`:
 
 1. macOS and the runtime (exit 2, 5).
 2. The caller's pane is `ITERM_SESSION_ID`'s part after the colon, else exit 4 `no-pane`.

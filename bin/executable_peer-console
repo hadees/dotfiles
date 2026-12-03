@@ -98,7 +98,7 @@ def argv(ts):
     out = []
     for t in ts:
         if t and not t.strip("();<>|&\n") and ("\n" in t or ";" in t or "&&" in t or "||" in t
-                                                 or t.strip("()") == "&" or t[0] in "<>"):
+                                                 or t.strip("()") == "&" or "<" in t or ">" in t):
             # a redirect is no cut either: which word is its descriptor cannot be told
             # (`-n 5 > f`), and a wrong guess refuses a command nobody refused
             return None
