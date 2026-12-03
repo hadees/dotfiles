@@ -3314,11 +3314,21 @@ function git_signing_key_state() {
 }
 
 function git-doctor() {
-	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind kfrom kwait;
+	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind kfrom kwait eff xuser;
 	print -r -- "defined: $(defined_trace gh_account_for_cwd git_origin_slug identity_expected git_signing_program git_signing_key_state)";
 	print -r -- "cwd:     $PWD";
 	origin="$(command git config --get remote.origin.url 2>/dev/null)";
 	print -r -- "origin:  ${origin:-<none — not a git repo or no origin>}";
+	# url.<base>.insteadOf rewrites the URL git connects to; the transport
+	# trace below follows that one, while the account, identity and gate lines
+	# keep reading the configured origin (the includeIf and pins match it).
+	if [[ -n $origin ]]; then
+		eff="$(command git remote get-url origin 2>/dev/null)";
+		if [[ -n $eff && $eff != "$origin" ]]; then
+			print -r -- "rewrite: $eff (url.*.insteadOf): fetch and push go this way, not as the origin line reads";
+			origin=$eff;
+		fi;
+	fi;
 	if command git rev-parse --git-dir >/dev/null 2>&1; then
 		print -r -- "root:    $(command git rev-parse --show-toplevel 2>/dev/null)";
 	fi;
@@ -3433,8 +3443,11 @@ function git-doctor() {
 			agent=${agent/#$HOME/\~};
 			print -r -- "ssh:     $alias -> ${hostname:-?}${idfile:+, key $idfile}${agent:+, agent $agent}";
 		fi;
-	elif [[ $origin == https://github.com/* ]]; then
-		print -r -- "https:   pushes authenticate via credential helper as '${acct:-<active gh account>}'";
+	elif [[ $origin == https://(*@|)github.com/* ]]; then
+		# git hands the helper the URL's user when it has one, else the owner pin.
+		xuser=${acct:-<active gh account>};
+		[[ $origin == https://*@* ]] && xuser=${${origin#https://}%%@*};
+		print -r -- "https:   pushes authenticate via credential helper as '$xuser'";
 	fi;
 	# The pre-commit identity gate (~/.git-hooks/pre-commit): is it installed
 	# for this repo, and what would it decide about the identity above?

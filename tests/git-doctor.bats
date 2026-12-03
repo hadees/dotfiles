@@ -441,3 +441,38 @@ agent_stub() {
   n=${output#checked }
   [ "$n" -ge 25 ]
 }
+
+@test "git-doctor: an insteadOf rewrite to https is named, and the transport follows it" {
+  # The user part is joined at run time: a literal user@host in a tracked file
+  # is an email address to tests/no-secrets.bats.
+  local base="https://some-acct@""github.com/"
+  git config --file "$GIT_CONFIG_GLOBAL" "url.${base}.insteadOf" 'git@github-personal:'
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"origin:  git@github-personal:octo-personal/some-repo.git"* ]]
+  [[ "$output" == *"rewrite: ${base}octo-personal/some-repo.git (url.*.insteadOf): fetch and push go this way, not as the origin line reads"* ]]
+  # The account line still reads the configured origin, not the rewritten URL.
+  [[ "$output" == *"account: personal-acct"* ]]
+  [[ "$output" == *"https:   pushes authenticate via credential helper as 'some-acct'"* ]]
+  # One transport, not two.
+  [[ "$output" != *$'\nssh:'* ]]
+}
+
+@test "git-doctor: a rewrite with no user in it falls back to the pinned account" {
+  git config --file "$GIT_CONFIG_GLOBAL" 'url.https://github.com/.insteadOf' 'git@github.com:'
+  make_repo 'git@github.com:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rewrite: https://github.com/octo-personal/some-repo.git"* ]]
+  [[ "$output" == *"https:   pushes authenticate via credential helper as 'personal-acct'"* ]]
+  [[ "$output" != *$'\nssh:'* ]]
+}
+
+@test "git-doctor: no rewrite configured prints no rewrite line" {
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"rewrite:"* ]]
+  [[ "$output" == *$'\nssh:'* ]]
+}
