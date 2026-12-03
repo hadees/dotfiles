@@ -476,3 +476,43 @@ agent_stub() {
   [[ "$output" != *"rewrite:"* ]]
   [[ "$output" == *$'\nssh:'* ]]
 }
+
+@test "git-doctor: a password in a rewrite base or in origin is never printed, the user stays" {
+  # Obviously fake; joined at run time so no user@host sits in the file.
+  local base="https://some-acct:fake-token-0000@""github.com/" plain="https://some-acct@""github.com/"
+  git config --file "$GIT_CONFIG_GLOBAL" "url.${base}.insteadOf" 'git@github-personal:'
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *fake-token-0000* ]]
+  [[ "$output" == *"rewrite: ${plain}octo-personal/some-repo.git"* ]]
+  [[ "$output" == *"https:   pushes authenticate via credential helper as 'some-acct'"* ]]
+
+  git config --file "$GIT_CONFIG_GLOBAL" --unset-all "url.${base}.insteadOf"
+  make_repo "https://some-acct:fake-token-0000@""github.com/octo-personal/some-repo.git"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *fake-token-0000* ]]
+  [[ "$output" == *"origin:  ${plain}octo-personal/some-repo.git"* ]]
+}
+
+@test "git-doctor: a push that goes another way than the fetch is traced separately" {
+  git config --file "$GIT_CONFIG_GLOBAL" 'url.https://github.com/.insteadOf' 'git@github-personal:'
+  git config --file "$GIT_CONFIG_GLOBAL" 'url.git@github-push:.pushInsteadOf' 'git@github-personal:'
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rewrite: fetch https://github.com/octo-personal/some-repo.git, push git@github-push:octo-personal/some-repo.git"* ]]
+  [[ "$output" != *"fetch and push go this way"* ]]
+  [[ "$output" == *$'\nvia:     fetch\nhttps:   pushes authenticate via credential helper as \'personal-acct\''* ]]
+  [[ "$output" == *$'\nvia:     push\nssh:     github-push'* ]]
+}
+
+@test "git-doctor: a remote with two urls and no rewrite prints no rewrite line" {
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  git -C "$REPO" config --add remote.origin.url 'git@github-personal:octo-personal/mirror.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"rewrite:"* ]]
+  [[ "$output" != *"via:"* ]]
+}
