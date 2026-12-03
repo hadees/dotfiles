@@ -1,0 +1,39 @@
+{{- /* The free-space watch as a user LaunchAgent: one `disk-room tick` every five
+     minutes. Shipped Disabled: nothing here loads it; `disk-room install`
+     enables and loads it. No KeepAlive: a tick is a short job that exits, and
+     keeping it alive would respawn it in a loop. .chezmoiignore limits it to
+     macOS on the mac class. */ -}}
+{{- $home := .chezmoi.homeDir | html -}}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.disk-room</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>{{ $home }}/bin/disk-room</string>
+		<string>tick</string>
+	</array>
+	<key>StartInterval</key>
+	<integer>300</integer>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>Disabled</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>{{ $home }}/Library/Logs/disk-room.log</string>
+	<key>StandardErrorPath</key>
+	<string>{{ $home }}/Library/Logs/disk-room.log</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>{{ $home }}</string>
+		<key>PATH</key>
+		<string>{{ $home }}/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+</dict>
+</plist>
