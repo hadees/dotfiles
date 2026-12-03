@@ -8,7 +8,7 @@ paths:
 
 **`peer-console` types into the Console pane of the session's tab and hands back what
 came of it.** macOS only. The Console is a workgroup peer whose command is
-`peer-console pane`: the pane writes down which
+`claude-peer console`, which runs `peer-console pane`: the pane writes down which
 iTerm2 session it is, then becomes the operator's zsh with iTerm2's shell integration on,
 so iTerm2 keeps prompt marks for it. A session sends one command with
 `peer-console run -- <command>`; the tool waits on those marks and prints a state line

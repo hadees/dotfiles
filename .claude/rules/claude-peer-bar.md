@@ -22,12 +22,11 @@ four sessions and `Claude Peers + Hermes` (`claudePeer.h`) five, Hermes last (`w
 unchanged). The root's id, which the Enter triggers are keyed to, is
 `<prefix>.main` as before.
 
-**The Console pane** (`claude-peer console`, no argument; any is `usage`) is a viewer with no slot,
-claim or worktree, and it does not change directory: it starts where the Lead stands. It `exec`s
-`${CLAUDE_PEER_CONSOLE:-$HOME/bin/peer-console}` with the one argument `pane` when that is executable,
-else prints `claude-peer: console: peer-console is not installed here; plain shell` and leaves a
-plain shell, so no path ends at iTerm2's restart banner. What `peer-console pane` does is in
-`peer-console.md`. Tests: "console: ..." in `tests/claude-peer.bats`.
+**The Console pane** (`claude-peer console`, no argument) is a viewer with no slot, claim or
+worktree. It starts where the Lead stands and `exec`s
+`${CLAUDE_PEER_CONSOLE:-$HOME/bin/peer-console} pane`, or, where that is not executable, prints one
+line and leaves a plain shell. The rest is in `peer-console.md`. Tests: "console: ..." in
+`tests/claude-peer.bats`.
 
 **The Agents pane is gone.** `claude-peer agents` stays as a tombstone: one line saying so and a
 plain shell, so a tab opened on a definition installed before the removal never ends at iTerm2's

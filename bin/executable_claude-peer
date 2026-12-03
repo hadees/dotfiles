@@ -136,6 +136,7 @@
 #   console                  the Console pane: peer-console's `pane` (the Console
 #                            where the Lead stands), else one line and a plain
 #                            shell. No slot, claim or worktree; takes no argument
+#                            (CLAUDE_PEER_CONSOLE names the peer-console)
 #   prs                      the PRs pane: in the repository's main checkout,
 #                            `gh dash` through an interactive shell (so the gh()
 #                            wrapper picks the account); without the gh-dash
