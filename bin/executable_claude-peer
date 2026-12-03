@@ -1076,6 +1076,7 @@ $(handoff_note)"; fi
   fi
   run_session "$pg_wt" "$(session_name "$pg_taken")" "$@"; pg_src=$?
   pane_unwatch
+  pane_scroll_away
   # only after a session ran: a refused start returned above, and its `end`
   # would close a live peer's claims
   # A requested stop says who asked and wakes nobody; a hand-off that ended by
@@ -1116,6 +1117,16 @@ $(handoff_note)"; fi
   fi
   [ ! -t 1 ] || printf '\033]21337;status=;indicator=;status-color=;detail=\a'
   return 0
+}
+
+# After a session: scroll what it left (the wake figure, Claude's last frame) up into the
+# scrollback, so the picker opens on a clean screen with one figure, and the wheel still
+# reaches the session. A page of newlines, then the cursor home; nothing without a terminal.
+pane_scroll_away() {
+  [ -t 1 ] || return 0
+  pane_size
+  case ${pn_rows-} in ''|*[!0-9]*) return 0;; esac
+  awk -v n="$pn_rows" 'BEGIN { for (i = 0; i < n; i++) printf "\n"; printf "\033[H" }'
 }
 
 # --- the picker: what a waiting pane shows ------------------------------------------
