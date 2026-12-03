@@ -164,17 +164,21 @@ print(eval(sys.argv[2]))' "$BATS_TEST_TMPDIR/out.plist" "$1"
   ! grep -rnE 'launchctl' "$SRC/.chezmoiscripts" "$SRC/dot_functions" "$SRC/dot_zshrc" "$SRC/dot_exports" | grep -vE 'launchctl[^[:space:]]*[[:space:]]+(print|list)([[:space:]]|$)' || { echo "something loads or starts a service with launchctl"; false; }
 }
 
-@test "the plan-gpt agent stubs deploy only once the proxy is installed" {
+@test "the GPT agent stubs (plan-gpt, cleanroom-gpt) deploy only once the proxy is installed" {
   cd "$SRC"
-  local f
+  local f g
   chez init --source "$SRC" --promptString machineClass=linux --apply --exclude scripts
   for f in .claude .claude-hadees .claude-shared; do
-    [ ! -e "$TMPHOME/$f/agents/plan-gpt.md" ] || { echo "$f/agents/plan-gpt.md deploys with no claude-codex installed"; false; }
+    for g in plan-gpt cleanroom-gpt; do
+      [ ! -e "$TMPHOME/$f/agents/$g.md" ] || { echo "$f/agents/$g.md deploys with no claude-codex installed"; false; }
+    done
   done
   [ -f "$TMPHOME/.claude-shared/agents/plan-fable.md" ]
   fake_proxy_install
   chez apply --source "$SRC" --exclude scripts
   for f in .claude .claude-hadees .claude-shared; do
-    [ -f "$TMPHOME/$f/agents/plan-gpt.md" ] || { echo "$f/agents/plan-gpt.md missing with claude-codex installed"; false; }
+    for g in plan-gpt cleanroom-gpt; do
+      [ -f "$TMPHOME/$f/agents/$g.md" ] || { echo "$f/agents/$g.md missing with claude-codex installed"; false; }
+    done
   done
 }

@@ -80,7 +80,7 @@ has_heading() {
 # dot-directories, so every worktree's own `.chezmoitemplates` under
 # `.claude/worktrees` or `.worktrees` is loaded after the root's and replaces
 # it. `cat`, like `apply`, skips dot-directories and reads the root's alone.
-# plan-gpt is ignored unless claude-codex is installed in the sandbox HOME, so
+# plan-gpt and cleanroom-gpt are ignored unless claude-codex is installed in the sandbox HOME, so
 # an empty file stands in for it.
 setup_file() {
   command -v chezmoi > /dev/null 2>&1 || { echo "chezmoi is required: the lint reads the rendered definitions"; return 1; }
@@ -482,8 +482,13 @@ raw_body() {
   [ "${#d}" -lt 400 ] || { echo "description is ${#d} characters"; false; }
   [ "$(fmval "$RENDERED/cleanroom-opus.md" model)" = opus ] || { echo "not on opus"; false; }
   ! grep -qw 'Agent' <<< "$(fmval "$RENDERED/cleanroom-opus.md" tools)" || { echo "reviewer can dispatch"; false; }
+  [ "$(body "$RENDERED/cleanroom-opus.md")" = "$(body "$RENDERED/cleanroom-gpt.md")" ] || { echo "the two clean-room seats differ"; false; }
+  [ "$(fmval "$RENDERED/cleanroom-gpt.md" model)" = gpt-6-astra ] || { echo "cleanroom-gpt is not on gpt-6-astra"; false; }
+  for d in "${STUB_DIRS[@]}"; do
+    [ -f "$d/cleanroom-gpt.md.tmpl" ] || { echo "missing cleanroom-gpt stub in $d"; false; }
+  done
   b="$(body "$RENDERED/cleanroom-opus.md")"
-  for p in 'clean room' 'by execution' 'never one fix' 'resolveReviewThread' 'A thread a teammate opened' 'Never in the repository' 'never ask the operator' 'repo-relative' 'outside the repository' '.git/info/exclude'; do
+  for p in 'clean room' 'by execution' 'never one fix' 'resolveReviewThread' 'A thread a teammate opened' 'Never in the repository' 'never ask the operator' 'repo-relative' 'outside the repository' '.git/info/exclude' 'briefed `report only`, post nothing'; do
     grep -qF -- "$p" <<< "$b" || { echo "cleanroom-opus: no '$p'"; false; }
   done
 }
@@ -494,7 +499,7 @@ raw_body() {
     [ -f "${d%/agents}/skills/cleanroom-review/SKILL.md.tmpl" ] || { echo "missing skill stub beside $d"; false; }
   done
   b="$(cat "$ROOT/.chezmoitemplates/claude-skills/cleanroom-review/SKILL.md")"
-  for p in 'name: cleanroom-review' 'cleanroom-opus' 'in one batch' 'model: "fable"' 'unstick-fable' 'Never your account'; do
+  for p in 'name: cleanroom-review' 'cleanroom-opus' 'in one batch' 'model: "fable"' 'unstick-fable' 'Never your account' 'cleanroom-gpt' 'gpt-seats.md' 'cleanroom.gpt.<account>'; do
     grep -qF -- "$p" <<< "$b" || { echo "cleanroom-review: no '$p'"; false; }
   done
 }

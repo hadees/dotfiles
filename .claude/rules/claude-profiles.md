@@ -46,13 +46,14 @@ loads (the five questions in its body count what every later session carries); t
 dispatching session runs it before the pull request and before the merge, it never
 puts a question to the operator, and a repository uses it once its own `CLAUDE.md`
 names it as a review.
-`cleanroom-opus` is the clean-room reviewer; the `cleanroom-review` skill runs
-it before every merge. Skills deploy like the agents: one template in
+`cleanroom-opus` and `cleanroom-gpt` are one clean-room reviewer
+(`claude-agent-bodies/cleanroom.md`) on two model families, run by the
+`cleanroom-review` skill before every merge. Skills deploy like the agents: one template in
 `.chezmoitemplates/claude-skills/`, one stub per profile's `skills/`, plus
 `~/.claude-shared/skills/<name>`, which an overlay-owned profile links each
 skill at.
 A body shared by more than one seat lives in `.chezmoitemplates/claude-agent-bodies/`
-(today `planner.md`, taking `seatName`, which `plan-fable` invokes with
+(`cleanroom.md`, above, and `planner.md`, taking `seatName`, which `plan-fable` invokes with
 `{{ template "claude-agent-bodies/planner.md" (dict "seatName" "plan-fable") -}}`
 after its frontmatter, and `plan-gpt` the same with `"plan-gpt"`). The one
 difference between the two rendered bodies is a block between
@@ -202,17 +203,20 @@ Inside the launch subshell, `claude_proxy_decide` picks routed (the proxy on
 caller's own base URL, socket or provider, left alone), and exports
 `CLAUDE_CODEX_ROUTE` and `CLAUDE_CODEX_REASON` so the session knows how it
 started. `CLAUDE_CODEX_PROXY=0 claude` is the per-launch opt-out for Remote
-Control, which does not work through a custom base URL. A declined route prints
-one stderr line, only on an attended launch and only to somebody who opted in
-(the executable exists or `CLAUDE_CODEX_PROXY` is set; `not-installed` is never
-said; `git config claude.proxy-check false` silences it). It never fails the
-launch, and help/version flags skip all of it.
+Control, which does not work through a custom base URL.
+`claude.<dir>.proxy false` keeps a profile off it (`docs/claude-proxy.md`). A
+declined route prints one stderr line, only on an attended launch and only to
+somebody who opted in (the executable exists or `CLAUDE_CODEX_PROXY` is set;
+`not-installed` is never said; `git config claude.proxy-check false`
+silences it). It never fails the launch, and help/version flags skip all of it.
 `claude_gpt_ready` and `claude-doctor` read the session's markers and never
 decide again. The order, the lines and the helpers are in `docs/claude-proxy.md`;
 `tests/claude-profiles.bats` runs bare, like a stranger's clone, with one test
 that plants a healthy stub proxy; `tests/claude-proxy.bats` meets the lines.
 
 **The same block keeps the Needs You panel up.** `claude()` makes one call on an attended launch, `claude_tab_panel_ensure`, and `.zshrc` makes the same call in every interactive shell, so the first shell of an iTerm2 run starts the panel. It prints nothing and returns 0, testing in the calling shell only `$ITERM_SESSION_ID`, the `panel.installed` marker in `claude-tab`'s state directory and an executable `~/bin/claude-tab`; the rest runs in a background subshell off the terminal (`ztcp` has no connect timeout). It connects once to the marker's port (47600 if invalid) and ends if something listens; otherwise, or when `panel.reload` is owed, it mints the cookie as above and execs `claude-tab panel ensure` (`claude-tab-panel.md`). A wedged port costs each new shell one background process and two `panel.log` lines; `claude-tab panel status` names why.
+
+**The same block puts a `node` wrapper first on `PATH` when `asdf` exists**, so hooks skip a missing pin: `claude-plugin-node.md`.
 
 **Each profile must be logged in once** with `claude auth login`; credentials
 live in the macOS Keychain and cannot be copied between profiles — verified,

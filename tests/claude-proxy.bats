@@ -183,6 +183,111 @@ not_probed() { [ ! -e "$BATS_TEST_TMPDIR/curl.args" ]; }
   [[ "$output" == *"ROUTE=direct REASON=unreachable URL=UNSET"* ]]
 }
 
+@test "profile-off: decided for a false claude.<dir>.proxy in either spelling, not for unset or true" {
+  zrun 'claude_proxy_decide "$HOME/.claude-x"; print -r -- "rc=$? ${(j:|:)reply}"'
+  [ "${lines[0]}" = "rc=0 routed|healthy|http://127.0.0.1:18765" ]
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude-x.proxy' true
+  zrun 'claude_proxy_decide "$HOME/.claude-x"; print -r -- "rc=$? ${(j:|:)reply}"'
+  [ "${lines[0]}" = "rc=0 routed|healthy|http://127.0.0.1:18765" ]
+  # The key is read with --bool, so `no` counts as false.
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude-x.proxy' no
+  zrun 'claude_proxy_decide "$HOME/.claude-x"; print -r -- "rc=$? ${(j:|:)reply}"'
+  [ "${lines[0]}" = "rc=0 direct|profile-off|" ]
+  zrun 'claude_proxy_decide "~/.claude-x"; print -r -- "rc=$? ${(j:|:)reply}"'
+  [ "${lines[0]}" = "rc=0 direct|profile-off|" ]
+  # Another directory, and no directory at all, are untouched.
+  zrun 'claude_proxy_decide "$HOME/.claude-y"; print -r -- "${(j:|:)reply}"; claude_proxy_decide; print -r -- "${(j:|:)reply}"'
+  [ "${lines[0]}" = "routed|healthy|http://127.0.0.1:18765" ]
+  [ "${lines[1]}" = "routed|healthy|http://127.0.0.1:18765" ]
+  # The absolute spelling, with a trailing slash on the argument.
+  git config --file "$GIT_CONFIG_GLOBAL" --unset 'claude.~/.claude-x.proxy'
+  git config --file "$GIT_CONFIG_GLOBAL" "claude.$HOME/.claude-x.proxy" false
+  zrun 'claude_proxy_decide "$HOME/.claude-x/"; print -r -- "${(j:|:)reply}"'
+  [ "${lines[0]}" = "direct|profile-off|" ]
+}
+
+@test "profile-off: outranks the opt-out and credentials, never a caller's own route, and probes nothing" {
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude-x.proxy' false
+  zrun 'CLAUDE_CODEX_PROXY=0 ANTHROPIC_API_KEY=k claude_proxy_decide "$HOME/.claude-x"; print -r -- "${(j:|:)reply}"'
+  [ "${lines[0]}" = "direct|profile-off|" ]
+  zrun 'ANTHROPIC_BASE_URL=https://gw.example.test claude_proxy_decide "$HOME/.claude-x"; print -r -- "${(j:|:)reply}"'
+  [ "${lines[0]}" = "external|external-base-url|https://gw.example.test" ]
+  not_probed
+}
+
+@test "profile-off: claude() launches that profile direct and quiet, and other profiles still route" {
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude-x.proxy' false
+  pty_zrun 'CLAUDE_PROFILE="$HOME/.claude-x" claude'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ROUTE=direct REASON=profile-off URL=UNSET"* ]]
+  [[ "$output" == *"FG=UNSET TS=UNSET HINT=UNSET"* ]]
+  [[ "$output" != *"claude: direct"* && "$output" != *"GPT agents unavailable"* ]]
+  not_probed
+  pty_zrun 'CLAUDE_PROFILE="$HOME/.claude-y" claude'
+  [[ "$output" == *"ROUTE=routed REASON=healthy"* ]]
+}
+
+@test "profile-off: a bare launch uses the default dir, or the inherited CLAUDE_CONFIG_DIR" {
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude.proxy' false
+  zrun 'claude'
+  [[ "${lines[0]}" == "ROUTE=direct REASON=profile-off URL=UNSET" ]]
+  git config --file "$GIT_CONFIG_GLOBAL" --unset 'claude.~/.claude.proxy'
+  zrun 'claude'
+  [[ "${lines[0]}" == "ROUTE=routed REASON=healthy"* ]]
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude-x.proxy' false
+  zrun 'CLAUDE_CONFIG_DIR="$HOME/.claude-x" claude'
+  [[ "${lines[0]}" == "ROUTE=direct REASON=profile-off URL=UNSET" ]]
+}
+
+@test "profile-off: a value that is no boolean fails closed, and the doctor calls the pin INVALID" {
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude-x.proxy' flase
+  zrun 'claude_proxy_decide "$HOME/.claude-x"; print -r -- "rc=$? ${(j:|:)reply}"'
+  [ "${lines[0]}" = "rc=0 direct|profile-off|" ]
+  zrun 'CLAUDE_PROFILE="$HOME/.claude-x" claude'
+  [[ "${lines[0]}" == "ROUTE=direct REASON=profile-off URL=UNSET" ]]
+  doctor_line 'export CLAUDE_PROFILE="$HOME/.claude-x"'
+  [[ "$proxy_line" == "proxy:   scope=next-launch mode=direct reason=profile-off; INVALID pin (claude.~/.claude-x.proxy is no boolean)"* ]]
+  not_probed
+}
+
+@test "profile-off: the doctor names an invalid pin once, even where the directory spells the same both ways" {
+  local other="$BATS_TEST_TMPDIR/elsewhere/.claude-z"
+  git config --file "$GIT_CONFIG_GLOBAL" "claude.$other.proxy" flase
+  doctor_line "export CLAUDE_PROFILE='$other'"
+  [[ "$proxy_line" == "proxy:   scope=next-launch mode=direct reason=profile-off; INVALID pin (claude.$other.proxy is no boolean)"* ]]
+  [ "$(grep -o 'INVALID pin' <<< "$proxy_line" | wc -l)" -eq 1 ]
+}
+
+@test "git-unreadable: no git or an unreadable config is direct with its own reason, not an INVALID pin" {
+  mkdir "$BATS_TEST_TMPDIR/nogit"
+  zrun 'PATH="'"$BATS_TEST_TMPDIR"'/nogit" claude_proxy_decide "$HOME/.claude-x"; print -r -- "rc=$? ${(j:|:)reply}"'
+  [ "${lines[0]}" = "rc=0 direct|git-unreadable|" ]
+  zrun 'CLAUDE_CODEX_ROUTE=direct CLAUDE_CODEX_REASON=git-unreadable; claude_proxy_session; print -r -- "${(j:|:)reply}"; claude_gpt_ready gpt-x'
+  [ "${lines[0]}" = "direct|git-unreadable|" ]
+  [ "${lines[1]}" = "GPT_ROUTE_UNAVAILABLE reason=git-unreadable" ]
+  zrun 'claude_proxy_notice git-unreadable'
+  [ "$output" = "claude: direct because git config could not be read for the proxy pin; GPT agents unavailable in this session." ]
+  # A git that fails on the pin's key only: the launch is direct, the doctor says unreadable.
+  mkdir "$BATS_TEST_TMPDIR/fakegit"
+  printf '#!/bin/sh\ncase "$*" in *claude.*.proxy*) exit 128;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$BATS_TEST_TMPDIR/fakegit/git"
+  chmod +x "$BATS_TEST_TMPDIR/fakegit/git"
+  doctor_line 'export PATH="'"$BATS_TEST_TMPDIR"'/fakegit:$PATH" CLAUDE_PROFILE="$HOME/.claude-x"'
+  [[ "$proxy_line" == "proxy:   scope=next-launch mode=direct reason=git-unreadable; git config unreadable for claude.~/.claude-x.proxy"* ]]
+  [[ "$proxy_line" != *INVALID* ]]
+}
+
+@test "profile-off: the session marker pair is accepted, and the preflight names the reason" {
+  zrun 'CLAUDE_CODEX_ROUTE=direct CLAUDE_CODEX_REASON=profile-off; claude_proxy_session; print -r -- "rc=$? ${(j:|:)reply}"'
+  [ "${lines[0]}" = "rc=0 direct|profile-off|" ]
+  # Still a mismatch with a base URL, like every other direct reason.
+  zrun 'CLAUDE_CODEX_ROUTE=direct CLAUDE_CODEX_REASON=profile-off ANTHROPIC_BASE_URL=http://127.0.0.1:18765; claude_proxy_session; print -r -- "rc=$? ${(j:|:)reply}"'
+  [ "${lines[0]}" = "rc=2 |state-mismatch|" ]
+  zrun 'CLAUDE_CODEX_ROUTE=direct CLAUDE_CODEX_REASON=profile-off; claude_gpt_ready gpt-x; print -r -- "rc=$?"'
+  [ "${lines[0]}" = "GPT_ROUTE_UNAVAILABLE reason=profile-off" ]
+  [ "${lines[1]}" = "rc=1" ]
+  not_probed
+}
+
 @test "notice: not said to an unattended, print or subcommand launch, or when claude.proxy-check is false" {
   echo down > "$BATS_TEST_TMPDIR/curl.mode"
   zrun 'claude'
@@ -459,6 +564,15 @@ doctor_line() {
   doctor_line 'export CLAUDE_CODEX_ROUTE=direct CLAUDE_CODEX_REASON=unreachable'
   [ "$proxy_line" = "proxy:   scope=session mode=direct reason=unreachable; GPT unavailable" ]
   # A direct session is never probed, so a recovered daemon cannot change it.
+  not_probed
+}
+
+@test "doctor: a profile-off session says so, and so does the prediction for a profile pinned off" {
+  doctor_line 'export CLAUDE_CODEX_ROUTE=direct CLAUDE_CODEX_REASON=profile-off'
+  [ "$proxy_line" = "proxy:   scope=session mode=direct reason=profile-off; profile kept off the proxy; GPT unavailable" ]
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude-x.proxy' false
+  doctor_line 'export CLAUDE_PROFILE="$HOME/.claude-x"'
+  [ "$proxy_line" = "proxy:   scope=next-launch mode=direct reason=profile-off" ]
   not_probed
 }
 
