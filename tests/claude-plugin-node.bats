@@ -39,6 +39,9 @@ SH
   cat > "$BATS_TEST_TMPDIR/shims/node" <<'SH'
 #!/bin/sh
 if [ -n "${SHIM_FORWARD-}" ]; then
+  # Past 20 calls it is a loop: stop it, as asdf has no such guard.
+  echo x >> "${0%/*}/shim-calls"
+  [ "$(wc -l < "${0%/*}/shim-calls")" -le 20 ] || { echo "shim loop" >&2; exit 99; }
   me=$(dirname "$0")
   IFS=:
   for d in $PATH; do
@@ -153,18 +156,32 @@ hook() {
   [ "$(wc -l < "$LOG" | tr -d ' ')" -eq 1 ]
 }
 
-@test "a wrapper started with the re-entry marker never calls asdf and skips the shims" {
-  export CLAUDE_PLUGIN_ROOT=/plugin CLAUDE_PLUGIN_NODE_PASS=1
-  hook "$WRAP:$BATS_TEST_TMPDIR/asdfbin:$BATS_TEST_TMPDIR/shims:$BATS_TEST_TMPDIR/sysbin:$BASE" 0
-  [ "$status" -eq 0 ]
+@test "a wrapper whose own pid is the re-entry marker never calls asdf and skips the shims" {
+  export CLAUDE_PLUGIN_ROOT=/plugin
+  run -0 env PATH="$WRAP:$BATS_TEST_TMPDIR/asdfbin:$BATS_TEST_TMPDIR/shims:$BATS_TEST_TMPDIR/sysbin:$BASE" \
+    sh -c 'CLAUDE_PLUGIN_NODE_PASS=$$ exec "$1" a b' sh "$WRAP/node"
   [ "$output" = "system a b" ]
   [ ! -e "$BATS_TEST_TMPDIR/asdf-calls" ]
 }
 
-@test "the re-entry marker is not set outside plugin context" {
-  printf '#!/bin/sh\nprintf "%%s\\n" "${CLAUDE_PLUGIN_NODE_PASS-unset}"\n' > "$BATS_TEST_TMPDIR/sysbin/node"
+@test "a re-entry marker naming another process is ignored" {
+  export CLAUDE_PLUGIN_ROOT=/plugin CLAUDE_PLUGIN_NODE_PASS=1
+  hook "$WRAP:$BATS_TEST_TMPDIR/asdfbin:$BATS_TEST_TMPDIR/shims:$BATS_TEST_TMPDIR/sysbin:$BASE" 0
+  [ "$output" = "home|$BATS_TEST_TMPDIR/proj|a b|in" ]
+}
+
+@test "outside plugin context the re-entry marker is the falling-through process's own pid" {
+  printf '#!/bin/sh\nprintf "%%s %%s\\n" "$$" "${CLAUDE_PLUGIN_NODE_PASS-unset}"\n' > "$BATS_TEST_TMPDIR/sysbin/node"
   hook "$WRAP:$BATS_TEST_TMPDIR/asdfbin:$BATS_TEST_TMPDIR/sysbin:$BASE" 0
-  [ "$output" = unset ]
+  [ "${output%% *}" = "${output#* }" ]
+}
+
+@test "outside plugin context, version system ends at the system node instead of looping" {
+  export SHIM_FORWARD=1
+  run -0 env PATH="$WRAP:$BATS_TEST_TMPDIR/asdfbin:$BATS_TEST_TMPDIR/shims:$BATS_TEST_TMPDIR/sysbin:$BASE" "$WRAP/node" a b
+  [ "$output" = "system a b" ]
+  [ ! -e "$BATS_TEST_TMPDIR/asdf-calls" ]
+  [ "$(grep -c . "$BATS_TEST_TMPDIR/shims/shim-calls")" -le 2 ]
 }
 
 @test "an asdf without the nodejs plugin falls through and logs nothing" {

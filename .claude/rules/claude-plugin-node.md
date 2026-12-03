@@ -32,10 +32,12 @@ POSIX `sh`:
 - **The `system` loop is cut twice.** With the version `system`, asdf's shim
   runs the first non-shim `node` on `PATH`, which is the wrapper. When asdf
   names the wrapper as the home default, it runs the first node outside itself
-  and asdf's shims directory (`${ASDF_DATA_DIR:-~/.asdf}/shims`). A hook that
-  falls through to the shim carries `CLAUDE_PLUGIN_NODE_PASS=1`, and a wrapper
-  started with it takes that same shim-free scan without calling asdf. The
-  marker is set only in plugin context.
+  and asdf's shims directory (`${ASDF_DATA_DIR:-~/.asdf}/shims`). Any call that
+  falls through to the shim, plugin hook or not, carries
+  `CLAUDE_PLUGIN_NODE_PASS=<its own pid>`; the exec chain keeps the pid, so the
+  wrapper reached again through `system` sees `$$` match and takes that same
+  shim-free scan without calling asdf. A child process has another pid, so the
+  marker never leaks into its repo pin.
 - No other node at all: `claude-plugin-node: no node on PATH` on stderr, exit
   127. That is the only thing it ever prints; a hook's stdout becomes model
   context.

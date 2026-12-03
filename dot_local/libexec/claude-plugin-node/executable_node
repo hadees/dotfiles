@@ -8,10 +8,11 @@
 # set and asdf present, run the node asdf resolves from $HOME. Anything else
 # passes through to the next node on PATH, so project work keeps its own pin.
 # asdf's version `system` makes its shim run the first non-shim node on PATH,
-# which is this script, so the shim's way back in is cut: a hook that falls
-# through to the shim carries CLAUDE_PLUGIN_NODE_PASS, and a wrapper started
-# with it, or told `system` by asdf, runs the first node outside this script and
-# asdf's shims directory, which is what `system` means.
+# which is this script, so the shim's way back in is cut: a call that falls
+# through to the shim (plugin or not) carries CLAUDE_PLUGIN_NODE_PASS=<its own
+# pid>, which the shim's exec chain keeps, and a wrapper whose pid that names, or
+# told `system` by asdf, runs the first node outside this script and asdf's shims
+# directory, which is what `system` means. A child has another pid.
 # Never writes to stdout (a hook's stdout becomes model context); stderr only
 # when there is no node at all. Degraded events go to
 # ${XDG_STATE_HOME:-$HOME/.local/state}/claude-plugin-node/degraded.log
@@ -45,19 +46,26 @@ scan() {
 }
 
 noshims=
-if [ -n "${CLAUDE_PLUGIN_NODE_PASS-}" ]; then
+if [ "${CLAUDE_PLUGIN_NODE_PASS-}" = "$$" ]; then
 	noshims=1
-elif [ -n "${CLAUDE_PLUGIN_ROOT-}" ] && command -v asdf >/dev/null 2>&1; then
-	home_node=$(cd "$HOME" 2>/dev/null && asdf which node 2>/dev/null)
-	if [ -n "$home_node" ] && [ -f "$home_node" ] && [ -x "$home_node" ]; then
-		if ! [ "$home_node" -ef "$self" ]; then
-			exec "$home_node" "$@"
+else
+	if [ -n "${CLAUDE_PLUGIN_ROOT-}" ] && command -v asdf >/dev/null 2>&1; then
+		home_node=$(cd "$HOME" 2>/dev/null && asdf which node 2>/dev/null)
+		if [ -n "$home_node" ] && [ -f "$home_node" ] && [ -x "$home_node" ]; then
+			if ! [ "$home_node" -ef "$self" ]; then
+				exec "$home_node" "$@"
+			fi
+			noshims=1
+		else
+			# Only a machine where asdf manages node has a home default to miss.
+			asdf plugin list 2>/dev/null | grep -qx nodejs && degraded home-default-unresolved
 		fi
-		noshims=1
-	else
-		# Only a machine where asdf manages node has a home default to miss.
-		asdf plugin list 2>/dev/null | grep -qx nodejs && degraded home-default-unresolved
-		CLAUDE_PLUGIN_NODE_PASS=1
+	fi
+	# Name this process, which the shim's exec chain keeps, so a wrapper reached
+	# again through asdf's `system` finds the marker is its own. A child process
+	# has another pid and ignores it.
+	if [ -z "$noshims" ]; then
+		CLAUDE_PLUGIN_NODE_PASS=$$
 		export CLAUDE_PLUGIN_NODE_PASS
 	fi
 fi

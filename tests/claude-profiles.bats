@@ -477,8 +477,8 @@ PY
   [ "$output" = 'SUB=1h MAIN=1h MATCH=^(work-|unstick-)' ]
 }
 
-# A PATH with no asdf anywhere on it, wherever the real one lives: stubs, a
-# git that forwards to the real one, and the system dirs.
+# A PATH with no asdf on it unless the system dirs carry one (callers skip
+# then): stubs, a git that forwards to the real one, and the system dirs.
 bare_path() {
   mkdir -p "$BATS_TEST_TMPDIR/tools"
   printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$BATS_TEST_TMPDIR/tools/git"
@@ -504,6 +504,7 @@ plugin_node_dir() {
 }
 
 @test "claude: PATH is byte-identical when asdf is absent" {
+  [ ! -x /usr/bin/asdf ] && [ ! -x /bin/asdf ] || skip "asdf is installed in the system dirs"
   plugin_node_dir
   printf '#!/bin/sh\necho "$PATH"\n' > "$BATS_TEST_TMPDIR/bin/claude"
   PATH="$(bare_path)"
