@@ -127,14 +127,11 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   with a `session_id` and a `tool_input.command`, appends to `refused.tsv` (UTC time,
   session id, digest) the SHA-256 of the command with every run of whitespace folded to
   one space and the ends trimmed. It also writes the digest of the command's argv, and for
-  `peer-console run|stage … -- <rest>` that of `<rest>`: shell-split, rejoined, and cut at
-  the first pipe (`|`, `(`), so `run` sees the same argv: quotes are gone and `| tail`
-  never reached it. An unquoted chain (`;`, `&`, `&&`, `||` or a newline) or any redirect
-  (`<`, `>`: which word is its descriptor cannot be told, as in `-n 5 > f`), in the whole
-  command or in `<rest>`, records no argv digest, only the digest of the whole refused
-  command, so it is caught only when re-sent verbatim; a quoted `'a && b'` is one word.
-  The net can still block a command auto mode did not refuse after a pipe cut: a refused
-  `curl … | sh` blocks `run -- curl …` (deliberate). `<rest>` starts after the first `--`
+  `peer-console run|stage … -- <rest>` that of `<rest>`: shell-split and rejoined, so `run`
+  sees the same argv with the quotes gone, and only when it holds no shell operator at all.
+  A pipe, paren, redirect or unquoted chain anywhere records no argv digest, only the
+  digest of the whole refused command, so it is caught only when re-sent verbatim and never
+  blocks a shorter command nobody refused; a quoted `'a && b'` is one word. `<rest>` starts after the first `--`
   that is not an option's value, as `stage` parses it, so a `--why` holding ` -- `
   hides nothing. No command text is stored. It needs no iTerm2, runs under the `python3` on
   `PATH`, prints nothing and exits 0 whatever happens (a `PermissionDenied` hook's output
@@ -152,7 +149,8 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   exists.
 - **What it misses**: a reworded command; a command with a lone escaped or quoted separator
   (`find … -exec rm {} \;`), read as a chain, so it records no argv digest;
-  a trailing `# comment` and a lone quoted `'|'`, which change the words `run` compares;
+  a trailing `# comment`, which changes the words `run` compares; a lone quoted `'|'` or
+  escaped `\(`, read as an operator, so it records no argv digest;
   a word the shell expands (`~`, `$VAR`, a glob, `$(…)`), hashed as typed by the hook
   but expanded before `run` sees it; and a refusal by a hook or a `deny` rule, for
   which the event never runs (https://code.claude.com/docs/en/hooks says so). Those rest on
