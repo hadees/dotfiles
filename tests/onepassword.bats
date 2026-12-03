@@ -7,11 +7,14 @@
 # software installed here. Sandboxed HOME and PATH; op, ssh, and ssh-add are
 # stubs, so no vault, agent, or network is touched.
 #
-# The app bundle and op-ssh-sign live at absolute paths that cannot be stubbed,
-# so assertions about those lines check the label and the shape rather than a
-# fixed verdict: the same tests have to pass on a mac with 1Password installed
-# and on a Linux CI runner without it. All names here are fixtures — no real
-# account, vault, or item may appear (see CLAUDE.md).
+# The app bundle lives at an absolute path that cannot be stubbed, so the
+# app: line asserts the label and the shape rather than a fixed verdict: the
+# same tests have to pass on a mac with 1Password installed and on a Linux CI
+# runner without it. op-ssh-sign is stubbed through ONEPASSWORD_OP_SSH_SIGN,
+# so every branch of the signer: line runs on every host. The doctor runs from
+# a directory outside any repository, so a clone's own signing config never
+# overrides the fixture. All names here are fixtures — no real account, vault,
+# or item may appear (see CLAUDE.md).
 
 setup() {
   export HOME="$BATS_TEST_TMPDIR/home"
@@ -36,6 +39,8 @@ setup() {
 # depending on what this machine happens to have installed.
 doctor_with_versions() {
   run zsh -c "
+    cd '$BATS_TEST_TMPDIR'
+    export GIT_CEILING_DIRECTORIES='$BATS_TEST_TMPDIR'
     PATH='$BIN':\$PATH
     source '$DOTFUNCTIONS'
     onepassword_cli_version() { print -r -- '$1' }
@@ -193,6 +198,208 @@ stub() {
   [[ "$output" == *"signer:  "*"op-ssh-sign"* ]]
 }
 
+# The app's op-ssh-sign sits at an absolute path, so these tests point the
+# doctor at a stub of their own (ONEPASSWORD_OP_SSH_SIGN) and every branch of
+# the signer: line runs on every host.
+app_signer() {
+  mkdir -p "$BATS_TEST_TMPDIR/app"
+  stub_at "$BATS_TEST_TMPDIR/app/op-ssh-sign" 'exit 0'
+  export ONEPASSWORD_OP_SSH_SIGN="$BATS_TEST_TMPDIR/app/op-ssh-sign"
+  printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
+}
+
+stub_at() {
+  printf '#!/bin/sh\n%s\n' "$2" > "$1"
+  chmod +x "$1"
+}
+
+# Signing on, key $1, program $2 (omitted: none). No agent is named: a test
+# about the agent names a fixture socket and stubs ssh-add.
+signing_on() {
+  unset SSH_AUTH_SOCK
+  git config --file "$GIT_CONFIG_GLOBAL" commit.gpgsign true
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.format ssh
+  git config --file "$GIT_CONFIG_GLOBAL" user.signingkey "$1"
+  if [ -n "${2:-}" ]; then git config --file "$GIT_CONFIG_GLOBAL" gpg.ssh.program "$2"; fi
+}
+
+@test "signer: through the app, a commit waits while it is locked" {
+  app_signer
+  mkdir -p "$HOME/.ssh"; printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  signing_on "$HOME/.ssh/id_fixture.pub" "$ONEPASSWORD_OP_SSH_SIGN"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"signer:  $ONEPASSWORD_OP_SSH_SIGN (present; git here signs through it, so a commit waits while the app is locked)"* ]]
+}
+
+@test "signer: an on-disk key that loads takes the app out of the path" {
+  app_signer
+  mkdir -p "$HOME/.ssh"; printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  mkdir -p "$BATS_TEST_TMPDIR/keygen"
+  stub_at "$BATS_TEST_TMPDIR/keygen/ssh-keygen" 'exit 0'
+  signing_on "$HOME/.ssh/id_fixture" "$BATS_TEST_TMPDIR/keygen/ssh-keygen"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"git here signs with $BATS_TEST_TMPDIR/keygen/ssh-keygen instead, so a locked app does not stop a commit"* ]]
+}
+
+@test "signer: ssh-keygen with a selector or a literal key still depends on the agent" {
+  app_signer
+  mkdir -p "$HOME/.ssh"; printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  signing_on "$HOME/.ssh/id_fixture.pub" /usr/bin/ssh-keygen
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"git here signs with /usr/bin/ssh-keygen, but its key is not a private key on disk that loads unattended"* ]]
+  [[ "$output" == *"so a locked app can still stop a commit"* ]]
+  [[ "$output" != *"does not stop a commit"* ]]
+  signing_on "key::ssh-ed25519 AAAAfake" /usr/bin/ssh-keygen
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"so a locked app can still stop a commit"* ]]
+  [[ "$output" != *"does not stop a commit"* ]]
+}
+
+@test "signer: a private key that does not load does not take the app out either" {
+  app_signer
+  mkdir -p "$HOME/.ssh" "$BATS_TEST_TMPDIR/keygen"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  stub_at "$BATS_TEST_TMPDIR/keygen/ssh-keygen" 'exit 1'
+  signing_on "$HOME/.ssh/id_fixture" "$BATS_TEST_TMPDIR/keygen/ssh-keygen"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" != *"does not stop a commit"* ]]
+  [[ "$output" == *"so a locked app can still stop a commit"* ]]
+}
+
+@test "signer: a passphrase-protected on-disk key under op-ssh-sign is a MISMATCH here too" {
+  app_signer
+  mkdir -p "$HOME/.ssh" "$BATS_TEST_TMPDIR/keygen"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  stub_at "$BATS_TEST_TMPDIR/keygen/ssh-keygen" 'exit 1'
+  PATH="$BATS_TEST_TMPDIR/keygen:$PATH"
+  signing_on "$HOME/.ssh/id_fixture" "$ONEPASSWORD_OP_SSH_SIGN"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"git here points it at an on-disk key it cannot sign with: git-doctor says MISMATCH"* ]]
+  [[ "$output" != *"waits while the app is locked"* ]]
+}
+
+@test "signer: ssh-keygen with a .pub and its private key beside it does not wait on the app" {
+  app_signer
+  mkdir -p "$HOME/.ssh" "$BATS_TEST_TMPDIR/keygen"
+  printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  stub_at "$BATS_TEST_TMPDIR/keygen/ssh-keygen" 'exit 0'
+  signing_on "$HOME/.ssh/id_fixture.pub" "$BATS_TEST_TMPDIR/keygen/ssh-keygen"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"so a locked app does not stop a commit"* ]]
+  # With no private key beside it the same .pub is a selector again.
+  rm "$HOME/.ssh/id_fixture"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"so a locked app can still stop a commit"* ]]
+}
+
+@test "signer: no gpg.ssh.program names none and leaves the verdict to git-doctor" {
+  app_signer
+  signing_on "key::ssh-ed25519 AAAAfake"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"git here names no gpg.ssh.program: git-doctor says what signs"* ]]
+}
+
+@test "signer: a format other than ssh never signs through the app" {
+  app_signer
+  mkdir -p "$HOME/.ssh"; printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  signing_on "$HOME/.ssh/id_fixture.pub" "$ONEPASSWORD_OP_SSH_SIGN"
+  # gpg.ssh.program is set, but git reads it for the ssh format alone.
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.format openpgp
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.program /fixture/gpg
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"(present; git here signs in the openpgp format with /fixture/gpg, not through it)"* ]]
+  [[ "$output" != *"waits while the app is locked"* ]]
+  # No gpg.format at all is openpgp too.
+  git config --file "$GIT_CONFIG_GLOBAL" --unset gpg.format
+  git config --file "$GIT_CONFIG_GLOBAL" --unset gpg.program
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"(present; git here signs in the openpgp format, not through it)"* ]]
+}
+
+@test "signer: under ssh, gpg.program is not what signs" {
+  app_signer
+  mkdir -p "$HOME/.ssh"
+  printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  stub ssh-keygen 'exit 0'
+  signing_on "$HOME/.ssh/id_fixture.pub"
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.program "$ONEPASSWORD_OP_SSH_SIGN"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"git here signs with ssh-keygen instead, so a locked app does not stop a commit"* ]]
+  [[ "$output" != *"MISMATCH"* ]]
+}
+
+@test "signer: an agent holding the on-disk key is asked first, so the app can still be in the path" {
+  app_signer
+  mkdir -p "$HOME/.ssh" "$BATS_TEST_TMPDIR/keygen"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  stub_at "$BATS_TEST_TMPDIR/keygen/ssh-keygen" '[ "$1" = -l ] && echo "256 SHA256:fixtureAAAA fixture (ED25519)"; exit 0'
+  stub ssh-add 'echo "256 SHA256:fixtureAAAA fixture (ED25519)"'
+  signing_on "$HOME/.ssh/id_fixture" "$BATS_TEST_TMPDIR/keygen/ssh-keygen"
+  SSH_AUTH_SOCK="$BATS_TEST_TMPDIR/agent.sock" doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"git here signs with $BATS_TEST_TMPDIR/keygen/ssh-keygen, but the agent at \$SSH_AUTH_SOCK holds the signing key and is asked first, so a locked app stops a commit if that agent is 1Password's"* ]]
+  [[ "$output" != *"does not stop a commit"* ]]
+  # The same key with no agent named signs from the file.
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"so a locked app does not stop a commit"* ]]
+}
+
+@test "signer: commit.gpgsign is on in any spelling git takes for true" {
+  app_signer
+  mkdir -p "$HOME/.ssh"; printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  signing_on "$HOME/.ssh/id_fixture.pub" "$ONEPASSWORD_OP_SSH_SIGN"
+  git config --file "$GIT_CONFIG_GLOBAL" commit.gpgsign yes
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"git here signs through it, so a commit waits while the app is locked"* ]]
+}
+
+@test "signer: with commit.gpgsign off no commit waits on the app" {
+  app_signer
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.ssh.program "$ONEPASSWORD_OP_SSH_SIGN"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"commit.gpgsign is not on here, so no commit signs through it"* ]]
+  [[ "$output" != *"waits while the app is locked"* ]]
+}
+
+@test "signer: with commit.gpgsign off the key is not looked at" {
+  app_signer
+  mkdir -p "$HOME/.ssh" "$BATS_TEST_TMPDIR/keygen"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  stub_at "$BATS_TEST_TMPDIR/keygen/ssh-keygen" "echo ran >> '$BATS_TEST_TMPDIR/keygen-ran'; exit 0"
+  signing_on "$HOME/.ssh/id_fixture" "$BATS_TEST_TMPDIR/keygen/ssh-keygen"
+  git config --file "$GIT_CONFIG_GLOBAL" commit.gpgsign false
+  SSH_AUTH_SOCK="$BATS_TEST_TMPDIR/agent.sock" doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"commit.gpgsign is not on here, so no commit signs through it"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/keygen-ran" ]
+  # The same config with signing on does look.
+  git config --file "$GIT_CONFIG_GLOBAL" commit.gpgsign true
+  stub ssh-add 'exit 1'
+  SSH_AUTH_SOCK="$BATS_TEST_TMPDIR/agent.sock" doctor_with_versions 1.2.3 4.5.6
+  [ -s "$BATS_TEST_TMPDIR/keygen-ran" ]
+}
+
+@test "signer: named as the program of a format other than ssh, it is a MISMATCH and no commit waits" {
+  app_signer
+  signing_on ABCDEF
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.format openpgp
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.program "$ONEPASSWORD_OP_SSH_SIGN"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"(present; git here names it as the openpgp program, and it makes ssh signatures only: git-doctor says MISMATCH)"* ]]
+  [[ "$output" != *"waits while the app is locked"* ]]
+}
+
+@test "signer: an absent app is NOT FOUND on a Mac and n/a elsewhere" {
+  printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
+  export ONEPASSWORD_OP_SSH_SIGN="$BATS_TEST_TMPDIR/no-such-app/op-ssh-sign"
+  stub uname 'echo Darwin'
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"signer:  op-ssh-sign NOT FOUND in the app bundle"* ]]
+  stub uname 'echo Linux'
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"signer:  n/a — op-ssh-sign is macOS/Windows only"* ]]
+}
+
 # --- ~/.extra --------------------------------------------------------------
 
 @test "extra: a routed token is flagged by NAME and its value never printed" {
@@ -232,7 +439,7 @@ stub() {
   printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
   doctor_with_versions 1.2.3 4.5.6
   [ "$status" -eq 0 ]
-  [[ "${lines[0]}" == "defined: ok (4 helpers)" ]]
+  [[ "${lines[0]}" == "defined: ok (6 helpers)" ]]
   # Every line is "<label>:" padded to a common column, like the other doctors.
   run zsh -c "
     PATH='$BIN':\$PATH
