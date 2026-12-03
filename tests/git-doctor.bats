@@ -92,6 +92,93 @@ doctor_in() {
   [[ "$output" == *"signer:  /bin/sh"* ]]
 }
 
+# A stub that records its own path in $MARK and exits as $2 says. The probe
+# must never need a real ssh-keygen: CI's Rocky container has no OpenSSH client.
+keygen_stub() {
+  mkdir -p "$(dirname "$1")"
+  printf '#!/bin/sh\necho "%s" >> "%s"\nexit %s\n' "$1" "$MARK" "$2" > "$1"
+  chmod +x "$1"
+}
+
+# Signing on with the key $1 (a path, or a literal) and program $2 if given.
+signing_with() {
+  make_repo 'https://github.com/octo-personal/some-repo.git'
+  git config --file "$HOME/.gitconfig-personal" commit.gpgsign true
+  git config --file "$HOME/.gitconfig-personal" gpg.format ssh
+  git config --file "$HOME/.gitconfig-personal" user.signingkey "$1"
+  if [ -n "${2:-}" ]; then git config --file "$HOME/.gitconfig-personal" gpg.ssh.program "$2"; fi
+  MARK="$BATS_TEST_TMPDIR/ran"
+  : > "$MARK"
+  PATHBIN="$BATS_TEST_TMPDIR/pathbin"
+}
+
+private_fixture() {
+  mkdir -p "$HOME/.ssh"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+}
+
+doctor_with_path() {
+  run zsh -c "PATH='$PATHBIN':\$PATH; source '$DOTFUNCTIONS'; cd '$REPO'; git-doctor"
+}
+
+@test "git-doctor key: a private key that loads unattended" {
+  signing_with "$HOME/.ssh/id_fixture"
+  private_fixture
+  keygen_stub "$PATHBIN/ssh-keygen" 0
+  doctor_with_path
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"key:     private key on disk, loads with no passphrase: commits sign with no app, agent or unlock"* ]]
+  [ -s "$MARK" ]
+}
+
+@test "git-doctor key: a private key that does not load unattended" {
+  signing_with "$HOME/.ssh/id_fixture"
+  private_fixture
+  keygen_stub "$PATHBIN/ssh-keygen" 1
+  doctor_with_path
+  [[ "$output" == *"key:     private key on disk that does NOT load unattended (a passphrase, or a mode wider than 0600): an unattended commit fails or waits"* ]]
+}
+
+@test "git-doctor key: a selector is reported and the probe never runs" {
+  signing_with "$HOME/.ssh/id_fixture.pub"
+  mkdir -p "$HOME/.ssh"
+  printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  keygen_stub "$PATHBIN/ssh-keygen" 0
+  doctor_with_path
+  [[ "$output" == *"key:     public half only (a selector): the private half comes from the signer or an agent, and signing waits while that is locked"* ]]
+  [ ! -s "$MARK" ]
+}
+
+@test "git-doctor key: a literal public key is reported and the probe never runs" {
+  signing_with "key::ssh-ed25519 AAAAfake"
+  keygen_stub "$PATHBIN/ssh-keygen" 0
+  doctor_with_path
+  [[ "$output" == *'key:     literal public key: the private half comes from the agent at $SSH_AUTH_SOCK'* ]]
+  [ ! -s "$MARK" ]
+}
+
+@test "git-doctor key: an on-disk key under op-ssh-sign is a MISMATCH" {
+  signing_with "$HOME/.ssh/id_fixture" "$BATS_TEST_TMPDIR/signers/op-ssh-sign"
+  private_fixture
+  keygen_stub "$PATHBIN/ssh-keygen" 0
+  keygen_stub "$BATS_TEST_TMPDIR/signers/op-ssh-sign" 0
+  doctor_with_path
+  [[ "$output" == *"signer:  $BATS_TEST_TMPDIR/signers/op-ssh-sign — MISMATCH: it signs only for a .pub selector whose private half 1Password holds; an on-disk key needs gpg.ssh.program = ssh-keygen"* ]]
+  # The signer is never run: that would ask 1Password to sign.
+  [[ "$(cat "$MARK")" != *op-ssh-sign* ]]
+}
+
+@test "git-doctor key: the probe uses the ssh-keygen git will sign with, not the one on PATH" {
+  signing_with "$HOME/.ssh/id_fixture" "$BATS_TEST_TMPDIR/chosen/ssh-keygen"
+  private_fixture
+  keygen_stub "$PATHBIN/ssh-keygen" 1
+  keygen_stub "$BATS_TEST_TMPDIR/chosen/ssh-keygen" 0
+  doctor_with_path
+  [[ "$output" == *"key:     private key on disk, loads with no passphrase"* ]]
+  [[ "$(cat "$MARK")" == *"$BATS_TEST_TMPDIR/chosen/ssh-keygen"* ]]
+  [[ "$(cat "$MARK")" != *"$PATHBIN/ssh-keygen"* ]]
+}
+
 @test "git-doctor: a plain github.com origin traces the key git-ssh-pinned will use" {
   make_repo 'git@github.com:octo-personal/some-repo.git'
   # Without core.sshCommand there is nothing to trace: the host resolves as

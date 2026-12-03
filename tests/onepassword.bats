@@ -195,6 +195,19 @@ stub() {
 
 # --- ~/.extra --------------------------------------------------------------
 
+@test "signer: says whether git here signs with something other than the app" {
+  printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.ssh.program /usr/bin/ssh-keygen
+  doctor_with_versions 1.2.3 4.5.6
+  # op-ssh-sign lives at an absolute path: only a machine with the app has the
+  # "present" shape, so the others keep the existing one.
+  if [ -x /Applications/1Password.app/Contents/MacOS/op-ssh-sign ]; then
+    [[ "$output" == *"signs with /usr/bin/ssh-keygen instead"* ]]
+  else
+    [[ "$output" != *"signs with /usr/bin/ssh-keygen instead"* ]]
+  fi
+}
+
 @test "extra: a routed token is flagged by NAME and its value never printed" {
   printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
   printf 'export GH_TOKEN=%s\nexport SOME_OTHER=%s\n' \
