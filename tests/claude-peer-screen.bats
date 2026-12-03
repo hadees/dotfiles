@@ -29,6 +29,7 @@ have() {
     tmux) command -v tmux >/dev/null 2>&1;;
     fzf) command -v fzf >/dev/null 2>&1 && fzf_new;;
     pgrep) command -v pgrep >/dev/null 2>&1;;
+    python3) command -v python3 >/dev/null 2>&1;;
     curl) command -v curl >/dev/null 2>&1 && curl --version 2>/dev/null | grep -q UnixSockets;;
     *) return 1;;
   esac
@@ -44,6 +45,7 @@ reason() {
   case $1 in
     tmux) echo 'no tmux on PATH';;
     pgrep) echo 'no pgrep on PATH (procps)';;
+    python3) echo 'no python3 on PATH';;
     curl) echo 'no curl with UnixSockets on PATH (Rocky ships curl-minimal)';;
     *) if ! command -v fzf >/dev/null 2>&1; then echo 'no fzf on PATH'
        else echo "fzf $(fzf_version) is older than 0.75"; fi;;
@@ -124,6 +126,9 @@ echo "args=$*"
 [ -z "${FAKE_SHELL_PID-}" ] || echo $$ >"$FAKE_SHELL_PID"
 [ -z "${FAKE_SHELL_LAST-}" ] || { for last; do :; done; printf '%s' "$last" >"$FAKE_SHELL_LAST"; echo $# >"$FAKE_SHELL_LAST.n"; }
 [ -z "${FAKE_SHELL_SLEEP-}" ] || sleep "$FAKE_SHELL_SLEEP"
+[ -z "${FAKE_SHELL_FAIL-}" ] || { echo "$FAKE_SHELL_FAIL" >&2; exit 1; }
+# an interactive shell that took the terminal for a group of its own, then died by SIGKILL
+[ -z "${FAKE_SHELL_GRAB-}" ] || exec python3 -c 'import os,signal; signal.signal(signal.SIGTTOU, signal.SIG_IGN); os.setpgid(0,0); os.tcsetpgrp(0, os.getpgrp()); os.kill(os.getpid(), signal.SIGKILL)'
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/fakeshell"
   export SHELL="$BATS_TEST_TMPDIR/bin/fakeshell"
@@ -454,7 +459,10 @@ line() { printf '%s\n' "$SCREEN" | sed -n "$1p"; }
   screen_keys Enter
   screen_wait '^Alpha · ask: why$'
   until_ok 'grep -qF "claude-peer proj-alpha" "$FAKE_SHELL_LOG"'
-  until_ok 'screen_grab; [ "$(count_lines "q shell$")" -eq 2 ]' || { screen_show; false; }
+  until_ok 'grep -q "Alpha	end	" "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/claude-peer.log"'
+  screen_still
+  [ "$(count_lines "q shell$")" -eq 1 ] || { screen_show; false; }
+  [ "$(count_lines '^Alpha · ')" -eq 0 ] || { screen_show; false; }
   [[ "$SCREEN" != *21337* ]]
 }
 
@@ -480,7 +488,10 @@ line() { printf '%s\n' "$SCREEN" | sed -n "$1p"; }
   n=$(lineno_of '^Alpha · started by Lead · hello$')
   [ "$(line $((n - 1)))" = '           Alpha ▸' ] || { screen_show; false; }
   [ "$(count_lines 'Preparing worktree')" -eq 0 ] || { screen_show; false; }
-  until_ok 'screen_grab; [ "$(count_lines "q shell$")" -eq 2 ]' || { screen_show; false; }
+  until_ok 'grep -q "Alpha	end	" "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/claude-peer.log"'
+  screen_still
+  [ "$(count_lines "q shell$")" -eq 1 ] || { screen_show; false; }
+  [ "$(count_lines '^Alpha · ')" -eq 0 ] || { screen_show; false; }
   [ -d "$REPO/.claude/worktrees/alpha" ]
   run sh "$BIN" start alpha again
   [ "$status" -eq 0 ]
@@ -645,6 +656,29 @@ lineno_of() { printf '%s\n' "$SCREEN" | grep -nE -- "$1" | sed -n '1s/:.*//p' | 
   screen_wait '▸ ask '
 }
 
+@test "fzf: a session whose shell took the terminal and died by SIGKILL still gets the picker back" {
+  need tmux fzf python3
+  screen_open 80 24 FAKE_SHELL_GRAB=1
+  screen_wait 'esc hide'
+  # the session dies at once, so `start` may miss its claim and say it did not start
+  sh "$BIN" start alpha hello >/dev/null 2>&1 || :
+  until_ok 'grep -q "Alpha	end	" "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/claude-peer.log"'
+  screen_wait 'esc hide'
+  screen_keys Down
+  screen_wait '▸ ask '
+}
+
+@test "fzf: a session that fails at once leaves its error on screen above the picker" {
+  need tmux fzf
+  screen_open 80 24 FAKE_SHELL_FAIL='SESSION-FAILED-TO-OPEN'
+  screen_wait 'esc hide'
+  sh "$BIN" start alpha hello >/dev/null 2>&1 || :
+  until_ok 'grep -q "Alpha	end	" "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/claude-peer.log"'
+  screen_wait 'esc hide'
+  screen_still
+  [ "$(count_lines 'SESSION-FAILED-TO-OPEN')" -ge 1 ] || { screen_show; false; }
+}
+
 @test "fzf: a start from outside cuts into a row's question, and its line goes under the question" {
   need tmux fzf
   local n
@@ -805,9 +839,6 @@ sgr_before() { printf '%s\n' "$SCREEN_E" | sed -n "$(lineno_of "$1")p" | sed 's/
   [ "$(filled)" -eq 14 ] || { screen_show; false; }
 }
 
-# below_args: SCREEN's lines after the stub shell's last `args=` line
-below_args() { printf '%s\n' "$SCREEN" | sed -n "$((ARGS_AT + 1)),\$p"; }
-
 @test "sleeper: Esc leaves it with the quiet line, and neither Return nor a mistyped line makes a second one" {
   need tmux fzf
   git config --global --unset claude-peer.art
@@ -815,32 +846,64 @@ below_args() { printf '%s\n' "$SCREEN" | sed -n "$((ARGS_AT + 1)),\$p"; }
   screen_wait 'esc hide'
   screen_keys Enter
   screen_wait '^args='
-  until_ok 'screen_grab; [ "$(printf "%s\n" "$SCREEN" | sed -n "$(lineno_of "^args="),\$p" | grep -c "esc hide")" -ge 1 ]' || { screen_show; false; }
+  # the session ends and its output is scrolled away: the picker is on a clean screen
+  until_ok 'screen_grab; [ "$(count_lines "^args=")" -eq 0 ] && [ "$(count_lines "esc hide")" -ge 1 ]' || { screen_show; false; }
   screen_still
-  ARGS_AT=$(lineno_of '^args=')
-  local args_line want
-  args_line=$(line "$ARGS_AT")
+  local want
   screen_keys Escape
   screen_wait '⏎ picker · c continue · q shell'
   screen_still
   want=$(CLAUDE_PEER_SIZE='30 110' sh "$BIN" art --screen --slot alpha | strip_sgr | sed 's/ *$//')
-  [ "$(below_args | sed -n "1,$(printf '%s\n' "$want" | wc -l | tr -d ' ')p")" = "$want" ] || { printf '%s\n' "$want"; screen_show; false; }
+  [ "$(printf '%s\n' "$SCREEN" | sed -n "1,$(printf '%s\n' "$want" | wc -l | tr -d ' ')p")" = "$want" ] || { printf '%s\n' "$want"; screen_show; false; }
   [[ "$SCREEN" != *'Alpha: Return picks'* && "$SCREEN" != *'esc hide'* ]] || { screen_show; false; }
   screen_type x
   screen_keys Enter
   # the line read and the block redrawn: the typed x gone from its own line, four ▬ back
-  until_ok 'screen_grab; ! below_args | grep -qx x && [ "$(below_args | grep -o ▬ | wc -l | tr -d " ")" -eq 4 ]' || { screen_show; false; }
+  until_ok 'screen_grab; ! printf "%s\n" "$SCREEN" | grep -qx x && [ "$(printf "%s\n" "$SCREEN" | grep -o ▬ | wc -l | tr -d " ")" -eq 4 ]' || { screen_show; false; }
   screen_still
-  [ "$(below_args | grep -o '▬' | wc -l | tr -d ' ')" -eq 4 ] || { screen_show; false; }
-  [ "$(below_args | grep -o '✻' | wc -l | tr -d ' ')" -eq 1 ] || { screen_show; false; }
-  [ "$(line "$ARGS_AT")" = "$args_line" ] || { screen_show; false; }
+  [ "$(printf '%s\n' "$SCREEN" | grep -o '▬' | wc -l | tr -d ' ')" -eq 4 ] || { screen_show; false; }
+  [ "$(printf '%s\n' "$SCREEN" | grep -o '✻' | wc -l | tr -d ' ')" -eq 1 ] || { screen_show; false; }
   screen_keys Enter
   screen_wait 'esc hide'
   screen_still
-  [ "$(below_args | grep -o '▬' | wc -l | tr -d ' ')" -eq 4 ] || { screen_show; false; }
-  [ "$(below_args | grep -o '✻' | wc -l | tr -d ' ')" -eq 1 ] || { screen_show; false; }
-  [ "$(line "$ARGS_AT")" = "$args_line" ] || { screen_show; false; }
-  [[ "$(line $((ARGS_AT + 2)))" == *Z* ]] || { screen_show; false; }
+  [ "$(printf '%s\n' "$SCREEN" | grep -o '▬' | wc -l | tr -d ' ')" -eq 4 ] || { screen_show; false; }
+  [ "$(printf '%s\n' "$SCREEN" | grep -o '✻' | wc -l | tr -d ' ')" -eq 1 ] || { screen_show; false; }
+  [[ "$(line 2)" == *Z* ]] || { screen_show; false; }
+}
+
+@test "sleeper: after a session ends the picker shows one sleeper and nothing the session printed" {
+  need tmux fzf
+  git config --global --unset claude-peer.art
+  screen_open 110 30 FAKE_SHELL_SLEEP=2
+  screen_wait 'esc hide'
+  run sh "$BIN" start alpha hello
+  [ "$status" -eq 0 ]
+  screen_wait '^args='
+  screen_wait 'esc hide'
+  screen_still
+  [ "$(count_lines '✻ Alpha')" -eq 1 ] || { screen_show; false; }
+  [ "$(count_lines '^(pwd|peer|args)=')" -eq 0 ] || { screen_show; false; }
+  [ "$(count_lines 'started by')" -eq 0 ] || { screen_show; false; }
+}
+
+@test "sleeper: a session that left its cursor high does not leave old output under the new picker" {
+  need tmux
+  git config --global --unset claude-peer.art
+  git config --global claude-peer.picker list
+  cat >"$BATS_TEST_TMPDIR/bin/fakeshell" <<'STUB'
+#!/bin/sh
+printf '\033[29;1HSESSION-LOWER-LINE\033[1;1H'
+sleep 2
+STUB
+  screen_open 110 30
+  screen_wait 'q shell$'
+  run sh "$BIN" start alpha hello
+  [ "$status" -eq 0 ]
+  until_ok 'grep -q "Alpha	end	" "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/claude-peer.log"'
+  screen_wait 'q shell$'
+  screen_still
+  [ "$(count_lines '✻ Alpha')" -eq 1 ] || { screen_show; false; }
+  [ "$(count_lines 'SESSION-LOWER-LINE')" -eq 0 ] || { screen_show; false; }
 }
 
 @test "sleeper: above the list" {
@@ -864,7 +927,7 @@ below_args() { printf '%s\n' "$SCREEN" | sed -n "$((ARGS_AT + 1)),\$p"; }
   [ "$(printf '%s\n' "$SCREEN" | grep -o '▬' | wc -l | tr -d ' ')" -eq 4 ] || { screen_show; false; }
 }
 
-# --- the sleeper moves, and wakes ----------------------------------------------------------------
+# --- the sleeper moves ----------------------------------------------------------------
 
 # art_matches <left> <row-5 text> <row-6 text> [art arguments…]: lines 1 to 9, less their
 # first left + 2 columns, are that frame of `claude-peer art`, the texts beside rows 5 and 6
@@ -992,54 +1055,6 @@ moves() {
     [ "$SCREEN_E" = "$kept_e" ] || { echo "SCREEN_E differs at $1x$2"; printf '%q\n%q\n' "$kept_e" "$SCREEN_E"; false; }
     screen_close
   done
-}
-
-# woke <header>: the figure above the session's header is awake, drawn once
-woke() {
-  art_matches 11 '✻ Alpha · proj' '' --frame wake-2 --z none
-  local t; t=$(top9)
-  [ "$(printf '%s' "$t" | grep -c '[▬Zz]')" -eq 0 ] || { screen_show; return 1; }
-  [ -n "$(line 1)" ] || { screen_show; return 1; }
-  [[ "$SCREEN_E" == *'48;2;15;15;15'* ]] || { screen_show; return 1; }
-  [ "$(count_lines '✻')" -eq 1 ] || { screen_show; return 1; }
-  [ "$(line 10)" = "$1" ] || { screen_show; return 1; }
-  [ "$(count_lines 'esc hide')" -eq 0 ] || { screen_show; return 1; }
-  [ "$(count_lines 'A new session, no prompt')" -eq 0 ] || { screen_show; return 1; }
-}
-
-@test "wake: picking a row opens the eyes above the session line" {
-  need tmux fzf
-  git config --global --unset claude-peer.art
-  screen_open 80 24 FAKE_SHELL_SLEEP=6
-  screen_wait 'esc hide'
-  screen_keys Enter
-  screen_wait '^Alpha$'
-  screen_still
-  woke Alpha
-}
-
-@test "wake: a start from outside wakes the same way" {
-  need tmux fzf
-  git config --global --unset claude-peer.art
-  screen_open 80 24 FAKE_SHELL_SLEEP=6
-  screen_wait 'esc hide'
-  run sh "$BIN" start alpha hello
-  [ "$status" -eq 0 ]
-  screen_wait '^Alpha · started by Lead · hello$'
-  screen_still
-  woke 'Alpha · started by Lead · hello'
-}
-
-@test "wake: the list starts a session without one" {
-  need tmux
-  git config --global --unset claude-peer.art
-  git config --global claude-peer.picker list
-  screen_open 110 30 FAKE_SHELL_SLEEP=4
-  screen_wait 'q shell$'
-  screen_keys Enter
-  screen_wait '^Alpha$'
-  [ "$(printf '%s\n' "$SCREEN" | grep -o '▬' | wc -l | tr -d ' ')" -eq 4 ] || { screen_show; false; }
-  [[ "$SCREEN_E" != *'48;2;15;15;15'* ]] || { screen_show; false; }
 }
 
 # --- the Hermes pane ----------------------------------------------------------------

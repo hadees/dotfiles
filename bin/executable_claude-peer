@@ -518,6 +518,13 @@ run_session() {
     CLAUDE_PEER_WORKTREE=$rs_wt; export CLAUDE_PEER_WORKTREE
     exec "${SHELL:-/bin/sh}" -i -c 'n=$1; shift; claude -n "$n" "$@"' claude-peer "$rs_name" "$@" )
   rs_rc=$?
+  # The interactive shell moved itself to a process group of its own and gave it the
+  # terminal; a normal exit hands the terminal back, a SIGKILL cannot, and the pane is
+  # then a background group whose next fzf or read stops for good (seen 2026-12-03, after
+  # the clock's TERM). Take it back; the interpreter ignores TTOU itself, since a plain `run`
+  # does not. python3 first (nothing declares perl); either is silent, neither is required.
+  [ ! -t 0 ] || python3 -c 'import os,signal; signal.signal(signal.SIGTTOU, signal.SIG_IGN); os.tcsetpgrp(0, os.getpgrp())' 2>/dev/null ||
+    perl -MPOSIX -e '$SIG{TTOU}="IGNORE"; tcsetpgrp(0, getpgrp())' 2>/dev/null || :
   rm -f "$(claim_file "$rs_wt")" "$(turn_file "$rs_wt")"
   return $rs_rc
 }
@@ -965,10 +972,10 @@ tab_prune() {
 # resuming one known session (mode resume) PG_SID; they are read, and cleared, here.
 pane_go() {
   pg_mode=$1 pg_req=$2 pg_prompt=$3; shift 3
-  pg_ctx=${PG_CTX-} pg_ctxname=${PG_CTXNAME-} pg_by=${PG_BY-} pg_task=${PG_TASK-} pg_wake=${PG_WAKE-}
+  pg_ctx=${PG_CTX-} pg_ctxname=${PG_CTXNAME-} pg_by=${PG_BY-} pg_task=${PG_TASK-}
   pg_ho=${PG_HANDOFF-} pg_lpid=${PG_LEADPID-} pg_lsid=${PG_LEADSID-} pg_rsid=${PG_SID-}
   pg_byreq=${PG_REQ-}   # a start request, not the pane's own key (pg_req is the slot asked for)
-  PG_CTX= PG_CTXNAME= PG_BY= PG_TASK= PG_WAKE= PG_HANDOFF= PG_LEADPID= PG_LEADSID= PG_SID= PG_REQ=
+  PG_CTX= PG_CTXNAME= PG_BY= PG_TASK= PG_HANDOFF= PG_LEADPID= PG_LEADSID= PG_SID= PG_REQ=
   # the tab's Lead comes first: before the cap, so a refusal prints its own reason, and
   # before the slot, so it leaves no claim behind
   [ -z "${pn_tab-}" ] || tab_gate "$pg_byreq" || return 0
@@ -1008,7 +1015,6 @@ pane_go() {
   fi
   case $pg_by in ''|pane) ;; *) pg_msg="$pg_msg · started by $pg_by";; esac
   [ -z "$pg_task" ] || pg_msg="$pg_msg · $pg_task"
-  [ -z "$pg_wake" ] || [ "${pn_lay:-none}" = none ] || art_wake
   echo "$pg_msg"
   pg_t0=$(date +%s)
   printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "${pg_by:--}" "${pg_ctxname:--}" "${pg_task:--}" "$pg_t0" \
@@ -1071,6 +1077,8 @@ $(handoff_note)"; fi
   fi
   run_session "$pg_wt" "$(session_name "$pg_taken")" "$@"; pg_src=$?
   pane_unwatch
+  # a session that failed within seconds keeps its error on screen
+  [ "$pg_src" -ne 0 ] && [ $(( $(date +%s) - pg_t0 )) -lt 15 ] || pane_scroll_away
   # only after a session ran: a refused start returned above, and its `end`
   # would close a live peer's claims
   # A requested stop says who asked and wakes nobody; a hand-off that ended by
@@ -1111,6 +1119,18 @@ $(handoff_note)"; fi
   fi
   [ ! -t 1 ] || printf '\033]21337;status=;indicator=;status-color=;detail=\a'
   return 0
+}
+
+# After a session: scroll what it left (Claude's last frame) up into the
+# scrollback, so the picker opens on a clean screen with one figure, and the wheel still
+# reaches the session. The cursor to the bottom row (the session may have left it high, and
+# newlines from there leave the lines below it), a page of newlines, then the cursor home;
+# nothing without a terminal.
+pane_scroll_away() {
+  [ -t 1 ] || return 0
+  pane_size
+  case ${pn_rows-} in ''|*[!0-9]*) return 0;; esac
+  awk -v n="$pn_rows" 'BEGIN { printf "\033[%d;1H", n; for (i = 0; i < n; i++) printf "\n"; printf "\033[H" }'
 }
 
 # --- the picker: what a waiting pane shows ------------------------------------------
@@ -1185,44 +1205,6 @@ frame asleep-sway
 ...OOOOOOOOOO...C.
 ...OOEEOOOEEO..WW.
 ...OOEEOOOEEO...W.
-.OOOOOOOOOOOOOO...
-.OOOOOOOOOOOOOO...
-...OOOOOOOOOO.....
-...OOOOOOOOOO.....
-...DDDDDDDDDD.....
-...DDDDDDDDDD.....
-...O.O....O.O.....
-...O.O....O.O.....
-frame wake-1
-......CCCCC.......
-....CCCCCCCCC.....
-...CCCCCCCCCCCC...
-...CCCCCCCCCCBCC..
-...BBBBBBBBBB..CC.
-................CW
-...OOOOOOOOOO...WW
-...OOOOOOOOOO.....
-...OOEEOOOEEO.....
-...OOEEOOOEEO.....
-.OOOOOOOOOOOOOO...
-.OOOOOOOOOOOOOO...
-...OOOOOOOOOO.....
-...OOOOOOOOOO.....
-...DDDDDDDDDD.....
-...DDDDDDDDDD.....
-...O.O....O.O.....
-...O.O....O.O.....
-frame wake-2
-......CCCCC.......
-....CCCCCCCCC.....
-...CCCCCCCCCCCC...
-...CCCCCCCCCCBCC..
-...BBBBBBBBBB..CC.
-................CW
-...OOOOOOOOOO...WW
-...OOOOOOOOOO.....
-...OOKKOOOKKO.....
-...OOKKOOOKKO.....
 .OOOOOOOOOOOOOO...
 .OOOOOOOOOOOOOO...
 ...OOOOOOOOOO.....
@@ -1706,17 +1688,6 @@ pane_art() {
   echo
 }
 
-# The sleeper wakes where fzf has just erased itself: wake-1, then wake-2 over it.
-art_wake() {
-  aw_n=$pn_al
-  [ "$pn_lay" = beside ] || aw_n=$((pn_al + 2))
-  art_block '' wake-1 none | sed "s/^/$pn_pad  /"
-  sleep 0.25 2>/dev/null || :
-  printf '\033[%sA\r' "$aw_n"
-  art_block '' wake-2 none | sed "s/^/$pn_pad  /"
-  sleep 0.25 2>/dev/null || :
-}
-
 # The quiet state: the sleeper with the hint as its second line, else C4b's line.
 # pn_qn: how many lines to erase before it is drawn again (0: leave them).
 pane_quiet() {
@@ -1982,7 +1953,7 @@ pane_fzf() {
       wait "$pn_rpid"; pf_rc=$?
       if [ -f "$pn_me.start" ]; then
         kill "$pn_rpid" 2>/dev/null; wait "$pn_rpid" 2>/dev/null
-        pn_rpid= pn_cut=1   # the request closed an open fzf: its session wakes the sleeper
+        pn_rpid=
         [ -z "$pn_lk" ] || rm -f "$pn_look"
         # a FIFO (the tests' terminal) would block the open until a writer comes
         [ ! -c "$pn_tty" ] || stty sane <"$pn_tty" 2>/dev/null
@@ -2002,16 +1973,12 @@ pane_fzf() {
     case $pf_k in
       ctrl-t|ctrl-s)
         [ -n "$pf_q" ] || continue   # nothing typed: the picker again
-        PG_WAKE=1
         if [ -n "$pn_ideas" ]; then pane_newidea "$pf_q" "$@"; else pane_task "$pf_q" "$([ "$pf_k" = ctrl-s ] && echo 1)" "$@"; fi
-        PG_WAKE=
         return 0;;
     esac
-    if [ "$pf_rc" = 0 ] && [ -n "$pf_id" ]; then PG_WAKE=1; pane_choose "$pf_id" "$@"; PG_WAKE=
+    if [ "$pf_rc" = 0 ] && [ -n "$pf_id" ]; then pane_choose "$pf_id" "$@"
     elif [ "$pf_rc" = 1 ] && [ -n "$pf_q" ]; then
-      PG_WAKE=1
       if [ -n "$pn_ideas" ]; then pane_newidea "$pf_q" "$@"; else pane_task "$pf_q" "" "$@"; fi
-      PG_WAKE=
     else pn_state=quiet
     fi
     return 0
@@ -2203,7 +2170,6 @@ pane() {
         pn_look=$pk_d/$pk_id.sock pn_look_id=$pk_id
       fi;;
   esac
-  pn_cut=
   pn_slug=
   [ "$pn_pick" = off ] || pn_slug=$(origin_slug) || pn_slug=
   if [ "$(git config --get claude-peer.start 2>/dev/null)" = auto ]; then
@@ -2255,12 +2221,12 @@ pane() {
         pn_ls=$(sed -n 's/^lead_sid=//p' "$pn_me.meta" 2>/dev/null | sed -n 1p)
         rm -f "$pn_me.start" "$pn_me.meta" "$pn_me"
         slot_ok "$pn_req" || pn_req=-
-        PG_BY=$pn_by PG_WAKE=$pn_cut pn_cut= PG_HANDOFF=$pn_ho PG_LEADPID=$pn_lp PG_LEADSID=$pn_ls PG_REQ=1
+        PG_BY=$pn_by PG_HANDOFF=$pn_ho PG_LEADPID=$pn_lp PG_LEADSID=$pn_ls PG_REQ=1
         if [ -z "$pn_cx" ]; then
           PG_TASK=$(task_line "$pn_prompt")
         else
           # the file can have gone since `start` looked; the reason is printed and the pane waits on
-          pn_cxp=$(ctx_find "$pn_cx" "$(origin_slug)") && ctx_check "$pn_cxp" || { PG_BY= PG_WAKE= PG_HANDOFF= PG_LEADPID= PG_LEADSID= PG_REQ=; pn_show=1; continue; }
+          pn_cxp=$(ctx_find "$pn_cx" "$(origin_slug)") && ctx_check "$pn_cxp" || { PG_BY= PG_HANDOFF= PG_LEADPID= PG_LEADSID= PG_REQ=; pn_show=1; continue; }
           PG_CTX=$pn_cxp PG_CTXNAME=$pn_cx
           PG_TASK=$(task_line "$pn_cx${pn_prompt:+: $pn_prompt}")
           pn_prompt=$(ctx_prompt "$pn_cxp" "$pn_prompt")
