@@ -231,7 +231,7 @@ open(sys.argv[1], "w").write(os.ttyname(s)); time.sleep(120)' "$BATS_TEST_TMPDIR
   grep -q "^dir=$REPO\$" "$f"
   grep -q '^tty=' "$f"
   grep -q '^started=[0-9]' "$f"
-  [ "$(stat -f %Lp "$STATE" 2>/dev/null || stat -c %a "$STATE")" = 700 ]
+  [ "$(stat -c %a "$STATE" 2>/dev/null || stat -f %Lp "$STATE")" = 700 ]
 }
 
 @test "pane: another shell, or none, says so and still becomes a shell" {
@@ -405,6 +405,33 @@ E
   [ "$(nsends)" -eq 0 ]
 }
 
+# a record for P1 while the Console's last prompt is P2: P1's command has finished
+stale_frame() {
+  frames 0 "[{\"last\":\"P2\",\"prompts\":{\"P1\":{\"state\":2,\"command\":\"sleep 99\",\"exit\":0,\"out\":[1,1]},\"P2\":{\"state\":$1,\"command\":\"$2\",\"out\":[1,1],\"pstart\":1}},\"ids\":[\"P1\",\"P2\"],\"screen\":[]}]"
+}
+
+@test "run: a record left for an earlier prompt is not the author of what runs now" {
+  stale_frame 1 'vim notes'
+  record run P1 session-lead 'sleep 99'
+  run peer-console run -- ls
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=busy"* ]]
+  [[ "$output" != *"sleep 99"* ]]
+  run peer-console status --line
+  [[ "$output" == *"outstanding none"* ]]
+  [ -f "$STATE/runs/$CONSOLE" ]
+  [ "$(nsends)" -eq 0 ]
+}
+
+@test "run: what the operator types after a finished stage is typing, not staged, and status shows none" {
+  stale_frame 0 'git st'
+  record stage P1 session-lead 'rm -rf build'
+  run peer-console run -- ls
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=typing"* ]]
+  run peer-console status --line
+  [[ "$output" == *"outstanding none"* ]]
+  [ "$(nsends)" -eq 0 ]
+}
+
 @test "run: a prompt with no marks is exit 5 no-marks" {
   frames 0 '[{"last":"P1","prompts":{},"ids":[],"screen":[]}]'
   run peer-console run -- ls
@@ -556,6 +583,17 @@ assert "\n" not in t and "\r" not in t, t' "$FAKE_DIR/sends.log"
   [ "$(nsends)" -eq 1 ]
 }
 
+@test "stage: a banner finished before the next prompt is drawn is waited out, not exit 5" {
+  X='{"last":"P1","prompts":{"P1":{"state":2,"command":"banner","exit":0,"out":[1,1]}},"ids":["P1"],"screen":[]}'
+  Y='{"last":"P2","prompts":{"P1":{"state":2,"command":"banner","exit":0,"out":[1,1]},"P2":{"state":0,"out":[1,1],"pstart":1}},"ids":["P1","P2"],"screen":[]}'
+  frames 1 "[$X, $X, $Y]"
+  frames 2 '[{"last":"P2","prompts":{"P1":{"state":2,"command":"banner","exit":0,"out":[1,1]},"P2":{"state":0,"command":"rm -rf build","out":[1,1],"pstart":1}},"ids":["P1","P2"],"screen":[]}]'
+  run peer-console stage --why x -- 'rm -rf build'
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == state=staged$'\texit=-\tid=P2\t'* ]]
+  [ "$(nsends)" -eq 2 ]
+}
+
 @test "wait on a staged command: ran, ran edited, cleared, still staged" {
   record stage P2 session-lead 'rm -rf build'
   frames 0 '[{"last":"P2","prompts":{"P2":{"state":2,"command":"rm -rf build","exit":0,"out":[1,1]}},"ids":["P2"],"screen":[]}]'
@@ -567,6 +605,12 @@ assert "\n" not in t and "\r" not in t, t' "$FAKE_DIR/sends.log"
   [ "$status" -eq 0 ]; [[ "${lines[0]}" == state=finished*$'\tedited=yes' ]]
   record stage P2 session-lead 'rm -rf build'
   frames 0 '[{"last":"P2","prompts":{"P2":{"state":0,"command":"","out":[1,1]}},"ids":["P2"],"screen":[]}]'
+  run peer-console wait
+  [ "$status" -eq 8 ]; [[ "${lines[0]}" == state=cleared* ]]
+  [ ! -e "$STATE/runs/$CONSOLE" ]
+  # Ctrl-C: zsh finishes the mark at once with status 130 and no output, the command never ran
+  record stage P2 session-lead 'rm -rf build'
+  frames 0 '[{"last":"P3","prompts":{"P2":{"state":2,"command":"rm -rf build","exit":130,"out":[1,1]},"P3":{"state":0,"out":[1,1],"pstart":1}},"ids":["P2","P3"],"screen":[]}]'
   run peer-console wait
   [ "$status" -eq 8 ]; [[ "${lines[0]}" == state=cleared* ]]
   [ ! -e "$STATE/runs/$CONSOLE" ]
@@ -587,7 +631,7 @@ assert "\n" not in t and "\r" not in t, t' "$FAKE_DIR/sends.log"
   [ "$status" -eq 0 ]
   row=$(grep -F $'\trun\tok\t' "$STATE/audit.log")
   [ "$(printf '%s' "$row" | awk -F'\t' '{ print NF, length($7) }')" = "7 200" ]
-  [ "$(stat -f %Lp "$STATE/audit.log" 2>/dev/null || stat -c %a "$STATE/audit.log")" = 600 ]
+  [ "$(stat -c %a "$STATE/audit.log" 2>/dev/null || stat -f %Lp "$STATE/audit.log")" = 600 ]
   rm -f "$STATE/audit.log"; mkdir "$STATE/audit.log"
   : > "$FAKE_DIR/sends.log"
   run peer-console run -- ls
