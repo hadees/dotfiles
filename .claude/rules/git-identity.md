@@ -10,18 +10,40 @@ paths:
 
 # Commit signing
 
-Commits are signed with **SSH-format signatures via 1Password**, not GPG.
-Signing is entirely machine-local: the tracked `.gitconfig` does NOT enable
-it, so a fresh machine defaults to unsigned commits instead of failing on a
-missing signer. Each machine opts in via untracked files:
+Commits are signed with **SSH-format signatures**, not GPG. Signing is
+entirely machine-local: the tracked `.gitconfig` does NOT enable it, so a
+fresh machine defaults to unsigned commits instead of failing on a missing
+signer. Each machine opts in via untracked files:
 
 - `~/.gitconfig.local` (from the private overlay) and any per-identity include
-  it pulls in set `commit.gpgsign = true`, `gpg.format = ssh`,
-  `gpg.ssh.program = .../op-ssh-sign`, and
-  `user.signingkey = ~/.ssh/*.pub`.
+  it pulls in set `commit.gpgsign = true`, `gpg.format = ssh`, and a
+  `gpg.ssh.program` and `user.signingkey` that depend on the signer below.
+- A mac whose overlay finds `~/.ssh/id_github_<account>_signing` signs with
+  that file through `/usr/bin/ssh-keygen`: generated on that machine, no
+  passphrase, mode 0600, one per account, in no repository and no vault,
+  registered on GitHub as a Signing Key and never as an authentication key,
+  its public half one more line in the overlay's signers fragment with
+  `namespaces="git"`. Nothing in that path is an app, an agent or a lock, so a
+  commit never waits on an unlock (`git-doctor`'s `key:` line says whether this
+  machine is on it).
+- Why: 1Password signs only while unlocked and locks with the Mac, and on
+  2026-12-02 that stopped four unattended workers at `git commit` with the
+  auto-lock already at its maximum.
+- The overlay template picks the branch at apply time with chezmoi's `stat`,
+  so a mac with no such file signs through `op-ssh-sign` with the `.pub`
+  selector exactly as before (`gpg.ssh.program = .../op-ssh-sign`,
+  `user.signingkey = ~/.ssh/*.pub`); moving the file aside and running
+  `dotfiles` is the rollback.
+- Each identity file sets `gpg.ssh.program` itself in both branches, because
+  git's last include wins and the other overlay's file may be on the other
+  branch.
 - `~/.ssh/config` points `IdentityAgent` at the 1Password agent socket; the
-  private keys live in 1Password and never touch disk. The `.pub` files are
-  just selectors.
+  authentication keys `git-ssh-pinned` selects stay in 1Password and never
+  touch disk, and their `.pub` files are just selectors. Signing keys never
+  authenticate.
+- Retiring a key: delete it on the account, add `valid-before="YYYYMMDD"` to
+  its fragment line, remove the files, `dotfiles`. GitHub keeps commits it
+  already verified as verified.
 
 **Which key authenticates a `git@github.com:` remote** is the same question
 for ssh that the credential helper answers for https (which it does for
@@ -53,5 +75,6 @@ set `user.signingkey` to the literal public key (not `op-ssh-sign`, which
 only exists locally). There is **no GPG keypair** in this setup despite the
 `gpgsign` name.
 
-When signing breaks, read `onepassword.md` before touching any config — the
-usual failure is transient and not a misconfiguration at all.
+When signing breaks, read `onepassword.md` before touching any config — with
+the 1Password signer the usual failure is transient and not a misconfiguration
+at all; with an on-disk key a failure is a fault (`commit-signing.md` topic).
