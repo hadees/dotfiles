@@ -1139,7 +1139,7 @@ cmd_hook() {
       fi
       ;;
     prompt|UserPromptSubmit)
-      if [ -n "$sid" ] && [ "$(cat "$STATE/rollcall/console/$sid" 2>/dev/null)" = ask ]; then
+      if [ -n "$sid" ] && [ -f "$STATE/rollcall/console/$sid" ] && [ "$(cat "$STATE/rollcall/console/$sid" 2>/dev/null)" = ask ]; then
         if console_here "$sdir"; then printf '%s\n' "$CONSOLE_LINE"; console_log "$sdir" 'told at prompt'
         else console_log "$sdir" 'none at prompt'; fi
         printf 'told\n' > "$STATE/rollcall/console/$sid" 2>/dev/null

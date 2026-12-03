@@ -1814,3 +1814,28 @@ lead_prompt() { run payload '{"cwd":"'"$WORK"'","session_id":"s1","session_title
   [ ! -e "$POSTBOX_STATE/rollcall/console/old" ]
   [ -e "$POSTBOX_STATE/rollcall/console/new" ]
 }
+
+@test "hook prompt: a session with no console marker runs no cat on it" {
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$CAT_LOG"\nexec /bin/cat "$@"\n' > "$BIN/cat"
+  chmod +x "$BIN/cat"
+  export CAT_LOG="$BATS_TEST_TMPDIR/cat.log"
+  run payload '{"cwd":"'"$WORK"'","session_id":"s9"}' hook prompt
+  [ "$status" -eq 0 ]
+  ! grep -q 'rollcall/console' "$CAT_LOG" 2>/dev/null || { echo "cat read a marker that does not exist"; false; }
+  # a marker that exists is still read
+  mkdir -p "$POSTBOX_STATE/rollcall/console"
+  printf 'told\n' > "$POSTBOX_STATE/rollcall/console/s9"
+  run payload '{"cwd":"'"$WORK"'","session_id":"s9"}' hook prompt
+  grep -q 'rollcall/console/s9' "$CAT_LOG"
+}
+
+@test "hook start: a Lead start with no session id prints the Console line and writes no marker" {
+  console_stub
+  export FAKE_CONSOLE="$WORK"
+  peer_stub
+  run payload '{"cwd":"'"$WORK"'","session_title":"proj-lead"}' hook start
+  [ "$status" -eq 0 ]
+  [ "$(consoleline)" -eq 1 ]
+  [ ! -e "$POSTBOX_STATE/rollcall/console" ] || [ -z "$(ls "$POSTBOX_STATE/rollcall/console")" ]
+  [ "$(consolelog)" = "told at start" ]
+}
