@@ -68,6 +68,16 @@ traces the same lookup for the cwd. Tests: `tests/git-ssh-pinned.bats`
 The WSL class keeps its `core.sshCommand = ssh.exe` — that ssh reads the
 Windows-side config, where these key paths mean nothing.
 
+**Transport on a mac.** An overlay may rewrite `git@github-<account>:` and
+the plain `git@github.com:` forms to https with `url.*.insteadOf`, so
+`git-credential-gh-user` serves `gh`'s token and nothing waits on 1Password;
+without one, transport is ssh as above. The clone's configured remote does not
+change and `includeIf hasconfig:remote.*.url` still matches that text, so
+identity and routing do not move. The `gh:` shorthand is not
+rewritten and stays on ssh; `github:` fetches over `git://` (no longer served
+by GitHub) and pushes over ssh. Setup and rollback: `docs/private-overlays.md`,
+"GitHub over https on a mac".
+
 On a machine without 1Password (e.g. a remote Linux box), nothing needs
 disabling — signing is simply never enabled there. To sign on a remote you
 keep around, forward your local 1Password SSH agent over the connection and
