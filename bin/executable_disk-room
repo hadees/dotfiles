@@ -1,0 +1,17 @@
+#!/bin/sh
+# disk-room: a free-space watch. One tick every five minutes (the LaunchAgent)
+# measures the disk, notifies before it writes anything, then records.
+#
+#   disk-room tick [--at <epoch>]   one measurement; prints nothing while all is well
+#   disk-room status                two lines: the disk, and uv's cached environments
+#   disk-room install | uninstall   load or unload the LaunchAgent (macOS)
+#
+# This file only starts watch.py, the one Python file beside its state. It holds
+# no here-document: the system sh writes one to a temp file, which is the first
+# thing to fail on a full disk, and a full disk is what this exists for.
+
+if [ -n "${DISK_ROOM_PYTHON-}" ]; then PY="$DISK_ROOM_PYTHON"
+elif [ -x /usr/bin/python3 ]; then PY=/usr/bin/python3
+else PY=python3; fi
+
+exec "$PY" -I -B "${DISK_ROOM_LIBEXEC:-$HOME/.local/libexec/disk-room}/watch.py" "$@"
