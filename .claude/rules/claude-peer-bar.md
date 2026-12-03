@@ -14,23 +14,16 @@ the operator thought up, and runs the pane to think in. The rest of the script i
 
 ## The bar
 
-The bar is `Lead, Ideas, Agents, PRs[, Hermes]`. **Ideas is the slot `ideas`** (session `<repo>-ideas`).
-`build_base` returns the root and three peers under an id prefix: `<prefix>.ideas` (command `claude-peer
-run --as ideas --wait`) and `<prefix>.agents` (label `Agents`, command `claude-peer
-agents`). `Claude Peers` (`claudePeer.workgroup`) has four sessions and `Claude
-Peers + Hermes` (`claudePeer.h`) five, Hermes last (`with_hermes` is unchanged). The
-root's id, which the Enter triggers are keyed to, is `<prefix>.main` as before.
+The bar is `Lead, Ideas, PRs[, Hermes]`. **Ideas is the slot `ideas`** (session `<repo>-ideas`).
+`build_base` returns the root and two peers under an id prefix: `<prefix>.ideas` (command `claude-peer
+run --as ideas --wait`) and `<prefix>.prs` (label `PRs`, command `claude-peer prs`). `Claude Peers`
+(`claudePeer.workgroup`) has three sessions and `Claude Peers + Hermes` (`claudePeer.h`) four, Hermes
+last (`with_hermes` is unchanged). The root's id, which the Enter triggers are keyed to, is
+`<prefix>.main` as before.
 
-**The Agents pane** is a viewer: no slot, claim, worktree or hand-off. `claude-peer
-agents` goes to the repository's main checkout (even from a linked worktree of it)
-and runs `claude agents --cwd <that checkout>` through an interactive shell, so it is
-the `claude()` wrapper that picks the repository's profile, exactly as for Lead. It
-shows the background and forked sessions started under that repository, not Lead's
-in-process subagents (those are in the jobs record below). When `claude agents` ends,
-or `claude` is not on `PATH`, the pane says so in one line and waits: Return runs it
-again, `q` (or end of input) leaves a plain shell, so a failing `claude` never spins.
-Outside a repository it is one line and a plain shell. Unlike the Ideas pane it
-starts at entry, since there is nothing to wait for.
+**The Agents pane is gone.** `claude-peer agents` stays as a tombstone: one line saying so and a
+plain shell, so a tab opened on a definition installed before the removal never ends at iTerm2's
+restart banner; `claude-peer install` (iTerm2 quit) drops the pane.
 
 `install` builds no overlay pair and passes no overlay names, so a stale `Claude Peers +
 Overlays` pair and the overlays state file are removed and `here` answers `base`. The overlay
