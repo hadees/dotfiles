@@ -808,6 +808,27 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   [ "$(nsends)" -eq 0 ]
 }
 
+@test "hook denied: a refusal cut at a command separator records no argv digest of the left side" {
+  hook_denied Bash session-lead 'git status && git push --force'
+  hook_denied Bash session-lead 'cd /tmp; rm -rf build'
+  hook_denied Bash session-lead $'cd /tmp\nrm -rf build'
+  hook_denied Bash session-lead 'peer-console run -- git status || git push --force'
+  [ "$(wc -l < "$STATE/refused.tsv")" -eq 4 ]
+  ! grep -q "$(digest 'git status')" "$STATE/refused.tsv"
+  ! grep -q "$(digest 'cd /tmp')" "$STATE/refused.tsv"
+  run peer-console run -- git status
+  [[ "$output" != *"why=refused-before"* ]]
+  run peer-console run -- cd /tmp
+  [[ "$output" != *"why=refused-before"* ]]
+}
+
+@test "hook denied: a stage reason holding ' -- ' does not hide the command" {
+  hook_denied Bash session-lead 'peer-console stage --why "wait -- then go" -- rm -rf build'
+  grep -q $'\t'"$(digest 'rm -rf build')"'$' "$STATE/refused.tsv"
+  run peer-console run -- rm -rf build
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
+}
+
 @test "hook denied: nothing for another tool, bad JSON, no session id, no command" {
   run hook_denied Write session-lead 'ls'
   run hook_denied Bash 'bad id' 'ls'

@@ -130,13 +130,17 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   `peer-console run|stage … -- <rest>` that of `<rest>`: shell-split, rejoined, and cut at
   the first shell operator (`|`, `;`, `&`, `<`, `>`, `(`; a digit just before a redirect
   goes with it), so `run` sees the same argv: quotes are gone and `2>&1` or `| tail` never
-  reached it. No command text is stored. It needs no iTerm2, runs under the `python3` on
+  reached it. A cut at a command separator (`;`, `&`, `&&`, `||`, a newline) records no
+  argv digest: the denial may be of either side. `<rest>` starts after the first `--`
+  that is not an option's value, as `stage` parses it, so a `--why` holding ` -- `
+  hides nothing. No command text is stored. It needs no iTerm2, runs under the `python3` on
   `PATH`, prints nothing and exits 0 whatever happens (a `PermissionDenied` hook's output
   can tell the model to retry), and drops rows older than 14 days as it writes.
 - **`settings`** prints the one entry (matcher `Bash`, timeout 5) for a profile's
   `hooks.PermissionDenied` and edits nothing: each `settings.json` belongs to its overlay,
   as with `operator-asks settings`. Its entry and `operator-asks`' are two entries side by
-  side under the same `PermissionDenied` event, each running on every refusal.
+  side under the same `PermissionDenied` event: `operator-asks`' runs on every refusal,
+  this one, with matcher `Bash`, on a refused Bash command only.
 - **`run`** checks right after the gate, before anything is locked or sent: a digest of
   its command recorded for its own `CLAUDE_CODE_SESSION_ID` is exit 3 `refused-before`, a
   `refused:refused-before` audit row, and a stderr line naming `stage`. `stage` is never

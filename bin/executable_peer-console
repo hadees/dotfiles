@@ -73,8 +73,9 @@ cmd_banner() {
 }
 
 # hook denied: for a PermissionDenied hook. Appends to refused.tsv the digest of the refused
-# Bash command, of its argv up to the first shell operator, and of the same for what follows
-# `--` in a peer-console run or stage; rows older than 14 days dropped. No command text is
+# Bash command, of its argv up to the first shell operator (none when that operator separates
+# commands: `;`, `&`, `&&`, `||`, a newline), and of the same for what follows the `--` of
+# a peer-console run or stage, found as `parse` finds it; rows older than 14 days dropped. No command text is
 # stored. Prints nothing, exits 0 whatever happens.
 cmd_hook() {
   [ "${1:-}" = denied ] && command -v python3 >/dev/null 2>&1 || exit 0
@@ -84,20 +85,39 @@ import hashlib, json, os, re, shlex, sys, time
 def dig(s):
     return hashlib.sha256(" ".join(s.split()).encode()).hexdigest()
 
-def argv(s):
-    # what `run` is handed: the shell-split words up to the first shell operator, whose
-    # redirects and pipes the shell takes and the tool never sees
-    lex = shlex.shlex(s, posix=True, punctuation_chars=True)
+def toks(s):
+    lex = shlex.shlex(s, posix=True, punctuation_chars=";&|<>()\n")
+    lex.whitespace = " \t\r"
     lex.whitespace_split = True
+    return list(lex)
+
+def argv(ts):
+    # what `run` is handed: the shell-split words up to the first shell operator, whose
+    # redirects and pipes the shell takes and the tool never sees. None when that operator
+    # separates commands: the denial may be of either side, so the left one proves nothing.
     out = []
-    for t in lex:
-        if t and not t.strip("();<>|&"):
+    for t in ts:
+        if t and not t.strip("();<>|&\n"):
+            if "\n" in t or ";" in t or t in ("&", "&&", "||"):
+                return None
             # ponytail: `2 >f` (a spaced digit) loses its argument too, which only costs a miss
             if t[0] in "<>" and out and out[-1].isdigit():
                 out.pop()
             break
         out.append(t)
     return " ".join(out)
+
+def tail(ts):
+    # the words after the `--` of the first peer-console run or stage, found the way `parse`
+    # does: `--why` and the other options take the next word whole, so a reason holding
+    # a `--` cannot hide the command
+    for i in range(len(ts) - 2):
+        if ts[i].rsplit("/", 1)[-1] == "peer-console" and ts[i + 1] in ("run", "stage"):
+            j = i + 2
+            while j < len(ts) and ts[j] in ("--why", "--timeout", "--quiet", "--lines"):
+                j += 2
+            return ts[j + 1:] if j < len(ts) and ts[j] == "--" else []
+    return []
 
 try:
     p = json.load(sys.stdin)
@@ -107,13 +127,14 @@ try:
     if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", sid):
         sys.exit(0)
     ds = [dig(cmd)]
-    m = re.search(r"peer-console\s+(?:run|stage)\b.*?\s--\s+(.*)$", cmd, re.S)
-    for part in (cmd, m.group(1) if m and m.group(1).strip() else ""):
-        try:
-            if part.strip():
-                ds.append(dig(argv(part)))
-        except ValueError:
-            pass
+    try:
+        ts = toks(cmd)
+    except ValueError:
+        ts = []
+    for part in (ts, tail(ts)):
+        w = argv(part)
+        if w:
+            ds.append(dig(w))
     ds = list(dict.fromkeys(ds))
     fmt = "%Y-%m-%dT%H:%M:%SZ"
     cut = time.strftime(fmt, time.gmtime(time.time() - 14 * 86400))
