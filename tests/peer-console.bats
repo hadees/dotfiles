@@ -790,7 +790,7 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   [ "$(stat -c %a "$STATE/refused.tsv" 2>/dev/null || stat -f %Lp "$STATE/refused.tsv")" = 600 ]
 }
 
-@test "hook denied: quotes and shell operators are cut so run's argv matches" {
+@test "hook denied: quotes, redirects and pipes are cut so run's argv matches; a chain is not cut, it records no argv digest (see the next tests)" {
   # a quoted argument: the hook sees the quotes, run sees the argument they made
   hook_denied Bash session-lead 'git commit -m "fix  it"'
   run peer-console run -- git commit -m "fix  it"
@@ -799,7 +799,7 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   hook_denied Bash session-lead 'git push origin 2>&1 | tail -3'
   run peer-console run -- git push origin
   [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
-  hook_denied Bash session-lead 'peer-console run -- make test | tail -5; echo done'
+  hook_denied Bash session-lead 'peer-console run -- make test | tail -5'
   run peer-console run -- make test
   [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
   hook_denied Bash session-lead 'peer-console run --lines 9 -- git fetch 2>&1'
@@ -819,6 +819,31 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   [[ "$output" != *"why=refused-before"* ]]
   run peer-console run -- cd /tmp
   [[ "$output" != *"why=refused-before"* ]]
+}
+
+@test "hook denied: a chain records no argv digest even after a redirect or pipe, so its first command is never refused" {
+  hook_denied Bash session-lead 'git status 2>&1 && git push --force'
+  hook_denied Bash session-lead 'cd /tmp 2>/dev/null && rm -rf build'
+  hook_denied Bash session-lead 'cd /tmp&&(rm -rf build)'
+  hook_denied Bash session-lead 'git log --oneline | head -5; git push --force'
+  [ "$(wc -l < "$STATE/refused.tsv")" -eq 4 ]
+  for c in 'git status' 'cd /tmp' 'git log --oneline'; do
+    run peer-console run --timeout 1 -- $c
+    [[ "$output" != *"why=refused-before"* ]]
+  done
+  # the whole chain re-sent verbatim is still caught
+  run peer-console run -- 'git status 2>&1 && git push --force'
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
+}
+
+@test "hook denied: a chain handed to run or stage records no argv digest, so its first command is never refused" {
+  hook_denied Bash session-lead 'peer-console run -- git fetch; git push --force origin main'
+  hook_denied Bash session-lead 'peer-console stage --why x -- git status && git push --force'
+  [ "$(wc -l < "$STATE/refused.tsv")" -eq 2 ]
+  for c in 'git fetch' 'git status'; do
+    run peer-console run --timeout 1 -- $c
+    [[ "$output" != *"why=refused-before"* ]]
+  done
 }
 
 @test "hook denied: a stage reason holding ' -- ' does not hide the command" {

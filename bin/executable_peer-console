@@ -73,10 +73,11 @@ cmd_banner() {
 }
 
 # hook denied: for a PermissionDenied hook. Appends to refused.tsv the digest of the refused
-# Bash command, of its argv up to the first shell operator (none when that operator separates
-# commands: `;`, `&`, `&&`, `||`, a newline), and of the same for what follows the `--` of
-# a peer-console run or stage, found as `parse` finds it; rows older than 14 days dropped. No command text is
-# stored. Prints nothing, exits 0 whatever happens.
+# Bash command, of its argv up to the first shell operator, and of the same for what follows
+# the `--` of a peer-console run or stage, found as `parse` finds it; a command holding a
+# command separator (`;`, `&`, `&&`, `||`, a newline) records no argv digest, as the denial
+# may be of any part. Rows older than 14 days dropped. No command text is stored. Prints
+# nothing, exits 0 whatever happens.
 cmd_hook() {
   [ "${1:-}" = denied ] && command -v python3 >/dev/null 2>&1 || exit 0
   python3 -I -c '
@@ -91,16 +92,17 @@ def toks(s):
     lex.whitespace_split = True
     return list(lex)
 
-def argv(ts, whole):
+def argv(ts):
     # what `run` is handed: the shell-split words up to the first shell operator, whose
-    # redirects and pipes the shell takes and the tool never sees. For the whole command,
-    # None when that operator separates commands: the denial may be of either side, so the
-    # left one proves nothing. After the `--` of run or stage the left side is what run was handed.
+    # redirects and pipes the shell takes and the tool never sees. None when any operator
+    # in the command separates commands: the denial may be of any of them, so no part proves
+    # anything. Pipes and redirects alone leave the left side what run was handed.
     out = []
     for t in ts:
+        if t and not t.strip("();<>|&\n") and ("\n" in t or ";" in t or "&&" in t or "||" in t or t.strip("()") == "&"):
+            return None
+    for t in ts:
         if t and not t.strip("();<>|&\n"):
-            if whole and ("\n" in t or ";" in t or t in ("&", "&&", "||")):
-                return None
             # ponytail: `2 >f` (a spaced digit) loses its argument too, which only costs a miss
             if t[0] in "<>" and out and out[-1].isdigit():
                 out.pop()
@@ -132,8 +134,8 @@ try:
         ts = toks(cmd)
     except ValueError:
         ts = []
-    for part, whole in ((ts, True), (tail(ts), False)):
-        w = argv(part, whole)
+    for part in (ts, tail(ts)):
+        w = argv(part)
         if w:
             ds.append(dig(w))
     ds = list(dict.fromkeys(ds))
