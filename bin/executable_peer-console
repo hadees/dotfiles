@@ -628,7 +628,8 @@ async def await_run(conn, g, rec, a):
                     line("cleared", id=rec["id"], dur=dur)
                     stop(8)
                 st = "staged"
-            elif el > ACCEPT:
+            # the accept wait runs from the send, not from this call (`started` is whole seconds)
+            elif max(el, time.time() - float(rec["started"]) - 1) > ACCEPT:
                 refuse("not-accepted")
         else:
             if rec["kind"] == "stage" and edited == "-":

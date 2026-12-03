@@ -195,10 +195,10 @@ register() {
   printf 'pid=%s\ntty=%s\ndir=%s\nstarted=1\n' "$$" "$1" "${2:-$REPO}" > "$STATE/panes/$CONSOLE"
 }
 
-# record <kind> <id> <caller> <text>
+# record <kind> <id> <caller> <text> [seconds ago]
 record() {
   mkdir -p "$STATE/runs"
-  printf 'kind=%s\nid=%s\ncaller=%s\nwho=Lead\nstarted=%s\ntext=%s\nwhy=-\n' "$1" "$2" "$3" "$(date +%s)" "$4" > "$STATE/runs/$CONSOLE"
+  printf 'kind=%s\nid=%s\ncaller=%s\nwho=Lead\nstarted=%s\ntext=%s\nwhy=-\n' "$1" "$2" "$3" "$(( $(date +%s) - ${5:-0} ))" "$4" > "$STATE/runs/$CONSOLE"
 }
 
 nsends() { wc -l < "$FAKE_DIR/sends.log" | tr -d ' '; }
@@ -458,6 +458,21 @@ stale_frame() {
   run peer-console interrupt
   [ "$status" -eq 0 ]; [[ "$output" == "state=sent"* ]]
   [ "$(sent 2)" = '"\u0003"' ]
+}
+
+@test "wait: the accept wait runs from when the line was typed, not from the start of each call" {
+  # at the real pace (ten seconds to accept) and a time limit under it
+  frames 0 "[$TYPED]"
+  record run P1 session-lead 'echo !!' 600
+  PEER_CONSOLE_TICK=1 run peer-console wait --timeout 3
+  [ "$status" -eq 3 ] || { echo "$status $output"; false; }
+  [[ "$output" == *"why=not-accepted"* ]]
+  [ -f "$STATE/runs/$CONSOLE" ]
+  # a line typed just now is still inside the wait: the time limit comes first
+  record run P1 session-lead 'echo !!'
+  PEER_CONSOLE_TICK=1 run peer-console wait --timeout 1
+  [ "$status" -eq 6 ] || { echo "$status $output"; false; }
+  [[ "${lines[0]}" == state=running* ]]
 }
 
 # left_frame <P1 json> <P2 json>: the shell left prompt P1 without running anything on it (an empty
