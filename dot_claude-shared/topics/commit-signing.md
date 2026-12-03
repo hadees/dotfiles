@@ -20,9 +20,11 @@
   `signer:` lines.
 - Only these wait on an unlock or an approval: the signer `op-ssh-sign` (a
   `.pub` selector or a literal key, `key:` reads `public half only` or
-  `literal public key`), or `key:` reading `the agent at $SSH_AUTH_SOCK holds
-  the same key`, where commits sign through that agent and wait while it is
-  locked.
+  `literal public key`); the signer `ssh-keygen` with a `.pub` selector whose
+  private half is in the agent at `$SSH_AUTH_SOCK` (`public half only`; if the
+  agent has no such key, or the file is empty or not a key, it is the fault
+  above); or `key:` reading `the agent at $SSH_AUTH_SOCK holds the same key`.
+  Those sign through that agent or app and wait while it is locked.
 - 1Password signer: three connections fail independently: the `op` CLI to
   the app, `ssh` to the agent socket named in `~/.ssh/config`, and
   `op-ssh-sign`'s own link to the app. `op-ssh-sign` never reads
