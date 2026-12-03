@@ -367,7 +367,7 @@ as a background child in a workgroup pane is live check L-a/L-b.
 is the built-in in the art format (`palette <letter> <r> <g> <b>`, `margin`, `z near|mid|far
 <row> <col>`, optional `cap fixed`, `frame <name>` then pixel rows of equal width and an even
 count; `.` empty, `E` a closed eye filling both pixel rows of its cell; frames `asleep`, and
-`asleep-sway`, `wake-1`, `wake-2` falling back to it). `art_awk` renders two pixel rows per
+`asleep-sway`, falling back to it). `art_awk` renders two pixel rows per
 character row: the same colour twice is a space on that background (a block glyph showed
 seams; the operator rejected it), two colours `▀` over a background, one `▀` or `▄`, an eye a
 bold `▬` in `K` on `O`; truecolor when `COLORTERM` says so, else the nearest 256-colour cell
@@ -393,8 +393,8 @@ line) or the picker opens from it (Return), `pane_unquiet` moves up over the blo
 line and the typed line and erases down (`ESC[11A`, `ESC[J` beside; 13 under), so one sleeper is
 ever on screen; a session started from quiet (`c`, a context name, Return with the picker off)
 leaves it above the session. A pane resized between going quiet and the next key miscounts once.
-**It moves, wakes, and moves while looked at.** The pose frames, the `art-seconds` limit,
-waking, and `claude-peer look` with its trigger and lock are in `claude-peer-look.md`.
+**It moves, and moves while looked at.** The pose frames, the `art-seconds` limit,
+and `claude-peer look` with its trigger and lock are in `claude-peer-look.md`.
 `claude-peer art [--slot] [--frame] [--z all|near|near-mid|none] [--truecolor|--256]` prints a
 frame; `art --screen [--slot]` prints the quiet screen as a pane would pad it, for the terminal
 or `CLAUDE_PEER_SIZE`: the operator's preview and the screen tests' reference. The figure is
