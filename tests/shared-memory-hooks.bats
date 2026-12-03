@@ -494,6 +494,9 @@ EOF
   run tool '{"hook_event_name":"PostToolUse","session_id":"s2","tool_name":"Bash","tool_input":{"command":"x"},"tool_response":{"stdout":"","stderr":"error: 1Password: invalid ssh public key"}}'
   [ "$status" -eq 0 ]
   [[ "$(context)" == *BODY-commit-signing ]]
+  run tool '{"hook_event_name":"PostToolUseFailure","session_id":"s3","tool_name":"Bash","tool_input":{"command":"git tag v1 -s -m v1"},"error":"Exit code 128\nerror: unable to sign the tag"}'
+  [ "$status" -eq 0 ]
+  [[ "$(context)" == *BODY-commit-signing ]]
 }
 
 @test "hook tool: op-ssh-sign in a successful output adds nothing, in a failed call or beside an error line it does" {

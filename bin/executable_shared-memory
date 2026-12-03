@@ -66,7 +66,7 @@ hook)
   # Keep these in step with them.
   if [ "$2" = tool ]; then
     case "$payload" in
-    *"failed to fill whole buffer"* | *"failed to write commit object"* | *"op-ssh-sign"* | *"No SSH private key found"* | *"Couldn't load public key"* | *"invalid ssh public key"*) ;;
+    *"failed to fill whole buffer"* | *"failed to write commit object"* | *"op-ssh-sign"* | *"No SSH private key found"* | *"Couldn't load public key"* | *"invalid ssh public key"* | *"unable to sign the tag"*) ;;
     *"Could not resolve host"* | *"Connection refused"* | *"Connection timed out"* | *"Operation timed out"* | *"No route to host"*) ;;
     *"Connection closed by"* | *"kex_exchange_identification"* | *"Failed to connect to"* | *"Couldn't connect to server"*) ;;
     *"Network is unreachable"* | *"SOCKS"* | *"claude-in-chrome"*) ;;
@@ -135,7 +135,8 @@ MAIN_ORDER = ("delegation-and-model-routing",)
 # What a failed commit signature and a failed connection print. "Could not
 # resolve host" also covers "... hostname". The sh prefilter above repeats them.
 SIGNING = ("failed to fill whole buffer", "failed to write commit object", "No SSH private key found",
-           "Couldn't load public key", "invalid ssh public key")
+           "Couldn't load public key", "invalid ssh public key",
+           "unable to sign the tag")
 # The signer's own name is in ordinary output too (git config -l, a diff), so
 # it counts only from a failed tool call or beside a git error line.
 SIGNER = "op-ssh-sign"
