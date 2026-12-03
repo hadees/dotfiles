@@ -58,7 +58,7 @@ hook)
   payload=$(cat) || exit 0
   # `hook tool` runs on every Bash call, so a payload that holds none of the
   # strings python could match (the SIGNING and CONNECT lists below, the
-  # Claude in Chrome name, the WebFetch tool, and the peer, mail, gh and workboard commands) never starts python.
+  # Claude in Chrome name, the WebFetch tool, and the peer, console, mail, gh and workboard commands) never starts python.
   # The strings match any Bash output, not only a failure: a command that
   # prints a doc quoting one (the signing strings are quoted in the
   # commit-signing topic and its rules) also starts python and adds the
@@ -70,7 +70,7 @@ hook)
     *"Could not resolve host"* | *"Connection refused"* | *"Connection timed out"* | *"Operation timed out"* | *"No route to host"*) ;;
     *"Connection closed by"* | *"kex_exchange_identification"* | *"Failed to connect to"* | *"Couldn't connect to server"*) ;;
     *"Network is unreachable"* | *"SOCKS"* | *"claude-in-chrome"*) ;;
-    *'"gh '* | *'"command gh '* | *"gh issue "* | *"workboard add"* | *"workboard take"* | *"workboard show"* | *"workboard list"* | *"claude-peer start"* | *"claude-peer stop"* | *"claude-peer log"* | *"am mail"* | *SendMessage* | *mcp__postbox__* | *WebFetch*) ;;
+    *'"gh '* | *'"command gh '* | *"gh issue "* | *"workboard add"* | *"workboard take"* | *"workboard show"* | *"workboard list"* | *"claude-peer start"* | *"claude-peer stop"* | *"claude-peer log"* | *"peer-console"* | *"am mail"* | *SendMessage* | *mcp__postbox__* | *WebFetch*) ;;
     *) exit 0 ;;
     esac
   fi
@@ -123,6 +123,7 @@ TRIGGERS = {
     "tailnet-routed-ssh": "tool",
     "claude-in-chrome": "tool",
     "web-fetching": "tool",
+    "seeing-another-pane": "tool",
 }
 # Claude Code caps one hook output at 10,000 characters and, over it, hands
 # Claude a file path and a short preview instead. Stay under it.
@@ -150,6 +151,8 @@ POSTBOX_PREFIX = "mcp__postbox__"
 # What starts, stops or logs a peer's work, and what sends mail. The sh prefilter
 # above repeats their literal parts.
 PEER_COMMAND = re.compile(r"(^|[;&|(\x60]\s*|\$\(\s*|\s|/)claude-peer\s+(start|stop|log\s+(--as\s+\S+\s+)?(claim|note|done))(\s|$)")
+# The Console tool, in any position of a command line. The sh prefilter above repeats the word.
+CONSOLE_COMMAND = re.compile(r"(^|[;&|(\x60]\s*|\$\(\s*|\s|/)peer-console(\s|$)")
 MAIL_COMMAND = re.compile(r"(^|[;&|(\x60]\s*|\$\(\s*|\s|/)am\s+mail(\s|$)")
 # A session's first `gh` command: the command starts with `gh ` or `command gh `.
 GH_COMMAND = re.compile(r"^(command\s+)?gh\s")
@@ -469,6 +472,8 @@ def tool_slugs(payload):
             slugs.append("tailnet-routed-ssh")
         if isinstance(cmd, str) and PEER_COMMAND.search(cmd):
             slugs.append("peer-lifetime")
+        if isinstance(cmd, str) and CONSOLE_COMMAND.search(cmd):
+            slugs.append("seeing-another-pane")
         if isinstance(cmd, str) and MAIL_COMMAND.search(cmd):
             slugs.append("session-mail")
         if isinstance(cmd, str) and GH_COMMAND.match(cmd):

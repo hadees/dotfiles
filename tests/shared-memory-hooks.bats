@@ -49,13 +49,14 @@ Topics this file does not import:
 - `issues.md`, `issue-reading.md`: writing or working an issue.
 - `commit-signing.md`: a commit that fails to sign.
 - `claude-in-chrome.md`: the browser.
+- `seeing-another-pane.md`: a pane.
 - `web-fetching.md`: a fetched page.
 - `delegation-and-model-routing.md`: how to delegate.
 
 @topics/always-here.md
 EOF
   local t
-  for t in always-here talking-to-sessions claude-peers peer-seat lead approvals peer-lifetime session-mail github-accounts issues issue-reading commit-signing tailnet-routed-ssh claude-in-chrome web-fetching delegation-and-model-routing; do
+  for t in always-here talking-to-sessions claude-peers peer-seat lead approvals peer-lifetime session-mail github-accounts issues issue-reading commit-signing tailnet-routed-ssh claude-in-chrome seeing-another-pane web-fetching delegation-and-model-routing; do
     printf '## Fixture %s\n\nBODY-%s\n' "$t" "$t" > "$SHARED_MEMORY_DIR/topics/$t.md"
   done
 
@@ -568,6 +569,29 @@ bash_payload() {
 @test "hook tool: claude-peer slots, log show and a grep for its stop add nothing" {
   local c
   for c in 'claude-peer slots' 'claude-peer log show' 'grep -n "claude-peer stop" f' 'echo claude-peer-stop'; do
+    run tool "$(bash_payload "$c" s1)"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ] || { echo "added for: $c"; false; }
+  done
+}
+
+@test "hook tool: peer-console adds seeing-another-pane, once per session and agent" {
+  local c='peer-console run -- true'
+  run tool "$(bash_payload "$c" s1)"
+  [ "$status" -eq 0 ]
+  [[ "$(context)" == *BODY-seeing-another-pane ]]
+  run tool "$(bash_payload 'cd x && peer-console status' s1)"
+  [ -z "$output" ]
+  run tool "$(bash_payload 'cd x && peer-console status' s2)"
+  [[ "$(context)" == *BODY-seeing-another-pane ]]
+  run tool "$(bash_payload "$c" s1 | sed 's/"session_id":"s1"/"session_id":"s1","agent_id":"a1"/')"
+  [[ "$(context)" == *BODY-seeing-another-pane ]]
+  [ "$(cut -f3- "$LOG" | sort | uniq -c | tr -s ' ')" = "$(printf ' 3 tool\tseeing-another-pane\tinjected\n 1 tool\tseeing-another-pane\ttold')" ]
+}
+
+@test "hook tool: pane-read and a word that contains peer-console add nothing" {
+  local c
+  for c in 'pane-read alpha' 'mypeer-consolex status' 'echo peer-consolex' 'grep -n peer-console-x f'; do
     run tool "$(bash_payload "$c" s1)"
     [ "$status" -eq 0 ]
     [ -z "$output" ] || { echo "added for: $c"; false; }

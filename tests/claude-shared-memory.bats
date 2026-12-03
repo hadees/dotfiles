@@ -70,12 +70,13 @@ start_bundle() {
   local out slug payload
   export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state" CLAUDE_CONFIG_DIR="$BATS_TEST_TMPDIR/profile"
   export SHARED_MEMORY_DIR="$(dirname "$SHARED_MEMORY")"
-  for slug in commit-signing tailnet-routed-ssh claude-in-chrome peer-lifetime session-mail github-accounts issues issue-reading; do
+  for slug in commit-signing tailnet-routed-ssh claude-in-chrome peer-lifetime seeing-another-pane session-mail github-accounts issues issue-reading; do
     case "$slug" in
     commit-signing) payload='{"hook_event_name":"PostToolUseFailure","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"git commit"},"error":"Exit code 128\nerror: 1Password: failed to fill whole buffer"}' ;;
     tailnet-routed-ssh) payload='{"hook_event_name":"PostToolUseFailure","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"ssh h"},"error":"Exit code 255\nssh: Could not resolve hostname h"}' ;;
     claude-in-chrome) payload='{"hook_event_name":"PostToolUse","session_id":"s-'$slug'","tool_name":"mcp__claude-in-chrome__tabs_context_mcp","tool_input":{},"tool_response":"ok"}' ;;
     peer-lifetime) payload='{"hook_event_name":"PostToolUse","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"claude-peer stop alpha"},"tool_response":"ok"}' ;;
+    seeing-another-pane) payload='{"hook_event_name":"PostToolUse","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"peer-console status"},"tool_response":"ok"}' ;;
     session-mail) payload='{"hook_event_name":"PostToolUse","session_id":"s-'$slug'","tool_name":"SendMessage","tool_input":{},"tool_response":"ok"}' ;;
     github-accounts) payload='{"hook_event_name":"PostToolUse","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"gh pr list"},"tool_response":"ok"}' ;;
     issues) payload='{"hook_event_name":"PostToolUse","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"cd x && gh issue create --title t"},"tool_response":"ok"}' ;;
