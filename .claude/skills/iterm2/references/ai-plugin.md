@@ -179,7 +179,8 @@ The binary states it outright. In 3.6.11:
 > Enter the API key for your AI provider. The key will be stored securely in
 > the Keychain.
 
-In 3.7.6, where the settings show one key per provider:
+Since 3.7 the settings show one key per provider (this sentence is read in 3.7.6
+and is still in the 3.7.9 binary, where xAI is one of the providers):
 
 > Keys are stored securely in the macOS Keychain.
 

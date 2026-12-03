@@ -178,9 +178,12 @@ Consequences worth remembering:
 - Because a shard is random per install, two machines can legitimately be
   offered different versions on the same day.
 - `SUFeedAlternateAppNameKey` is a literal in the executable. Written when
-  the bundle carried a Sparkle fork (1.22.0); 3.7.8 and later bundle stock
-  Sparkle 2.10.1, whose binary still has the literal. A zip containing an
-  `iTerm` directory updated the bundle under the fork; not re-tested.
+  the bundle carried a Sparkle fork (1.22.0, whose binary has the literal too).
+  3.7.8 and later bundle a different build, version string
+  `2.10.1-3254-g0858e9bc` (a git-describe form: a build from Sparkle's 2.10.1
+  line, not the release tag), in which the literal is absent: in 3.7.9 it
+  appears only in the iTerm2 executable. A zip containing an `iTerm` directory
+  updated the bundle under the fork; not re-tested on the new build.
 - 3.7.8 added a second, backup appcast (`appcasts/backup_update.xml?betas=`
   in the binary) and `NoSyncBackupUpdate*` state (`references/preferences.md`).
 

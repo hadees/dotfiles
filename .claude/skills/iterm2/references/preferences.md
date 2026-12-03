@@ -178,11 +178,13 @@ the result into the user-defaults `SUFeedURL` that Sparkle actually reads. So
 `NoSyncBackupUpdateLastCheck` (a date, set on this machine) and
 `NoSyncBackupUpdateWarnedVersion`. Its purpose beyond the name was not read.
 `NoSyncSoftwareUpdateTestFeed` (a test appcast token) is new too. The bundled
-Sparkle framework changed from a fork at 1.22.0 (`Versions/A`) to 2.10.1
-(`Versions/B`, with an `Updater.app`); 3.7.8's notes add that the update window
-can be minimized and interrupted downloads resume. `SUFeedAlternateAppNameKey`
-is still a literal in the iTerm2 executable and in the new framework (it is
-not an `Info.plist` key in either bundle).
+Sparkle framework changed from a fork at 1.22.0 (`Versions/A`) to a build whose
+version string is `2.10.1-3254-g0858e9bc` (`Versions/B`, bundle version 2065,
+with an `Updater.app`); 3.7.8's notes add that the update window can be
+minimized and interrupted downloads resume. `SUFeedAlternateAppNameKey` is a
+literal in the iTerm2 executable in both 3.7.7 and 3.7.9, and in the old 1.22.0
+framework; a search of the whole 3.7.9 bundle finds it nowhere else (not in the
+new framework, and not an `Info.plist` key in either bundle).
 
 ## Control-Tab tab switcher (3.7.8)
 
