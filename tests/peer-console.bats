@@ -93,7 +93,7 @@ import json, os
 D = os.environ["FAKE_DIR"]
 class M:
     def __init__(self, **kw): self.__dict__.update(kw)
-    def HasField(self, n): return n in self.__dict__
+    def HasField(self, n): return n in self.__dict__ and n not in self.__dict__.get("_unset", ())
 def bad(n): open(D + "/bad", "a").write("rpc." + n + "\n")
 def __getattr__(name):
     bad(name)
@@ -127,8 +127,11 @@ async def async_get_prompt(connection, session=None, prompt_id=None):
     f, st = frame(True)
     pr = f["prompts"].get(prompt_id or f["last"]) if session == st["console"] else None
     if pr is None: return M(get_prompt_response=M(status=3))
+    # as iTerm2: an output range only for a prompt a command started on (an unset field reads as zeros)
+    out = pr.get("out") if pr["state"] != 0 else None
     kw = dict(status=0, prompt_state=pr["state"], command=pr.get("command", ""), unique_prompt_id=prompt_id or f["last"],
-              output_range=M(start=M(y=pr["out"][0]), end=M(y=pr["out"][1])), prompt_range=M(start=M(y=pr.get("pstart", 0))))
+              output_range=M(start=M(y=(out or [0])[0]), end=M(y=(out or [0, 0])[1])), prompt_range=M(start=M(y=pr.get("pstart", 0))))
+    if out is None: kw["_unset"] = ("output_range",)
     if "exit" in pr: kw["exit_status"] = pr["exit"]
     return M(get_prompt_response=M(**kw))
 async def async_list_prompts(connection, session, first, last):
@@ -453,6 +456,32 @@ stale_frame() {
   [ "$(sent 2)" = '"\u0003"' ]
 }
 
+# left_frame <P1 json> <P2 json>: the shell left prompt P1 without running anything on it (an empty
+# line entered, or Ctrl-C on one) and drew P2. iTerm2 then answers for P1 by id in one of two ways:
+# finished with the status of whatever ran before and no output range, or editing for good with
+# the text at the newest prompt as its command.
+left_frame() {
+  frames 0 "[{\"last\":\"P2\",\"prompts\":{\"P1\":$1,\"P2\":$2},\"ids\":[\"P1\",\"P2\"],\"screen\":[]}]"
+}
+
+@test "run: a line that was never accepted and then left behind is nobody's: interrupt and wait reach nothing" {
+  for left in '{"state":0,"command":""}' '{"state":2,"exit":0,"command":""}'; do
+    # the operator cleared the line, entered an empty one, and now runs something of their own
+    left_frame "$left" '{"state":1,"command":"make deploy","out":[4,4],"pstart":3}'
+    record run P1 session-lead 'echo !!'
+    run peer-console interrupt
+    [ "$status" -eq 3 ] || { echo "$left: interrupt: $status $output"; false; }
+    [[ "$output" == *"why=not-own"* ]]
+    run peer-console answer -- yes
+    [ "$status" -eq 3 ]; [[ "$output" == *"why=not-own"* ]]
+    run peer-console wait --timeout 2
+    [ "$status" -eq 3 ] || { echo "$left: wait: $status $output"; false; }
+    [[ "$output" == *"why=not-accepted"* ]]
+    [ ! -e "$STATE/runs/$CONSOLE" ]
+  done
+  [ "$(nsends)" -eq 0 ]
+}
+
 @test "run and wait: the time limit is exit 6, and wait finishes the same command later" {
   frames 1 "[$RUNNING]"
   run peer-console run --timeout 0.2 -- echo hi
@@ -595,6 +624,20 @@ assert "\n" not in t and "\r" not in t, t' "$FAKE_DIR/sends.log"
   [ "$status" -eq 0 ]
   [[ "${lines[0]}" == state=staged$'\texit=-\tid=P2\t'* ]]
   [ "$(nsends)" -eq 2 ]
+}
+
+@test "wait on a staged command: cleared, then an empty line entered or Ctrl-C on it, is cleared whatever is typed next" {
+  # Ctrl-U and Enter: the staged prompt finishes with the banner's status 0, no command and no output range,
+  # and the rows above the next prompt are not its output
+  for left in '{"state":2,"exit":0,"command":""}' '{"state":2,"exit":130,"command":""}' '{"state":0,"command":"git st"}'; do
+    record stage P1 session-lead 'rm -rf build'
+    left_frame "$left" '{"state":0,"command":"git st","pstart":4}'
+    run peer-console wait --timeout 2
+    [ "$status" -eq 8 ] || { echo "$left: $status $output"; false; }
+    [[ "${lines[0]}" == state=cleared* ]]; [ "${#lines[@]}" -eq 1 ]
+    [ ! -e "$STATE/runs/$CONSOLE" ]
+  done
+  [ "$(nsends)" -eq 0 ]
 }
 
 @test "wait on a staged command: ran, ran edited, cleared, still staged" {

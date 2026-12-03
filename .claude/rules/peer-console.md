@@ -37,6 +37,15 @@ are the interface other steps build against.
 - **Prompt marks are the whole "knowing when it finished".** Per prompt iTerm2 keeps a
   state (editing, running, finished), the command text, the output range and the exit
   status (GetPrompt). No output is scraped for a marker and no command is wrapped.
+- **A prompt's id names the prompt, not a command.** A prompt the shell left with nothing
+  run on it (an empty line entered, or Ctrl-C on one: zsh still sends 133;C and 133;D)
+  is answered by id either as finished, with the status of whatever ran before and no
+  output range, or as editing for good, with the text at the *newest* prompt as its
+  command (`getPromptResponseForMark` in `PTYSession.m`, `commandDidEndWithRange` and
+  `setReturnCodeForAidMark` in the iTerm2 source). An output range is the one sign that
+  a command started. `left_empty` is that check; a record on such a prompt is over:
+  `wait` drops it (`cleared` for a stage, `not-accepted` for a run), and `answer` and
+  `interrupt` are `not-own`, since the keys would land on what the operator runs now.
 
 ## What it sends to iTerm2, and nothing else
 
@@ -95,7 +104,9 @@ history), then types the command with **no** line ending and records it. The ope
 presses Enter, edits it or clears it with Ctrl-U; no verb can press Enter on it, and
 while it waits every sending verb is refused (`staged`, `not-own`). The tests assert the
 bytes sent. `wait` on a staged command reports `finished` (with `edited=yes` when what ran
-differs from what was staged), `cleared` (exit 8: Ctrl-U, or Ctrl-C at the prompt, which zsh ends as status 130 with no output; an interrupted run printed `^C` and is `finished` with 130) or `staged` at the time limit. The
+differs from what was staged), `cleared` (exit 8: Ctrl-U, with or without an empty line or Ctrl-C after it, or Ctrl-C
+on the staged text, which zsh ends as status 130 with no output; an interrupted run
+printed `^C` and is `finished` with 130) or `staged` at the time limit. The
 reason is cut to 120 characters and anything outside `A-Za-z0-9 .,:;/_()@%+=-` becomes
 `?`, so it cannot close the quote it is typed in. The command is always on the argv of
 the Bash call, never stdin or a file, so `denyguard` scans it like any command and the
@@ -126,4 +137,5 @@ over 7 days, leaving `done` rows out.
 Tests: `tests/peer-console.bats` (a fake `iterm2` package scripted by prompt states,
 stub `ps`, `uname` and `defaults`; no real iTerm2 touched). Unverified until the first
 live run: that `output_range` of a finished prompt spans exactly the command's rows
-(GetPrompt, then GetBuffer) and that SendText's `\n` is Return.
+(GetPrompt, then GetBuffer), that SendText's `\n` is Return, and the two answers for a
+prompt left empty, which were read in the source and never seen in a pane.

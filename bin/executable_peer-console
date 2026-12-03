@@ -336,9 +336,28 @@ async def prompt(conn, cid, pid=None):
     p.state = g.prompt_state
     p.command = g.command
     p.exit = g.exit_status if g.HasField("exit_status") else "-"
+    # iTerm2 gives a prompt an output range when a command starts on it, and never otherwise
+    p.ran = g.HasField("output_range")
     p.out_start, p.out_end = g.output_range.start.y, g.output_range.end.y
     p.prompt_start = g.prompt_range.start.y
     return p
+
+
+async def left_empty(conn, cid, p):
+    """Whether the shell left prompt p without running anything on it: an empty line entered, or
+    Ctrl-C on one. iTerm2 then answers for p by id either as finished, with the status of
+    whatever ran before and no output range, or as editing for good, with the text at the
+    newest prompt as its command. Neither is news of a command typed at p."""
+    if p.ran:
+        return False
+    if p.state == FINISHED:
+        return True
+    last = await prompt(conn, cid)
+    if last is None or last.id == p.id:
+        return False
+    # read after `last`: a command accepted on p in between has started by now
+    again = await prompt(conn, cid, p.id)
+    return again is not None and not again.ran
 
 
 def clean(s):
@@ -594,6 +613,13 @@ async def await_run(conn, g, rec, a, sent):
             fail("no-marks")
         dur = int(time.time() - float(rec["started"]))
         st = "running"
+        if await left_empty(conn, g.cid, p):
+            drop_rec(g.cid)
+            if rec["kind"] != "stage":
+                refuse("not-accepted")
+            audit("done", "ok", "cleared dur=%d" % dur)
+            line("cleared", id=rec["id"], dur=dur)
+            stop(8)
         if p.state == EDITING:
             if rec["kind"] == "stage":
                 if not p.command.strip():
@@ -712,7 +738,7 @@ async def own_running(conn, g, states):
     if not rec or rec.get("kind") != "run" or CALLER == "-" or rec.get("caller") != CALLER:
         refuse("not-own")
     p = await prompt(conn, g.cid, rec["id"])
-    if p is None or p.state not in states:
+    if p is None or p.state not in states or await left_empty(conn, g.cid, p):
         refuse("not-own")
     return rec, p
 
