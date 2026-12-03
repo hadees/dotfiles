@@ -362,6 +362,33 @@ signing_on() {
   [[ "$output" != *"waits while the app is locked"* ]]
 }
 
+@test "signer: with commit.gpgsign off the key is not looked at" {
+  app_signer
+  mkdir -p "$HOME/.ssh" "$BATS_TEST_TMPDIR/keygen"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  stub_at "$BATS_TEST_TMPDIR/keygen/ssh-keygen" "echo ran >> '$BATS_TEST_TMPDIR/keygen-ran'; exit 0"
+  signing_on "$HOME/.ssh/id_fixture" "$BATS_TEST_TMPDIR/keygen/ssh-keygen"
+  git config --file "$GIT_CONFIG_GLOBAL" commit.gpgsign false
+  SSH_AUTH_SOCK="$BATS_TEST_TMPDIR/agent.sock" doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"commit.gpgsign is not on here, so no commit signs through it"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/keygen-ran" ]
+  # The same config with signing on does look.
+  git config --file "$GIT_CONFIG_GLOBAL" commit.gpgsign true
+  stub ssh-add 'exit 1'
+  SSH_AUTH_SOCK="$BATS_TEST_TMPDIR/agent.sock" doctor_with_versions 1.2.3 4.5.6
+  [ -s "$BATS_TEST_TMPDIR/keygen-ran" ]
+}
+
+@test "signer: named as the program of a format other than ssh, it is a MISMATCH and no commit waits" {
+  app_signer
+  signing_on ABCDEF
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.format openpgp
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.program "$ONEPASSWORD_OP_SSH_SIGN"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"(present; git here names it as the openpgp program, and it makes ssh signatures only: git-doctor says MISMATCH)"* ]]
+  [[ "$output" != *"waits while the app is locked"* ]]
+}
+
 @test "signer: an absent app is NOT FOUND on a Mac and n/a elsewhere" {
   printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
   export ONEPASSWORD_OP_SSH_SIGN="$BATS_TEST_TMPDIR/no-such-app/op-ssh-sign"

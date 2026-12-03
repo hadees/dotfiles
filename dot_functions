@@ -3256,8 +3256,9 @@ function git_signing_program() {
 
 # What the signing key is, as one word, for git-doctor and onepassword-doctor
 # (so they cannot disagree about whether a commit signs unattended): `literal`
-# (a key:: or ssh- public key, private half from an agent), `public` (a file
-# holding a public half, a selector), `unreadable` (a file this user cannot
+# (a key:: or ssh- public key) and `public` (a file holding a public half, a
+# selector), both with the private half wherever the signing program looks
+# for it (git-doctor names where), `unreadable` (a file this user cannot
 # read), `private-agent` (a private key on disk that the agent at
 # $SSH_AUTH_SOCK holds too), `private-loads` / `private-noload` (a private key
 # on disk, with and without the passphrase-free load), `none` (not an ssh
@@ -3313,7 +3314,7 @@ function git_signing_key_state() {
 }
 
 function git-doctor() {
-	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind;
+	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind kfrom kwait;
 	print -r -- "defined: $(defined_trace gh_account_for_cwd git_origin_slug identity_expected git_signing_program git_signing_key_state)";
 	print -r -- "cwd:     $PWD";
 	origin="$(command git config --get remote.origin.url 2>/dev/null)";
@@ -3348,16 +3349,26 @@ function git-doctor() {
 		fi;
 		# Does the key sign with no app, agent or unlock? (git_signing_key_state)
 		kkind="$(git_signing_key_state "$fmt" "$key" "$prog")";
+		# A key with no private half on disk gets one from wherever the program
+		# git runs looks: op-ssh-sign asks the app and never reads
+		# $SSH_AUTH_SOCK, ssh-keygen asks the agent there and nothing else.
+		case ${${prog:-ssh-keygen}:t} in
+			op-ssh-sign*) kfrom="1Password, which op-ssh-sign asks to sign"; kwait="the app";;
+			ssh-keygen) kfrom="the agent at \$SSH_AUTH_SOCK"; kwait=that;;
+			*) kfrom="the signer or an agent"; kwait=that;;
+		esac;
 		case $kkind in
-			literal) print -r -- "key:     literal public key: the private half comes from the agent at \$SSH_AUTH_SOCK";;
-			public) print -r -- "key:     public half only (a selector): the private half comes from the signer or an agent, and signing waits while that is locked";;
+			literal) print -r -- "key:     literal public key: the private half comes from $kfrom";;
+			public) print -r -- "key:     public half only (a selector): the private half comes from $kfrom, and signing waits while $kwait is locked";;
 			unreadable) print -r -- "key:     key file exists but this user cannot read it (mode or owner): an unattended commit fails";;
 			private-agent) print -r -- "key:     private key on disk, but the agent at \$SSH_AUTH_SOCK holds the same key and ssh-keygen asks it first: commits sign through that agent, not from the file, and wait while it is locked";;
 			private-loads) print -r -- "key:     private key on disk, loads with no passphrase: commits sign with no app, agent or unlock";;
 			private-noload) print -r -- "key:     private key on disk that does NOT load unattended (a passphrase, or a mode wider than 0600): an unattended commit fails or waits";;
 		esac;
-		if [[ $kkind == private-* && ${prog:t} == op-ssh-sign* ]]; then
-			print -r -- "signer:  $prog — MISMATCH: it signs only for a .pub selector whose private half 1Password holds; an on-disk key needs gpg.ssh.program = ssh-keygen";
+		if [[ $fmt != ssh && ${prog:t} == op-ssh-sign* ]]; then
+			print -r -- "signer:  $prog — MISMATCH: it makes ssh signatures only, and gpg.format here is ${fmt:-openpgp}, so git runs it as gpg and commits fail";
+		elif [[ $kkind == private-* && ${prog:t} == op-ssh-sign* ]]; then
+			print -r -- "signer:  $prog — MISMATCH: it signs only for a .pub selector or a literal key whose private half 1Password holds; an on-disk key needs gpg.ssh.program = ssh-keygen";
 		elif [[ -n $prog ]]; then
 			if [[ -x ${prog/#\~/$HOME} ]] || command -v "$prog" >/dev/null 2>&1; then
 				print -r -- "signer:  $prog";
@@ -4093,14 +4104,19 @@ function onepassword-doctor() {
 	if [[ -x $signbin ]]; then
 		# What git here signs with decides whether a locked app stops a commit; only
 		# a private key on disk that loads takes the app out of the path (the verdict
-		# git-doctor's key: line gives). The same reads git-doctor makes.
+		# git-doctor's key: line gives). The same reads git-doctor makes, in the
+		# same order: with signing off the key is not looked at, nor any agent.
 		ssign="$(command git config --type=bool --get commit.gpgsign 2>/dev/null)";
-		sfmt="$(command git config --get gpg.format 2>/dev/null)";
-		skey="$(command git config --get user.signingkey 2>/dev/null)";
-		sprog="$(git_signing_program "$sfmt")";
-		skind="$(git_signing_key_state "$sfmt" "$skey" "$sprog")";
+		if [[ $ssign == true ]]; then
+			sfmt="$(command git config --get gpg.format 2>/dev/null)";
+			skey="$(command git config --get user.signingkey 2>/dev/null)";
+			sprog="$(git_signing_program "$sfmt")";
+			skind="$(git_signing_key_state "$sfmt" "$skey" "$sprog")";
+		fi;
 		if [[ $ssign != true ]]; then
 			sstate="commit.gpgsign is not on here, so no commit signs through it";
+		elif [[ $sfmt != ssh && ${sprog:t} == op-ssh-sign* ]]; then
+			sstate="git here names it as the ${sfmt:-openpgp} program, and it makes ssh signatures only: git-doctor says MISMATCH";
 		elif [[ $skind == private-* && ${sprog:t} == op-ssh-sign* ]]; then
 			sstate="git here points it at an on-disk key it cannot sign with: git-doctor says MISMATCH";
 		elif [[ ${sprog:t} == op-ssh-sign* ]]; then

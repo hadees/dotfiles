@@ -148,7 +148,37 @@ doctor_with_path() {
   printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
   keygen_stub "$PATHBIN/ssh-keygen" 0
   doctor_with_path
-  [[ "$output" == *"key:     public half only (a selector): the private half comes from the signer or an agent, and signing waits while that is locked"* ]]
+  # No gpg.ssh.program: ssh-keygen signs, and it looks nowhere but the agent.
+  [[ "$output" == *'key:     public half only (a selector): the private half comes from the agent at $SSH_AUTH_SOCK, and signing waits while that is locked'* ]]
+  [ ! -s "$MARK" ]
+}
+
+@test "git-doctor key: under op-ssh-sign a literal key or a selector is the app's, not the agent's" {
+  signing_with "key::ssh-ed25519 AAAAfake" "$BATS_TEST_TMPDIR/signers/op-ssh-sign"
+  keygen_stub "$PATHBIN/ssh-keygen" 0
+  keygen_stub "$BATS_TEST_TMPDIR/signers/op-ssh-sign" 0
+  doctor_with_path
+  [[ "$output" == *"key:     literal public key: the private half comes from 1Password, which op-ssh-sign asks to sign"* ]]
+  [[ "$output" != *"key:     "*"SSH_AUTH_SOCK"* ]]
+  [[ "$output" == *"signer:  $BATS_TEST_TMPDIR/signers/op-ssh-sign"* ]]
+  [[ "$output" != *"MISMATCH"* ]]
+  mkdir -p "$HOME/.ssh"
+  printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  git config --file "$HOME/.gitconfig-personal" user.signingkey "$HOME/.ssh/id_fixture.pub"
+  doctor_with_path
+  [[ "$output" == *"key:     public half only (a selector): the private half comes from 1Password, which op-ssh-sign asks to sign, and signing waits while the app is locked"* ]]
+  [[ "$output" != *"key:     "*"SSH_AUTH_SOCK"* ]]
+  # Neither the probe nor the signer ran: that would ask 1Password to sign.
+  [ ! -s "$MARK" ]
+}
+
+@test "git-doctor: op-ssh-sign named for a format other than ssh is a MISMATCH" {
+  signing_with "ABCDEF"
+  keygen_stub "$BATS_TEST_TMPDIR/signers/op-ssh-sign" 0
+  git config --file "$HOME/.gitconfig-personal" gpg.format openpgp
+  git config --file "$HOME/.gitconfig-personal" gpg.program "$BATS_TEST_TMPDIR/signers/op-ssh-sign"
+  doctor_with_path
+  [[ "$output" == *"signer:  $BATS_TEST_TMPDIR/signers/op-ssh-sign — MISMATCH: it makes ssh signatures only, and gpg.format here is openpgp, so git runs it as gpg and commits fail"* ]]
   [ ! -s "$MARK" ]
 }
 
@@ -166,7 +196,7 @@ doctor_with_path() {
   keygen_stub "$PATHBIN/ssh-keygen" 0
   keygen_stub "$BATS_TEST_TMPDIR/signers/op-ssh-sign" 0
   doctor_with_path
-  [[ "$output" == *"signer:  $BATS_TEST_TMPDIR/signers/op-ssh-sign — MISMATCH: it signs only for a .pub selector whose private half 1Password holds; an on-disk key needs gpg.ssh.program = ssh-keygen"* ]]
+  [[ "$output" == *"signer:  $BATS_TEST_TMPDIR/signers/op-ssh-sign — MISMATCH: it signs only for a .pub selector or a literal key whose private half 1Password holds; an on-disk key needs gpg.ssh.program = ssh-keygen"* ]]
   # The signer is never run: that would ask 1Password to sign.
   [[ "$(cat "$MARK")" != *op-ssh-sign* ]]
 }
@@ -190,11 +220,12 @@ doctor_with_path() {
   doctor_with_path
   [[ "$output" == *"key:     private key on disk, loads with no passphrase"* ]]
   [[ "$(cat "$MARK")" == *"$BATS_TEST_TMPDIR/chosen/ssh-keygen"* ]]
-  # Under any other program the same .pub stays a selector and nothing runs.
+  # Under any other program the same .pub stays a selector and nothing runs;
+  # where a program this file does not know finds the private half is not claimed.
   : > "$MARK"
   git config --file "$HOME/.gitconfig-personal" gpg.ssh.program "$BATS_TEST_TMPDIR/chosen/other-signer"
   doctor_with_path
-  [[ "$output" == *"key:     public half only (a selector)"* ]]
+  [[ "$output" == *"key:     public half only (a selector): the private half comes from the signer or an agent, and signing waits while that is locked"* ]]
   [ ! -s "$MARK" ]
 }
 
