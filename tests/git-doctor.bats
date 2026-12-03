@@ -423,7 +423,7 @@ agent_stub() {
       done
       print -r -- ${(ok)seen}
     }
-    typeset -A wrapped=(claude claude worktabs "" postbox "" remote-mcp "" workboard "" workset workset wrangler wrangler gh gh hermes hermes tailnet "ssh scp sftp curl tailnet-as" git "" onepassword "" iterm2 "")
+    typeset -A wrapped=(claude claude worktabs "" postbox "" remote-mcp "" workboard "" workset workset wrangler wrangler gh gh hermes hermes tailnet "ssh scp sftp curl tailnet-as" git "" op "" iterm2 "")
     local d h n=0 bad=0
     for d in claude worktabs postbox remote-mcp workboard workset wrangler gh hermes tailnet git op iterm2; do
       for h in $(callees ${=wrapped[$d]} $d-doctor); do
