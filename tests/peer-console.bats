@@ -846,6 +846,16 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   done
 }
 
+@test "hook denied: a separator before peer-console run records no argv digest for its command" {
+  hook_denied Bash session-lead 'rm -rf build; peer-console run -- git status'
+  hook_denied Bash session-lead 'cd /tmp && peer-console run -- git log'
+  [ "$(wc -l < "$STATE/refused.tsv")" -eq 2 ]
+  for c in 'git status' 'git log'; do
+    run peer-console run --timeout 1 -- $c
+    [[ "$output" != *"why=refused-before"* ]]
+  done
+}
+
 @test "hook denied: a stage reason holding ' -- ' does not hide the command" {
   hook_denied Bash session-lead 'peer-console stage --why "wait -- then go" -- rm -rf build'
   grep -q $'\t'"$(digest 'rm -rf build')"'$' "$STATE/refused.tsv"

@@ -134,7 +134,8 @@ try:
         ts = toks(cmd)
     except ValueError:
         ts = []
-    for part in (ts, tail(ts)):
+    # a separator anywhere in the whole command (before `peer-console run` too) leaves no argv digest
+    for part in ((ts, tail(ts)) if argv(ts) is not None else ()):
         w = argv(part)
         if w:
             ds.append(dig(w))
