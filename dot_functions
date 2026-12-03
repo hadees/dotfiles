@@ -3314,8 +3314,8 @@ function git_signing_key_state() {
 }
 
 function git-doctor() {
-	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind kfrom kwait ofirst eff pushurl xurl xuser sshslug sshcfg rw;
-	local -a xlist xkind=(fetch push);
+	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind kfrom kwait ofirst eff pushurl xurl xuser xauth xverb sshslug sshcfg rw;
+	local -a xlist xraw xkind=(fetch push);
 	print -r -- "defined: $(defined_trace gh_account_for_cwd git_origin_slug identity_expected git_signing_program git_signing_key_state)";
 	print -r -- "cwd:     $PWD";
 	origin="$(command git config --get remote.origin.url 2>/dev/null)";
@@ -3325,15 +3325,18 @@ function git-doctor() {
 	# below follows those, while the account, identity and gate lines keep
 	# reading the configured origin (the includeIf and pins match it). A URL
 	# can carry a password (user:token@host): it is dropped before anything is
-	# printed, the user stays.
+	# printed, the user stays. A user that cannot be a GitHub login (a `_`, which
+	# covers every ghp_ / gho_ / ghu_ / ghs_ / ghr_ / github_pat_ token, or more
+	# than 39 characters) is a token pasted as the user and prints as <credential>.
 	if [[ -n $origin ]]; then
 		ofirst="$(command git config --get-all remote.origin.url 2>/dev/null | command head -n1)";
 		eff="$(command git remote get-url origin 2>/dev/null)";
 		pushurl="$(command git remote get-url --push origin 2>/dev/null)";
 		[[ -n $eff ]] || eff=$origin;
 		[[ -n $pushurl ]] || pushurl=$eff;
+		xraw=($eff $pushurl);
 		local -a urls;
-		urls=("${(@f)$(print -rl -- "$origin" "$eff" "$pushurl" | command sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/:@]+):[^/@]*@#\1@#')}");
+		urls=("${(@f)$(print -rl -- "$origin" "$eff" "$pushurl" | command sed -E -e 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/:@]*):[^/@]*@#\1@#' -e 's#^([A-Za-z][A-Za-z0-9+.-]*://)([^/@]*_[^/@]*|[^/@]{40,})@#\1<credential>@#')}");
 		if [[ $pushurl != "$eff" ]]; then
 			rw="rewrite: fetch ${urls[2]}, push ${urls[3]} (insteadOf, pushInsteadOf or pushurl): not as the origin line reads";
 		elif [[ $eff != "$ofirst" ]]; then
@@ -3466,7 +3469,14 @@ function git-doctor() {
 			# git hands the helper the URL's user when it has one, else the owner pin.
 			xuser=${acct:-<active gh account>};
 			[[ $xurl == https://*@* ]] && xuser=${${xurl#https://}%%@*};
-			print -r -- "https:   pushes authenticate via credential helper as '$xuser'";
+			# A password in the URL itself means git never asks the helper.
+			xauth=${${xraw[xi]#*://}%%/*};
+			xverb=pushes; (( ${#xlist} > 1 && xi == 1 )) && xverb=fetches;
+			if [[ $xauth == *@* && ${xauth%@*} == *:* ]]; then
+				print -r -- "https:   the URL carries its own credential${xuser:+ (user '$xuser')}, so git does not ask the credential helper";
+			else
+				print -r -- "https:   $xverb authenticate via credential helper as '$xuser'";
+			fi;
 		fi;
 	done;
 	# The pre-commit identity gate (~/.git-hooks/pre-commit): is it installed

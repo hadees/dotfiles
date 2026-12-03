@@ -486,7 +486,9 @@ agent_stub() {
   [ "$status" -eq 0 ]
   [[ "$output" != *fake-token-0000* ]]
   [[ "$output" == *"rewrite: ${plain}octo-personal/some-repo.git"* ]]
-  [[ "$output" == *"https:   pushes authenticate via credential helper as 'some-acct'"* ]]
+  # A password in the URL means git never asks the helper.
+  [[ "$output" == *"https:   the URL carries its own credential (user 'some-acct'), so git does not ask the credential helper"* ]]
+  [[ "$output" != *"via credential helper"* ]]
 
   git config --file "$GIT_CONFIG_GLOBAL" --unset-all "url.${base}.insteadOf"
   make_repo "https://some-acct:fake-token-0000@""github.com/octo-personal/some-repo.git"
@@ -494,6 +496,29 @@ agent_stub() {
   [ "$status" -eq 0 ]
   [[ "$output" != *fake-token-0000* ]]
   [[ "$output" == *"origin:  ${plain}octo-personal/some-repo.git"* ]]
+}
+
+@test "git-doctor: an empty user with a password, or a token as the user, never prints the token" {
+  local u
+  # `:password@host` (empty user), then a token where the login goes: with an
+  # underscore (ghp_ and the rest), with a github_pat_ prefix, and one with no
+  # underscore that is longer than any login (41 characters).
+  for u in ":fake-token-0000" "ghp_fake0000" "github_pat_fake0000" "$(printf 'f%.0s' {1..41})"; do
+    make_repo "https://${u}@""github.com/octo-personal/some-repo.git"
+    doctor_in "$REPO"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *fake0000* ]]
+    [[ "$output" != *fake-token-0000* ]]
+    [[ "$output" != *ffffffffff* ]]
+    [[ "$output" == *"origin:  https://"* ]]
+  done
+  make_repo "https://ghp_fake0000@""github.com/octo-personal/some-repo.git"
+  doctor_in "$REPO"
+  [[ "$output" == *"origin:  https://<credential>@github.com/octo-personal/some-repo.git"* ]]
+  [[ "$output" == *"https:   pushes authenticate via credential helper as '<credential>'"* ]]
+  make_repo "https://:fake-token-0000@""github.com/octo-personal/some-repo.git"
+  doctor_in "$REPO"
+  [[ "$output" == *"https:   the URL carries its own credential, so git does not ask the credential helper"* ]]
 }
 
 @test "git-doctor: a push that goes another way than the fetch is traced separately" {
@@ -504,7 +529,7 @@ agent_stub() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"rewrite: fetch https://github.com/octo-personal/some-repo.git, push git@github-push:octo-personal/some-repo.git"* ]]
   [[ "$output" != *"fetch and push go this way"* ]]
-  [[ "$output" == *$'\nvia:     fetch\nhttps:   pushes authenticate via credential helper as \'personal-acct\''* ]]
+  [[ "$output" == *$'\nvia:     fetch\nhttps:   fetches authenticate via credential helper as \'personal-acct\''* ]]
   [[ "$output" == *$'\nvia:     push\nssh:     github-push'* ]]
 }
 
