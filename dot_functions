@@ -536,7 +536,7 @@ function claude() {
 		if (( ${argv[(I)(-h|--help|-v|--version)]} )); then
 			unset CLAUDE_CODEX_ROUTE CLAUDE_CODEX_REASON;
 		else
-			if (( $+functions[claude_proxy_decide] )) && claude_proxy_decide; then :; else reply=(direct helper-error ''); fi;
+			if (( $+functions[claude_proxy_decide] )) && claude_proxy_decide ${dir:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}; then :; else reply=(direct helper-error ''); fi;
 			export CLAUDE_CODEX_ROUTE=$reply[1] CLAUDE_CODEX_REASON=$reply[2];
 			case $reply[1] in
 				routed)
@@ -608,6 +608,15 @@ function claude() {
 				''|0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff]) unset CLAUDE_CODE_DISABLE_TERMINAL_TITLE;;
 			esac;
 		fi;
+		# Plugin hooks run a bare `node`, which asdf's shim fails on (exit 126)
+		# when the repo's .tool-versions pins a version that is not installed.
+		# Hooks inherit this PATH, so a wrapper first on it can run the home
+		# directory's node for them (claude-plugin-node.md); the Bash tool's
+		# PATH comes from the shell snapshot and the wrapper passes through
+		# there anyway. Only with asdf, so any other PATH is left untouched.
+		if (( $+commands[asdf] )) && [[ -x $HOME/.local/libexec/claude-plugin-node/node ]]; then
+			path=("$HOME/.local/libexec/claude-plugin-node" ${path:#"$HOME/.local/libexec/claude-plugin-node"});
+		fi;
 		exec command claude "$@";
 	)
 }
@@ -659,19 +668,38 @@ function claude_proxy_probe() {
 # The decision for a NEW launch, as the array reply=(route reason endpoint).
 # route is routed|direct|external; reason is healthy, opt-out, not-installed,
 # missing-curl, unreachable, unexpected-health, external-base-url,
-# external-provider, credential-override or invalid-mode (a failing helper is
-# claude()'s own helper-error). endpoint is the loopback URL when routed, the
-# caller's own when external (never printed: it may carry a credential), else
-# empty. Precedence: an external route wins, even over the opt-out; then
-# CLAUDE_CODEX_PROXY=0; then an API key or auth token (left alone, so no
-# subscription routing); then unset, empty or 1 routes when the executable
-# exists and the health check passes. Returns 0, or 2 when a helper is gone.
-# Prints nothing and probes only when it has to.
+# external-provider, credential-override, invalid-mode, profile-off or
+# git-unreadable (a failing helper is claude()'s own helper-error). endpoint is
+# the loopback URL when routed, the caller's own when external (never printed:
+# it may carry a credential), else empty. The optional first argument is the profile's config
+# directory: `git config --bool claude.<dir>.proxy` false, or a value that is
+# no boolean (the `~` or the absolute spelling, as claude_browser_alias reads
+# its pin), keeps that profile off the proxy for good. Precedence: an external route wins, even over the
+# opt-out; then that profile switch; then CLAUDE_CODEX_PROXY=0; then an API key
+# or auth token (left alone, so no subscription routing); then unset, empty or
+# 1 routes when the executable exists and the health check passes. Returns 0,
+# or 2 when a helper is gone. Prints nothing and probes only when it has to.
 function claude_proxy_decide() {
 	emulate -L zsh;
-	local REPLY;
+	local REPLY dir=${1%/} key val rc;
+	local -aU keys;
 	(( $+functions[claude_proxy_probe] && $+functions[claude_proxy_external] )) || return 2;
 	if claude_proxy_external; then reply=(external $REPLY "${ANTHROPIC_BASE_URL-}"); return 0; fi;
+	# Anything but a clean true, false or unset (rc 1) fails closed, direct
+	# either way: a value that exists and is no boolean is profile-off (and
+	# claude-doctor calls the pin INVALID); git itself failing (no git, an
+	# unreadable config) is git-unreadable, since no value could be read.
+	if [[ -n $dir ]]; then
+		keys=("claude.${dir/#$HOME/~}.proxy" "claude.$dir.proxy");
+		for key in $keys; do
+			val="$(command git config --bool "$key" 2>/dev/null)"; rc=$?;
+			if [[ $val == false ]]; then reply=(direct profile-off ''); return 0; fi;
+			if (( rc >= 2 )); then
+				command git config --get "$key" >/dev/null 2>&1 && reply=(direct profile-off '') || reply=(direct git-unreadable '');
+				return 0;
+			fi;
+		done;
+	fi;
 	if [[ ${CLAUDE_CODEX_PROXY-} == 0 ]]; then reply=(direct opt-out ''); return 0; fi;
 	if [[ -n ${ANTHROPIC_API_KEY-}${ANTHROPIC_AUTH_TOKEN-} ]]; then reply=(direct credential-override ''); return 0; fi;
 	case ${CLAUDE_CODEX_PROXY-} in ''|1) ;; *) reply=(direct invalid-mode ''); return 0;; esac;
@@ -695,7 +723,7 @@ function claude_proxy_session() {
 	if [[ -z $route$reason ]]; then reply=('' unmarked-session ''); return 0; fi;
 	case $route/$reason in
 		routed/healthy) (( ours && ! ext ));;
-		direct/(opt-out|not-installed|missing-curl|unreachable|unexpected-health|credential-override|invalid-mode|helper-error)) [[ -z $url ]] && (( ! ext ));;
+		direct/(opt-out|profile-off|git-unreadable|not-installed|missing-curl|unreachable|unexpected-health|credential-override|invalid-mode|helper-error)) [[ -z $url ]] && (( ! ext ));;
 		external/external-(base-url|provider)) (( ext ));;
 		*) false;;
 	esac || { reply=('' state-mismatch ''); return 2; };
@@ -725,7 +753,8 @@ function claude_gpt_ready() {
 }
 
 # The one stderr line for a declined route, from the reason in claude_proxy_decide.
-# Prints nothing and returns 1 for healthy or an unknown reason.
+# Prints nothing and returns 1 for healthy, profile-off (a deliberate setting,
+# not a decline) or an unknown reason.
 function claude_proxy_notice() {
 	emulate -L zsh;
 	local why;
@@ -738,6 +767,7 @@ function claude_proxy_notice() {
 		credential-override) why='because an API key or auth token is set';;
 		invalid-mode) why='because CLAUDE_CODEX_PROXY is neither 0 nor 1';;
 		helper-error) why='because the routing helper failed';;
+		git-unreadable) why='because git config could not be read for the proxy pin';;
 		external-base-url) print -r -- 'claude: external base URL preserved; GPT routing is unverified in this session.'; return 0;;
 		external-provider) print -r -- 'claude: external provider preserved; GPT routing is unverified in this session.'; return 0;;
 		*) return 1;;
@@ -1148,14 +1178,17 @@ function claude-doctor() {
 	# when the session is one (never re-decided, so a recovered daemon does not
 	# rewrite history), else a prediction for the next launch here.
 	local -a reply;
-	local px_scope=next-launch px_ver px_state px_tail='' px_health='' px_bin="$HOME/.cargo/bin/claude-codex";
+	local px_scope=next-launch px_ver px_state px_tail='' px_health='' px_bin="$HOME/.cargo/bin/claude-codex" pxdir=$dir pxkey;
+	local -aU pxkeys;
+	[[ -n $bare ]] && pxdir=${CLAUDE_CONFIG_DIR:-$HOME/.claude};
 	if (( $+functions[claude_proxy_session] && $+functions[claude_proxy_decide] && $+functions[claude_proxy_probe] )); then
 		if [[ -n ${CLAUDE_CODEX_ROUTE-}${CLAUDE_CODEX_REASON-} ]]; then
 			px_scope=session; claude_proxy_session;
 		elif [[ -n ${CLAUDECODE-} ]]; then
 			px_scope=session; reply=('' unmarked-session '');
 		else
-			claude_proxy_decide || reply=(direct helper-error '');
+			# A bare launch runs in the inherited config dir, else the default.
+			claude_proxy_decide ${pxdir} || reply=(direct helper-error '');
 		fi;
 		if [[ $reply[1] == routed ]]; then
 			if [[ $px_scope == session ]]; then claude_proxy_probe; else REPLY=ok; fi;
@@ -1165,11 +1198,23 @@ function claude-doctor() {
 			case $reply[1]/$reply[2] in
 				routed/*) [[ $REPLY == ok ]] && px_tail='; GPT route ready, authentication untested' || px_tail='; GPT unavailable';;
 				direct/opt-out) px_tail='; Remote Control direct launch; GPT unavailable';;
+				direct/profile-off) px_tail='; profile kept off the proxy; GPT unavailable';;
 				direct/*) px_tail='; GPT unavailable';;
 				external/*) px_tail='; GPT route unverified';;
 				*) px_tail='; unverified (not launched by the claude wrapper, or its state disagrees); GPT unavailable';;
 			esac;
 		fi;
+		pxkeys=("claude.${pxdir/#$HOME/~}.proxy" "claude.$pxdir.proxy");
+		for pxkey in $pxkeys; do
+			command git config --bool "$pxkey" >/dev/null 2>&1;
+			if (( $? >= 2 )); then
+				if command git config --get "$pxkey" >/dev/null 2>&1; then
+					px_tail+="; INVALID pin ($pxkey is no boolean) — read as false, the profile stays off the proxy";
+				else
+					px_tail+="; git config unreadable for $pxkey — read as false, the profile stays off the proxy";
+				fi;
+			fi;
+		done;
 		print -r -- "proxy:   scope=$px_scope mode=${reply[1]:-unknown} reason=$reply[2]$px_health$px_tail";
 	else
 		print -r -- "proxy:   unknown: the routing helpers are not defined (see defined: above)";
@@ -3195,9 +3240,82 @@ function identity_expected() {
 	print -r -- "$expected";
 }
 
+# The program git is told to sign with in the format $1 (none: openpgp), read
+# the way git reads it: gpg.<format>.program, where gpg.program is a second
+# name for gpg.openpgp.program and for no other format, and of those two the
+# later one in config order wins. Prints nothing when none is set: git then
+# runs the format's own default (gpg, gpgsm, ssh-keygen) from PATH.
+function git_signing_program() {
+	emulate -L zsh;
+	local re="^gpg\\.${1:-openpgp}\\.program\$" last;
+	[[ ${1:-openpgp} == openpgp ]] && re='^gpg\.(openpgp\.)?program$';
+	last="$(command git config --get-regexp "$re" 2>/dev/null | command tail -n 1)";
+	[[ $last == *' '* ]] && print -r -- "${last#* }";
+	return 0;
+}
+
+# What the signing key is, as one word, for git-doctor and onepassword-doctor
+# (so they cannot disagree about whether a commit signs unattended): `literal`
+# (a key:: or ssh- public key) and `public` (a file holding a public half, a
+# selector), both with the private half wherever the signing program looks
+# for it (git-doctor names where), `unreadable` (a file this user cannot
+# read), `private-agent` (a private key on disk that the agent at
+# $SSH_AUTH_SOCK holds too), `private-loads` / `private-noload` (a private key
+# on disk, with and without the passphrase-free load), `none` (not an ssh
+# format, no key, no file). Args: gpg.format, user.signingkey and
+# git_signing_program's answer for that format (empty: ssh-keygen).
+# The order is ssh-keygen's own (measured, OpenSSH 10.3): given a .pub it
+# signs with the private key beside it (same path without .pub), and given
+# either it first asks the agent at $SSH_AUTH_SOCK, signing through it when it
+# holds the key and reading the file only when it does not. So under
+# ssh-keygen a .pub with its private key beside it is that private key, and a
+# private key is looked for in the agent before the load probe: the
+# fingerprint the signing ssh-keygen reads off the path git hands it, against
+# `ssh-add -l` (no ssh-add reads as no agent). Both run for a private key and
+# for nothing else, with the binary git will sign with: gpg.ssh.program when
+# that is an ssh-keygen (a Homebrew one first on PATH is another OpenSSH and
+# would answer for the wrong binary), else the one on PATH. A selector is
+# never probed.
+function git_signing_key_state() {
+	emulate -L zsh;
+	local fmt=$1 key=$2 prog=${3:-ssh-keygen} keyfile kfirst keygen=ssh-keygen priv fp;
+	[[ $fmt == ssh && -n $key ]] || { print -r -- none; return 0; };
+	[[ $key == (key::|ssh-)* ]] && { print -r -- literal; return 0; };
+	keyfile=${key/#\~/$HOME};
+	[[ -f $keyfile ]] || { print -r -- none; return 0; };
+	[[ -r $keyfile ]] || { print -r -- unreadable; return 0; };
+	priv=$keyfile;
+	kfirst="";
+	IFS= read -r kfirst <"$keyfile" 2>/dev/null;
+	if [[ $kfirst != -----BEGIN\ * ]]; then
+		priv=${keyfile%.pub};
+		if [[ ${prog:t} == ssh-keygen && $keyfile == *.pub && -f $priv && -r $priv ]]; then
+			kfirst="";
+			IFS= read -r kfirst <"$priv" 2>/dev/null;
+		fi;
+		[[ $kfirst == -----BEGIN\ * ]] || { print -r -- public; return 0; };
+	fi;
+	if [[ ${prog:t} == ssh-keygen ]]; then
+		keygen=${prog/#\~/$HOME};
+		if [[ -n $SSH_AUTH_SOCK ]]; then
+			fp="$(command "$keygen" -l -E sha256 -f "$keyfile" </dev/null 2>/dev/null)";
+			fp=${${=fp}[2]};
+			if [[ -n $fp ]] && command ssh-add -l -E sha256 2>/dev/null | command grep -qF -- " $fp "; then
+				print -r -- private-agent;
+				return 0;
+			fi;
+		fi;
+	fi;
+	if command "$keygen" -y -P '' -f "$priv" </dev/null >/dev/null 2>&1; then
+		print -r -- private-loads;
+	else
+		print -r -- private-noload;
+	fi;
+}
+
 function git-doctor() {
-	local origin acct name email src sign fmt key prog agent alias hostname idfile;
-	print -r -- "defined: $(defined_trace gh_account_for_cwd git_origin_slug identity_expected)";
+	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind kfrom kwait;
+	print -r -- "defined: $(defined_trace gh_account_for_cwd git_origin_slug identity_expected git_signing_program git_signing_key_state)";
 	print -r -- "cwd:     $PWD";
 	origin="$(command git config --get remote.origin.url 2>/dev/null)";
 	print -r -- "origin:  ${origin:-<none — not a git repo or no origin>}";
@@ -3220,17 +3338,38 @@ function git-doctor() {
 	fi;
 	# Signing: entirely machine-local (see .claude/rules/git-identity.md), so report what is on
 	# and whether the parts it points at exist.
-	sign="$(command git config --get commit.gpgsign 2>/dev/null)";
-	if [[ ${(L)sign} == true ]]; then
+	sign="$(command git config --type=bool --get commit.gpgsign 2>/dev/null)";
+	if [[ $sign == true ]]; then
 		fmt="$(command git config --get gpg.format 2>/dev/null)";
 		key="$(command git config --get user.signingkey 2>/dev/null)";
-		prog="$(command git config --get "gpg.${fmt:-openpgp}.program" 2>/dev/null)";
-		[[ -n $prog ]] || prog="$(command git config --get gpg.program 2>/dev/null)";
+		prog="$(git_signing_program "$fmt")";
 		print -r -- "signing: on (format ${fmt:-openpgp}), key ${key:-<user.signingkey NOT SET>}";
 		if [[ -n $key && $key == (\~|/)* && ! -e ${key/#\~/$HOME} ]]; then
 			print -r -- "         WARNING: signing key file ${key} does not exist";
 		fi;
-		if [[ -n $prog ]]; then
+		# Does the key sign with no app, agent or unlock? (git_signing_key_state)
+		kkind="$(git_signing_key_state "$fmt" "$key" "$prog")";
+		# A key with no private half on disk gets one from wherever the program
+		# git runs looks: op-ssh-sign asks the app and never reads
+		# $SSH_AUTH_SOCK, ssh-keygen asks the agent there and nothing else.
+		case ${${prog:-ssh-keygen}:t} in
+			op-ssh-sign*) kfrom="1Password, which op-ssh-sign asks to sign"; kwait="the app";;
+			ssh-keygen) kfrom="the agent at \$SSH_AUTH_SOCK"; kwait=that;;
+			*) kfrom="the signer or an agent"; kwait=that;;
+		esac;
+		case $kkind in
+			literal) print -r -- "key:     literal public key: the private half comes from $kfrom";;
+			public) print -r -- "key:     public half only (a selector): the private half comes from $kfrom, and signing waits while $kwait is locked";;
+			unreadable) print -r -- "key:     key file exists but this user cannot read it (mode or owner): an unattended commit fails";;
+			private-agent) print -r -- "key:     private key on disk, but the agent at \$SSH_AUTH_SOCK holds the same key and ssh-keygen asks it first: commits sign through that agent, not from the file, and wait while it is locked";;
+			private-loads) print -r -- "key:     private key on disk, loads with no passphrase: commits sign with no app, agent or unlock";;
+			private-noload) print -r -- "key:     private key on disk that does NOT load unattended (a passphrase, or a mode wider than 0600): an unattended commit fails or waits";;
+		esac;
+		if [[ $fmt != ssh && ${prog:t} == op-ssh-sign* ]]; then
+			print -r -- "signer:  $prog — MISMATCH: it makes ssh signatures only, and gpg.format here is ${fmt:-openpgp}, so git runs it as gpg and commits fail";
+		elif [[ $kkind == private-* && ${prog:t} == op-ssh-sign* ]]; then
+			print -r -- "signer:  $prog — MISMATCH: it signs only for a .pub selector or a literal key whose private half 1Password holds; an on-disk key needs gpg.ssh.program = ssh-keygen";
+		elif [[ -n $prog ]]; then
 			if [[ -x ${prog/#\~/$HOME} ]] || command -v "$prog" >/dev/null 2>&1; then
 				print -r -- "signer:  $prog";
 			else
@@ -3894,7 +4033,8 @@ function onepassword_cli_version() {
 #   2. ssh and git-over-ssh -> the SSH agent socket named by ~/.ssh/config's
 #      IdentityAgent (on macOS inside the app's group container; on Linux
 #      ~/.1password/agent.sock);
-#   3. op-ssh-sign, the commit signer -> its own connection to the app.
+#   3. op-ssh-sign, the commit signer on a machine with no on-disk signing
+#      key -> its own connection to the app.
 #
 # (3) is the one that catches people out. Verified on this machine:
 # op-ssh-sign signs with SSH_AUTH_SOCK unset, at the launchd default, and
@@ -3912,8 +4052,10 @@ function onepassword_cli_version() {
 # .claude/skills/onepassword/ in the dotfiles source holds the long form.
 function onepassword-doctor() {
 	emulate -L zsh;
-	local bin app cli stamp sop sapp idagent keys routed;
-	print -r -- "defined: $(defined_trace onepassword_stamp_file onepassword_app_version onepassword_cli_version bin_trace)";
+	local bin app cli stamp sop sapp idagent keys routed sprog sstate ssign sfmt skey skind signbin;
+	# The app's signer lives at an absolute path; ONEPASSWORD_OP_SSH_SIGN lets a test point at its own.
+	signbin=${ONEPASSWORD_OP_SSH_SIGN:-/Applications/1Password.app/Contents/MacOS/op-ssh-sign};
+	print -r -- "defined: $(defined_trace onepassword_stamp_file onepassword_app_version onepassword_cli_version bin_trace git_signing_program git_signing_key_state)";
 	print -r -- "binary:  $(bin="$(whence -p op)" && bin_trace "$bin" || print -r -- 'NOT FOUND on PATH — install the 1password-cli cask')";
 	app="$(onepassword_app_version)";
 	if [[ -n $app ]]; then
@@ -3959,8 +4101,38 @@ function onepassword-doctor() {
 		fi;
 	fi;
 	# Connection 3. Existence only: running it would ask 1Password to sign.
-	if [[ -x /Applications/1Password.app/Contents/MacOS/op-ssh-sign ]]; then
-		print -r -- "signer:  /Applications/1Password.app/Contents/MacOS/op-ssh-sign (present — git-doctor says whether git is pointed at it)";
+	if [[ -x $signbin ]]; then
+		# What git here signs with decides whether a locked app stops a commit; only
+		# a private key on disk that loads takes the app out of the path (the verdict
+		# git-doctor's key: line gives). The same reads git-doctor makes, in the
+		# same order: with signing off the key is not looked at, nor any agent.
+		ssign="$(command git config --type=bool --get commit.gpgsign 2>/dev/null)";
+		if [[ $ssign == true ]]; then
+			sfmt="$(command git config --get gpg.format 2>/dev/null)";
+			skey="$(command git config --get user.signingkey 2>/dev/null)";
+			sprog="$(git_signing_program "$sfmt")";
+			skind="$(git_signing_key_state "$sfmt" "$skey" "$sprog")";
+		fi;
+		if [[ $ssign != true ]]; then
+			sstate="commit.gpgsign is not on here, so no commit signs through it";
+		elif [[ $sfmt != ssh && ${sprog:t} == op-ssh-sign* ]]; then
+			sstate="git here names it as the ${sfmt:-openpgp} program, and it makes ssh signatures only: git-doctor says MISMATCH";
+		elif [[ $skind == private-* && ${sprog:t} == op-ssh-sign* ]]; then
+			sstate="git here points it at an on-disk key it cannot sign with: git-doctor says MISMATCH";
+		elif [[ ${sprog:t} == op-ssh-sign* ]]; then
+			sstate="git here signs through it, so a commit waits while the app is locked";
+		elif [[ $sfmt != ssh ]]; then
+			sstate="git here signs in the ${sfmt:-openpgp} format${sprog:+ with $sprog}, not through it";
+		elif [[ $skind == private-loads ]]; then
+			sstate="git here signs with ${sprog:-ssh-keygen} instead, so a locked app does not stop a commit";
+		elif [[ $skind == private-agent ]]; then
+			sstate="git here signs with ${sprog:-ssh-keygen}, but the agent at \$SSH_AUTH_SOCK holds the signing key and is asked first, so a locked app stops a commit if that agent is 1Password's";
+		elif [[ -z $sprog ]]; then
+			sstate="git here names no gpg.ssh.program: git-doctor says what signs";
+		else
+			sstate="git here signs with $sprog, but its key is not a private key on disk that loads unattended (git-doctor's key: line says what it is), so a locked app can still stop a commit";
+		fi;
+		print -r -- "signer:  $signbin (present; $sstate)";
 	elif [[ "$(command uname 2>/dev/null)" == Darwin ]]; then
 		print -r -- "signer:  op-ssh-sign NOT FOUND in the app bundle — SSH signing cannot work here";
 	else

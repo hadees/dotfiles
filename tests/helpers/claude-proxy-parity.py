@@ -918,8 +918,12 @@ class Live:
         return e
 
     def decision(self, route):
-        """What the wrapper decides for a launch in this environment: 'routed healthy', 'direct opt-out', ..."""
-        cp = subprocess.run([ZSH, "-c", 'source "$1" && { typeset -a reply; claude_proxy_decide; print -r -- "$reply[1] $reply[2]"; }',
+        """What the wrapper decides for a launch in this environment: 'routed healthy', 'direct opt-out', ...
+
+        It hands the decision the directory claude() would: the resolved profile, else
+        CLAUDE_CONFIG_DIR, else ~/.claude, so a profile kept off the proxy reads 'direct profile-off'."""
+        cp = subprocess.run([ZSH, "-c", 'source "$1" && { typeset -a reply; local d; d="$(claude_profile_dir)" || d=; '
+                             'claude_proxy_decide ${d:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}; print -r -- "$reply[1] $reply[2]"; }',
                              "zsh", self.functions], env=self.env(route), capture_output=True, text=True, timeout=30)
         return cp.stdout.strip() or "no answer: " + cp.stderr.strip()[-200:]
 
@@ -1311,6 +1315,8 @@ def cmd_live(args):
         skip = "port %d is occupied; the operator must stop that listener (the wrapper routes only to %d)" % (PROXY_PORT, PROXY_PORT)
     elif not versions["claude"]:
         skip = "cannot read the claude version"
+    elif live.decision("routed") == "direct profile-off":
+        skip = "this profile is kept off the proxy (claude.<dir>.proxy is false), so no routed run is possible here; run it from a profile that routes"
     elif live.decision("direct") != "direct opt-out":
         skip = "the wrapper does not honour CLAUDE_CODEX_PROXY=0 (%s)" % live.decision("direct")
     elif live.decision("routed") != "direct unreachable":

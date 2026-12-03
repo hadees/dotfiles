@@ -468,6 +468,33 @@ for c in cases:
   [ "${lines[0]}" = "13 []" ]
 }
 
+@test "live: the wrapper's decision follows the profile's claude.<dir>.proxy, so a profile kept off the proxy is not predicted routed" {
+  command -v zsh >/dev/null || skip "zsh not installed"
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME"
+  export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1
+  cd "$BATS_TEST_TMPDIR"
+  : > "$GIT_CONFIG_GLOBAL"
+  decide='
+live = m.Live.__new__(m.Live)
+live.functions = "'"$DOTFUNCTIONS"'"
+live.bindir = "'"$BATS_TEST_TMPDIR"'"
+print(live.decision("routed"))
+'
+  # No pin: the empty home has no proxy installed.
+  run "$PY" "$BATS_TEST_TMPDIR/withm.py" "$HELPER" "$decide"
+  [ "$output" = "direct not-installed" ]
+  # The default directory when no profile resolves, then a mapped profile.
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude.proxy' false
+  run "$PY" "$BATS_TEST_TMPDIR/withm.py" "$HELPER" "$decide"
+  [ "$output" = "direct profile-off" ]
+  git config --file "$GIT_CONFIG_GLOBAL" --unset 'claude.~/.claude.proxy'
+  git config --file "$GIT_CONFIG_GLOBAL" claude.profile.default '~/.claude-x'
+  git config --file "$GIT_CONFIG_GLOBAL" 'claude.~/.claude-x.proxy' false
+  run "$PY" "$BATS_TEST_TMPDIR/withm.py" "$HELPER" "$decide"
+  [ "$output" = "direct profile-off" ]
+}
+
 @test "live: the route-mode cases fail, case by case, against a wrapper that does not route" {
   command -v zsh >/dev/null || skip "zsh not installed"
   printf 'claude() { echo nothing; }\nclaude_gpt_ready() { echo GPT_ROUTE_READY; }\n' > "$BATS_TEST_TMPDIR/fake-functions"
