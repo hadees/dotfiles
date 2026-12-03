@@ -23,8 +23,9 @@ signer. Each machine opts in via untracked files:
   passphrase, mode 0600, one per account, in no repository and no vault,
   registered on GitHub as a Signing Key and never as an authentication key,
   its public half one more line in the overlay's signers fragment with
-  `namespaces="git"`. Nothing in the path is an app, an agent or a lock, so a
-  commit never waits on an unlock.
+  `namespaces="git"`. Nothing in that path is an app, an agent or a lock, so a
+  commit never waits on an unlock (`git-doctor`'s `key:` line says whether this
+  machine is on it).
 - Why: 1Password signs only while unlocked and locks with the Mac, and on
   2026-12-02 that stopped four unattended workers at `git commit` with the
   auto-lock already at its maximum.
@@ -37,8 +38,9 @@ signer. Each machine opts in via untracked files:
   git's last include wins and the other overlay's file may be on the other
   branch.
 - `~/.ssh/config` points `IdentityAgent` at the 1Password agent socket; the
-  keys `git-ssh-pinned` selects stay in 1Password and never touch disk, and
-  their `.pub` files are just selectors. Signing keys never authenticate.
+  authentication keys `git-ssh-pinned` selects stay in 1Password and never
+  touch disk, and their `.pub` files are just selectors. Signing keys never
+  authenticate.
 - Retiring a key: delete it on the account, add `valid-before="YYYYMMDD"` to
   its fragment line, remove the files, `dotfiles`. GitHub keeps commits it
   already verified as verified.

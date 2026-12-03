@@ -7,8 +7,8 @@ paths:
 # 1Password
 
 1Password is load-bearing in three unrelated places — it holds the SSH keys,
-it signs commits on a machine with no on-disk signing key
-(`git-identity.md`), and it is where `~/.extra`'s secrets come from at
+it signs commits on a machine without an on-disk signing key
+(`git-identity.md`; `git-doctor`'s `key:` line says which this is), and it is where `~/.extra`'s secrets come from at
 apply time — over **three connections that fail independently**:
 
 1. the `op` CLI → the desktop app via `~/.config/op/op-daemon.sock`, gated by

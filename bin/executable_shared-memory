@@ -59,6 +59,10 @@ hook)
   # `hook tool` runs on every Bash call, so a payload that holds none of the
   # strings python could match (the SIGNING and CONNECT lists below, the
   # Claude in Chrome name, the WebFetch tool, and the peer, mail, gh and workboard commands) never starts python.
+  # The strings match any Bash output, not only a failure: a command that
+  # prints a doc quoting one (the signing strings are quoted in the
+  # commit-signing topic and its rules) also starts python and adds the
+  # topic, once per session through the told file.
   # Keep these in step with them.
   if [ "$2" = tool ]; then
     case "$payload" in
