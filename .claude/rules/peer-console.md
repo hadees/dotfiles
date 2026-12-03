@@ -152,7 +152,9 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   exists.
 - **What it misses**: a reworded command; a command with a lone escaped or quoted separator
   (`find … -exec rm {} \;`), read as a chain, so it records no argv digest;
-  a trailing `# comment` and a lone quoted `'|'`, which change the words `run` compares; and a refusal by a hook or a `deny` rule, for
+  a trailing `# comment` and a lone quoted `'|'`, which change the words `run` compares;
+  a word the shell expands (`~`, `$VAR`, a glob, `$(…)`), hashed as typed by the hook
+  but expanded before `run` sees it; and a refusal by a hook or a `deny` rule, for
   which the event never runs (https://code.claude.com/docs/en/hooks says so). Those rest on
   `denyguard` reading the `peer-console` call and on the rule text.
 - **Tell that it broke**: the payload's field renamed in a later Claude Code leaves

@@ -72,12 +72,9 @@ cmd_banner() {
   exit 0
 }
 
-# hook denied: for a PermissionDenied hook. Appends to refused.tsv the digest of the refused
-# Bash command, of its argv up to the first shell operator, and of the same for what follows
-# the `--` of a peer-console run or stage, found as `parse` finds it; a command holding a
-# command separator (`;`, `&`, `&&`, `||`, a newline) records no argv digest, as the denial
-# may be of any part. Rows older than 14 days dropped. No command text is stored. Prints
-# nothing, exits 0 whatever happens.
+# hook denied: for a PermissionDenied hook. Records digests of the refused Bash command in
+# refused.tsv; which digests, and what the net misses, is "The refused-command net" in
+# .claude/rules/peer-console.md. No command text is stored. Prints nothing, exits 0 always.
 cmd_hook() {
   [ "${1:-}" = denied ] && command -v python3 >/dev/null 2>&1 || exit 0
   python3 -I -c '

@@ -809,6 +809,12 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   [[ "$output" != *"why=refused-before"* ]] || { echo "a command nobody refused was blocked"; false; }
 }
 
+@test "hook denied: a word the shell expands is a known miss: the hook hashes it as typed, run sees it expanded" {
+  hook_denied Bash session-lead 'ls $HOME/code'
+  run peer-console run --timeout 1 -- ls "$HOME/code"
+  [[ "$output" != *"why=refused-before"* ]] || { echo "the miss closed: update the rule's What it misses"; false; }
+}
+
 @test "hook denied: a refusal cut at a command separator records no argv digest of the left side" {
   hook_denied Bash session-lead 'git status && git push --force'
   hook_denied Bash session-lead 'cd /tmp; rm -rf build'
