@@ -500,9 +500,9 @@ agent_stub() {
 
 @test "git-doctor: an empty user with a password, or a token as the user, never prints the token" {
   local u
-  # `:password@host` (empty user), then a token where the login goes: with an
-  # underscore (ghp_ and the rest), with a github_pat_ prefix, and one with no
-  # underscore that is longer than any login (41 characters).
+  # `:password@host` (empty user), then a token where the login goes: with a
+  # ghp_ prefix, with a github_pat_ prefix, and one with no prefix that is
+  # longer than any login (41 characters).
   for u in ":fake-token-0000" "ghp_fake0000" "github_pat_fake0000" "$(printf 'f%.0s' {1..41})"; do
     make_repo "https://${u}@""github.com/octo-personal/some-repo.git"
     doctor_in "$REPO"
@@ -540,4 +540,113 @@ agent_stub() {
   [ "$status" -eq 0 ]
   [[ "$output" != *"rewrite:"* ]]
   [[ "$output" != *"via:"* ]]
+}
+
+@test "git-doctor: no credential form in origin, a rewrite base or a pushurl is ever printed" {
+  # Every fake secret, and each side of a raw `@` or `:` inside one, carries
+  # the marker zzfake; the login never does. The host is joined at run time so
+  # no user@host literal sits in the file.
+  local host="@""github.com/" repo="octo-personal/some-repo.git" form
+  local -a forms=(
+    "some-acct:zzfake1"                 # user:password
+    ":zzfake1"                          # empty user
+    "some-acct:zzfake1@zzfake2"         # raw @ in the password
+    "some-acct:zzfake1@zzfake2@zzfake3"
+    "some-acct:zzfake1:zzfake2"         # raw : in the password
+    "some-acct@zzfake1:zzfake2"         # raw @ before the colon
+    "some-acct:zzfake1%40zzfake2"       # percent-encoded @
+    "some-acct:zzfake1/zzfake2"         # raw / ? or # in the password: git's
+    "some-acct:zzfake1?zzfake2"         # host ends there, the password does not
+    "some-acct:zzfake1#zzfake2"
+    "ghp_zzfake1" "gho_zzfake1" "ghu_zzfake1" "ghs_zzfake1" "ghr_zzfake1"
+    "github_pat_zzfake1"
+    "zzfake$(printf 'z%.0s' {1..34})"   # 40 characters, no known prefix
+  )
+  for form in "${forms[@]}"; do
+    # As the origin itself.
+    make_repo "https://${form}${host}${repo}"
+    doctor_in "$REPO"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *zzfake* ]]
+    [[ "$output" == *"origin:  https://"*"github.com/${repo}"* ]]
+    # As a rewrite base.
+    git config --file "$GIT_CONFIG_GLOBAL" "url.https://${form}${host}.insteadOf" 'git@github-personal:'
+    make_repo "git@github-personal:${repo}"
+    doctor_in "$REPO"
+    git config --file "$GIT_CONFIG_GLOBAL" --unset-all "url.https://${form}${host}.insteadOf"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *zzfake* ]]
+    [[ "$output" == *"rewrite: https://"*"github.com/${repo}"* ]]
+    # As a pushurl beside a fetch URL with no credential.
+    make_repo "https://github.com/${repo}"
+    git -C "$REPO" config remote.origin.pushurl "https://${form}${host}${repo}"
+    doctor_in "$REPO"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *zzfake* ]]
+    [[ "$output" == *$'\nvia:     push\n'* ]]
+  done
+}
+
+@test "git-doctor: a raw @ in a URL password ends the user where git ends it" {
+  local host="@""github.com/" repo="octo-personal/some-repo.git"
+  make_repo "https://some-acct:zzfake1@zzfake2${host}${repo}"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *zzfake* ]]
+  [[ "$output" == *"origin:  https://some-acct${host}${repo}"* ]]
+  [[ "$output" == *"https:   the URL carries its own credential (user 'some-acct'), so git does not ask the credential helper"* ]]
+  # A raw / ends the host for git, so no credential path is claimed.
+  make_repo "https://some-acct:zzfake1/zzfake2${host}${repo}"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *zzfake* ]]
+  [[ "$output" == *"origin:  https://some-acct${host}${repo}"* ]]
+  [[ "$output" == *"https:   git ends the host at the first '/', '?' or '#', and in this URL one comes before the '@' (a raw one in the password): percent-encode it"* ]]
+  [[ "$output" != *"credential helper"* ]]
+}
+
+@test "git-doctor: an @ in the path is not a user, and a port is not a password" {
+  # Joined at run time: a name, an @ and a dotted word in a tracked file is an
+  # email address to tests/no-secrets.bats.
+  make_repo "https://github.com/octo-personal/some-repo@""v1.git"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"origin:  https://github.com/octo-personal/some-repo@""v1.git"* ]]
+  [[ "$output" == *"https:   pushes authenticate via credential helper as 'personal-acct'"* ]]
+  make_repo "https://example.test:8443/octo-personal/some-repo@""v1.git"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"origin:  https://example.test:8443/octo-personal/some-repo@""v1.git"* ]]
+}
+
+@test "git-doctor: fetch and push that differ only by a password are traced separately" {
+  local host="@""github.com/" repo="octo-personal/some-repo.git"
+  local own="the URL carries its own credential (user 'some-acct'), so git does not ask the credential helper"
+  # The password is on the push URL only.
+  make_repo "https://some-acct${host}${repo}"
+  git -C "$REPO" config remote.origin.pushurl "https://some-acct:zzfake1${host}${repo}"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *zzfake* ]]
+  [[ "$output" == *$'\nvia:     fetch\nhttps:   fetches authenticate via credential helper as \'some-acct\''* ]]
+  [[ "$output" == *$'\nvia:     push\nhttps:   '"$own"* ]]
+  # And on the fetch URL only.
+  make_repo "https://some-acct:zzfake1${host}${repo}"
+  git -C "$REPO" config remote.origin.pushurl "https://some-acct${host}${repo}"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *zzfake* ]]
+  [[ "$output" == *$'\nvia:     fetch\nhttps:   '"$own"* ]]
+  [[ "$output" == *$'\nvia:     push\nhttps:   pushes authenticate via credential helper as \'some-acct\''* ]]
+}
+
+@test "git-doctor: a login with an underscore, or of 39 characters, prints as itself" {
+  local host="@""github.com/" repo="octo-personal/some-repo.git" u
+  for u in "some_acct" "$(printf 'a%.0s' {1..39})"; do
+    make_repo "https://${u}${host}${repo}"
+    doctor_in "$REPO"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"origin:  https://${u}${host}${repo}"* ]]
+    [[ "$output" == *"https:   pushes authenticate via credential helper as '${u}'"* ]]
+  done
 }
