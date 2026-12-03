@@ -295,10 +295,11 @@ function gh_account_for_cwd() {
 # pins are recorded lowercase. Prints nothing and returns 1 for a local path
 # or no origin. The host is deliberately not consulted: an ssh host alias is a
 # supported remote shape and says nothing about the real host, so routing is by
-# owner name.
+# owner name. With an argument, the slug of that URL instead of the origin's
+# (git-doctor traces a rewritten or push URL, whose owner can be another).
 function git_origin_slug() {
-	local url slug;
-	url="$(command git config --get remote.origin.url 2>/dev/null)";
+	local url=${1-} slug;
+	[[ -n $url ]] || url="$(command git config --get remote.origin.url 2>/dev/null)";
 	[[ -n $url ]] || return 1;
 	url=${url%/};
 	url=${url%.git};
@@ -3314,7 +3315,7 @@ function git_signing_key_state() {
 }
 
 function git-doctor() {
-	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind kfrom kwait ofirst eff pushurl xurl xuser xauth xverb sshslug sshcfg rw u urest uauth uuser upass;
+	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind kfrom kwait ofirst eff pushurl xurl xuser xauth xverb xslug xacct sshcfg rw u urest uauth uuser upass;
 	local -a xlist xpw xkind=(fetch push);
 	print -r -- "defined: $(defined_trace gh_account_for_cwd git_origin_slug identity_expected git_signing_program git_signing_key_state)";
 	print -r -- "cwd:     $PWD";
@@ -3462,6 +3463,12 @@ function git-doctor() {
 		# or `#` belongs to the path, not to a user.
 		xauth="";
 		[[ $xurl == https://* ]] && xauth=${${xurl#https://}%%[/?#]*};
+		# The account and key are those of the owner in THIS URL: git-ssh-pinned
+		# reads the owner from the path git hands it, and git matches
+		# credential.<url>.username against the URL it connects to. A push URL or
+		# a rewrite can name another owner than the origin does (a fork).
+		xslug="$(git_origin_slug "$xurl")"; xacct="";
+		[[ $xslug == ?*/* ]] && xacct="$(command git config --get "credential.https://github.com/${xslug%%/*}.username" 2>/dev/null)";
 		if [[ -n $xurl && $xurl == ssh://* ]]; then
 			sshhost=${xurl#ssh://}; sshhost=${sshhost%%/*}; sshhost=${sshhost#*@}; sshhost=${sshhost%%:*};
 		elif [[ -n $xurl && $xurl != *://* && $xurl == *:* ]]; then
@@ -3469,16 +3476,15 @@ function git-doctor() {
 		fi;
 		if [[ ${(L)sshhost} == (github.com|ssh.github.com) && $sshcmd == *git-ssh-pinned* ]]; then
 			sshvia="git@$sshhost via git-ssh-pinned ->";
-			if [[ -z $acct ]]; then
+			if [[ -z $xacct ]]; then
 				print -r -- "ssh:     $sshvia owner unpinned; the agent picks the key";
 			else
-				sshslug="$(git_origin_slug)";
 				sshkey=""; key="";
-				[[ -n $sshslug ]] && sshkey="$(command git config --type=path --get "identity.$sshslug.sshkey" 2>/dev/null)";
-				[[ -n $sshkey ]] && key="identity.$sshslug.sshkey (per-repo pin)";
-				[[ -n $sshkey ]] || { sshkey="$(command git config --type=path --get "identity.$acct.sshkey" 2>/dev/null)"; key="identity.$acct.sshkey"; };
+				[[ -n $xslug ]] && sshkey="$(command git config --type=path --get "identity.$xslug.sshkey" 2>/dev/null)";
+				[[ -n $sshkey ]] && key="identity.$xslug.sshkey (per-repo pin)";
+				[[ -n $sshkey ]] || { sshkey="$(command git config --type=path --get "identity.$xacct.sshkey" 2>/dev/null)"; key="identity.$xacct.sshkey"; };
 				if [[ -z $sshkey ]]; then
-					print -r -- "ssh:     $sshvia no identity.$acct.sshkey declared for '$acct'; the agent picks the key (declare it in the overlay)";
+					print -r -- "ssh:     $sshvia no identity.$xacct.sshkey declared for '$xacct'; the agent picks the key (declare it in the overlay)";
 				elif [[ ! -e $sshkey ]]; then
 					sshkey=${sshkey/#$HOME/\~};
 					print -r -- "ssh:     $sshvia key $sshkey ($key) — WARNING: file does not exist; ssh will offer nothing";
@@ -3499,7 +3505,7 @@ function git-doctor() {
 			fi;
 		elif [[ ${xauth##*@} == github.com ]]; then
 			# git hands the helper the URL's user when it has one, else the owner pin.
-			xuser=${acct:-<active gh account>};
+			xuser=${xacct:-<active gh account>};
 			[[ $xauth == *@* ]] && xuser=${xauth%%@*};
 			# A password in the URL itself means git never asks the helper.
 			xverb=pushes; (( ${#xlist} > 1 && xi == 1 )) && xverb=fetches;

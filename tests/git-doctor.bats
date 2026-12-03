@@ -650,3 +650,55 @@ agent_stub() {
     [[ "$output" == *"https:   pushes authenticate via credential helper as '${u}'"* ]]
   done
 }
+
+@test "git-doctor: a URL under another owner is traced with that owner's account and key" {
+  local pinned='ssh:     git@github.com via git-ssh-pinned ->'
+  git config --file "$GIT_CONFIG_GLOBAL" credential.https://github.com/octo-other.username other-acct
+  git config --file "$GIT_CONFIG_GLOBAL" core.sshCommand '$HOME/bin/git-ssh-pinned'
+  mkdir -p "$HOME/bin" "$HOME/.ssh"
+  cp "$BATS_TEST_DIRNAME/../bin/executable_git-ssh-pinned" "$HOME/bin/git-ssh-pinned"; chmod +x "$HOME/bin/git-ssh-pinned"
+  : > "$HOME/.ssh/id_personal.pub"; : > "$HOME/.ssh/id_other.pub"; : > "$HOME/.ssh/id_side.pub"
+  git config --file "$GIT_CONFIG_GLOBAL" identity.personal-acct.sshkey '~/.ssh/id_personal.pub'
+  git config --file "$GIT_CONFIG_GLOBAL" identity.other-acct.sshkey '~/.ssh/id_other.pub'
+
+  # Fetch over https from one owner, push over ssh to another (a fork): each
+  # trace names the account of the owner in its own URL, as git-ssh-pinned and
+  # git's credential.<url>.username lookup do. The account line stays origin's.
+  make_repo 'https://github.com/octo-other/some-repo.git'
+  git -C "$REPO" config remote.origin.pushurl 'git@github.com:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"account: other-acct"* ]]
+  [[ "$output" == *$'\nvia:     fetch\nhttps:   fetches authenticate via credential helper as \'other-acct\''* ]]
+  [[ "$output" == *$'\nvia:     push\n'"$pinned key ~/.ssh/id_personal.pub (identity.personal-acct.sshkey), IdentitiesOnly"* ]]
+
+  # The other way round.
+  make_repo 'git@github.com:octo-personal/some-repo.git'
+  git -C "$REPO" config remote.origin.pushurl 'https://github.com/octo-other/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"account: personal-acct"* ]]
+  [[ "$output" == *$'\nvia:     fetch\n'"$pinned key ~/.ssh/id_personal.pub (identity.personal-acct.sshkey), IdentitiesOnly"* ]]
+  [[ "$output" == *$'\nvia:     push\nhttps:   pushes authenticate via credential helper as \'other-acct\''* ]]
+
+  # An insteadOf rewrite that changes the owner, with no separate push URL.
+  git config --file "$GIT_CONFIG_GLOBAL" 'url.https://github.com/octo-other/.insteadOf' 'git@github-personal:octo-personal/'
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  git config --file "$GIT_CONFIG_GLOBAL" --unset-all 'url.https://github.com/octo-other/.insteadOf'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"account: personal-acct"* ]]
+  [[ "$output" == *"https:   pushes authenticate via credential helper as 'other-acct'"* ]]
+
+  # A per-repo key pin is read under the slug of the URL traced, and an
+  # unpinned owner on the push side is said to be unpinned.
+  git config --file "$GIT_CONFIG_GLOBAL" identity.octo-other/fork.sshkey '~/.ssh/id_side.pub'
+  make_repo 'git@github.com:octo-personal/some-repo.git'
+  git -C "$REPO" config remote.origin.pushurl 'git@github.com:octo-other/fork.git'
+  doctor_in "$REPO"
+  [[ "$output" == *$'\nvia:     push\n'"$pinned key ~/.ssh/id_side.pub (identity.octo-other/fork.sshkey (per-repo pin)), IdentitiesOnly"* ]]
+  git -C "$REPO" config remote.origin.pushurl 'git@github.com:someone-else/fork.git'
+  doctor_in "$REPO"
+  [[ "$output" == *$'\nvia:     fetch\n'"$pinned key ~/.ssh/id_personal.pub"* ]]
+  [[ "$output" == *$'\nvia:     push\n'"$pinned owner unpinned; the agent picks the key"* ]]
+}
