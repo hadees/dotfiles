@@ -149,6 +149,10 @@ summarised away.
   plugin-prefixed) as the skill;
 - `peer-lifetime` when the Bash command runs `claude-peer start`, `stop`, or
   `log claim|note|done` (`PEER_COMMAND`; `slots` and `log show` add nothing);
+- `seeing-another-pane` when the Bash command runs `peer-console` in any
+  position (`CONSOLE_COMMAND`), so a session's or subagent's first use of the
+  Console tool brings the bullet about it; `pane-read` and a word that merely
+  contains `peer-console` add nothing.
 - `web-fetching` when the tool is exactly `WebFetch`, whatever the result, so a
   session's or subagent's first WebFetch brings the fallback rule.
 - `session-mail` when the tool is `SendMessage` or starts `mcp__postbox__`, or
