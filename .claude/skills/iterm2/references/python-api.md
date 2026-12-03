@@ -246,6 +246,12 @@ binary has nothing to check, so they are not in the manifest):
   line breaks a copy would not; approving a URL-load prompt after the script
   gave up waiting no longer loads the URL.
 
+3.7.8: tab groups nest one level deep. `Window.async_create_tab_group(name,
+tabs, color=None, parent=None)` takes the parent (source at tag v3.7.9;
+`create_tab_group` is only the RPC name), and a `TabGroup` has
+`parent_group_id` and `async_set_parent` (the package is not in the bundle); see "Nested tab
+groups" in `session-status.md`.
+
 ## LocalWriteOnlyProfile
 
 The way to restyle one session without editing the profile every other
