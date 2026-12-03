@@ -7,7 +7,8 @@ paths:
 # 1Password
 
 1Password is load-bearing in three unrelated places — it holds the SSH keys,
-it signs every commit, and it is where `~/.extra`'s secrets come from at
+it signs commits on a machine without an on-disk signing key
+(`git-identity.md`; `git-doctor`'s `key:` line says which this is), and it is where `~/.extra`'s secrets come from at
 apply time — over **three connections that fail independently**:
 
 1. the `op` CLI → the desktop app via `~/.config/op/op-daemon.sock`, gated by
@@ -33,7 +34,8 @@ is inside `op-ssh-sign` (Rust's `read_exact` error) and means the app's reply
 came up short — locked, approval unanswered, or restarting. It clears on
 unlock/approve + retry with **no config change**, which is itself the proof
 that nothing is misconfigured. Never respond by committing unsigned or
-turning `commit.gpgsign` off.
+turning `commit.gpgsign` off. That failure belongs to the 1Password signer
+only: an on-disk signing key has no app to wait on.
 
 `onepassword-doctor` reports all three channels separately (`ssh -G` for the
 `IdentityAgent`, `$SSH_AUTH_SOCK` on its own line), whether `~/.extra`

@@ -49,7 +49,9 @@ renaming a fixture fragment and asserting the answer flips.
 Signing keys are never copied to a machine to make this work: the shared
 workstations sign and authenticate through an ssh agent **forwarded** from the
 mac (`ForwardAgent yes`, scoped to those hosts in the work fragment), so the
-private half stays in 1Password. See `git-identity.md`.
+private half stays in 1Password. A mac's on-disk signing key is generated on
+that mac and copied nowhere; its public half is one more line in the same
+per-overlay fragment. See `git-identity.md`.
 
 A third target is composed the same way and for the same reason, iTerm2's
 preferences, but by merge rather than by include or concatenation, because

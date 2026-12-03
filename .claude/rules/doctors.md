@@ -17,14 +17,16 @@ while git's own credential match is case-sensitive, so a remote spelled with
 capitals still needs that spelling as well),
 and `git-doctor` covers git itself: the commit identity the include chain
 selected and which file supplied it, signing config and whether its
-key/signer exist, the origin's SSH alias resolution, https credential
+key/signer exist and, for an SSH key, whether it is a private key on disk that
+loads unattended (`key:`), the origin's SSH alias resolution, https credential
 routing. Each wrapper's doctor also prints a `binary:` line — which
 executable will run, a version-manager shim followed to the install it
 selects for the cwd (or "not installed under the selected node"), and the
 version read off the install without executing it (npm `package.json`,
 cask/native path segment). `doctor` runs them all (git, gh, claude,
 wrangler, hermes, tailnet, worktabs, postbox, remote-mcp, workboard, workset,
-onepassword, iterm2 — the last two
+onepassword (its `signer:` line says whether git in the cwd signs through
+1Password), iterm2 — the last two
 are not per-repo, but 1Password is what signing and `~/.extra` rest on and
 iTerm2 is the terminal the rest run inside, so their failures arrive
 disguised as per-repo ones). Every doctor also opens with a `defined:` line — are
