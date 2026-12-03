@@ -287,7 +287,7 @@ rule first.
 | `claude-peer-restore` | the entry record, the restored-pane check, the tab's Lead check |
 | `claude-peer-look` | the sleeper's motion: its timer, and `look` with its trigger and lock |
 | `claude-peer-caduceus` | the Hermes pane's figure and glint, read from the installed Hermes |
-| `claude-peer-bar` | the bar (Lead, Ideas, PRs[, Hermes]); the jobs record; the queue; the Ideas pane's launch, cap, guardrails and clock |
+| `claude-peer-bar` | the bar (Lead, Ideas, Console, PRs[, Hermes]); the jobs record; the queue; the Ideas pane's launch, cap, guardrails and clock |
 | `claude-peer-ideas` | the Ideas pane's list and pick, `queue shape`, `ideas similar` |
 | `claude-tab` | `claude-tab` list, attention, next, focus, save, restore; `tabname` |
 | `claude-tab-panel` | the needs-you list: its kinds, the tick, the server, the page |

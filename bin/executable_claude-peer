@@ -14,7 +14,7 @@
 #
 # Two more Workgroups, not extra peers on the builtin Claude Code one: peers
 # spawn eagerly when a workgroup is entered, and the builtin is entered on
-# every claude job. `Claude Peers` is Lead, the Ideas pane (slot ideas) and the PRs viewer;
+# every claude job. `Claude Peers` is Lead, the Ideas pane (slot ideas), the Console and the PRs viewer;
 # the Ideas pane waits (below), so entering it on every claude job costs a
 # blocked shell, not a Claude. `Claude Peers + Hermes` is the same plus a Hermes
 # pane, a twin because a pane cannot remove itself from a workgroup: where no
@@ -133,6 +133,10 @@
 #                            repository or worktree needed
 #   agents                   the removed Agents pane: one line and a plain shell,
 #                            for a tab opened on an installed older definition
+#   console                  the Console pane: peer-console's `pane` (the Console
+#                            where the Lead stands), else one line and a plain
+#                            shell. No slot, claim or worktree; takes no argument
+#                            (CLAUDE_PEER_CONSOLE names the peer-console)
 #   prs                      the PRs pane: in the repository's main checkout,
 #                            `gh dash` through an interactive shell (so the gh()
 #                            wrapper picks the account); without the gh-dash
@@ -244,7 +248,7 @@
 #   plan <branch>...         branch<TAB>worktree<TAB>create|reuse|conflict:<why>
 #                            per branch, exit 1 on any conflict
 #   workgroup                print the "Claude Peers" Workgroup definition JSON
-#                            (Lead, Ideas, PRs) that install would write
+#                            (Lead, Ideas, Console, PRs) that install would write
 #   install                  write that and "Claude Peers + Hermes" (the same
 #                            plus a Hermes pane) into iTerm2's preferences;
 #                            iTerm2 must be quit. It builds no overlay pair
@@ -2293,6 +2297,19 @@ cmd_agents() {
   exec "${SHELL:-/bin/sh}" -i
 }
 
+# The Console pane: peer-console's `pane` (a registered shell the Lead's session can type
+# into), else one line and a plain shell. It never changes directory (the Console starts
+# where the Lead stands) and makes no slot, claim or worktree.
+cmd_console() {
+  [ $# -eq 0 ] || usage
+  console_bin=${CLAUDE_PEER_CONSOLE:-$HOME/bin/peer-console}
+  if [ -x "$console_bin" ]; then
+    exec "$console_bin" pane
+  fi
+  echo "claude-peer: console: peer-console is not installed here; plain shell"
+  exec "${SHELL:-/bin/sh}" -i
+}
+
 # The PRs pane: gh dash in the main checkout, through the interactive shell so the gh()
 # wrapper (and its GH_REPO for `gh dash`) applies. Nothing is claimed or checked out.
 cmd_prs() {
@@ -4197,13 +4214,14 @@ def session(ident, name, kind, command="", items=None, parent=None):
     return s
 
 def build_base(prefix):
-    """Lead, the Ideas pane (slot ideas) and the PRs viewer, ids under prefix.
+    """Lead, the Ideas pane (slot ideas), the Console and the PRs viewer, ids under prefix.
     The slot pane waits (--wait): nothing starts in it until Return or
-    `claude-peer start`. The PRs pane is a viewer: no slot, claim or worktree."""
+    `claude-peer start`. The Console and PRs panes are viewers: no slot, claim or worktree."""
     root = prefix + ".main"
     return [session(root, "Lead", "root", items=[{"kind": "modeSwitcher"}, {"kind": "gitStatus"}]),
             session(prefix + ".ideas", "Ideas", "peer",
                     "claude-peer run --as ideas --wait", parent=root),
+            session(prefix + ".console", "Console", "peer", "claude-peer console", parent=root),
             session(prefix + ".prs", "PRs", "peer", "claude-peer prs", parent=root)]
 
 def with_hermes(group):
@@ -5222,6 +5240,7 @@ case $cmd in
   run) cmd_run "$@";;
   hermes) cmd_hermes "$@";;
   agents) cmd_agents "$@";;
+  console) cmd_console "$@";;
   prs) cmd_prs "$@";;
   overlays) cmd_overlays "$@";;
   overlay) cmd_overlay "$@";;

@@ -14,12 +14,19 @@ the operator thought up, and runs the pane to think in. The rest of the script i
 
 ## The bar
 
-The bar is `Lead, Ideas, PRs[, Hermes]`. **Ideas is the slot `ideas`** (session `<repo>-ideas`).
-`build_base` returns the root and two peers under an id prefix: `<prefix>.ideas` (command `claude-peer
-run --as ideas --wait`) and `<prefix>.prs` (label `PRs`, command `claude-peer prs`). `Claude Peers`
-(`claudePeer.workgroup`) has three sessions and `Claude Peers + Hermes` (`claudePeer.h`) four, Hermes
-last (`with_hermes` is unchanged). The root's id, which the Enter triggers are keyed to, is
+The bar is `Lead, Ideas, Console, PRs[, Hermes]`. **Ideas is the slot `ideas`** (session `<repo>-ideas`).
+`build_base` returns the root and three peers under an id prefix: `<prefix>.ideas` (command `claude-peer
+run --as ideas --wait`), `<prefix>.console` (label `Console`, command `claude-peer console`) and
+`<prefix>.prs` (label `PRs`, command `claude-peer prs`). `Claude Peers` (`claudePeer.workgroup`) has
+four sessions and `Claude Peers + Hermes` (`claudePeer.h`) five, Hermes last (`with_hermes` is
+unchanged). The root's id, which the Enter triggers are keyed to, is
 `<prefix>.main` as before.
+
+**The Console pane** (`claude-peer console`, no argument) is a viewer with no slot, claim or
+worktree. It starts where the Lead stands and `exec`s
+`${CLAUDE_PEER_CONSOLE:-$HOME/bin/peer-console} pane`, or, where that is not executable, prints one
+line and leaves a plain shell. The rest is in `peer-console.md`. Tests: "console: ..." in
+`tests/claude-peer.bats`.
 
 **The Agents pane is gone.** `claude-peer agents` stays as a tombstone: one line saying so and a
 plain shell, so a tab opened on a definition installed before the removal never ends at iTerm2's
