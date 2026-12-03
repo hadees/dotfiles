@@ -1048,6 +1048,20 @@ is_lead() { # dir
   [ "$("$PEERCMD" name lead "$1" 2>/dev/null)" = "$LEAD_TITLE" ]
 }
 
+# Whether <dir>'s tab has a Console pane: `peer-console here <dir>` exits 0. No
+# such executable, or any other exit, is "not there".
+console_here() { # dir
+  _pc=${POSTBOX_PEER_CONSOLE:-$HOME/bin/peer-console}
+  [ -x "$_pc" ] && "$_pc" here "$1" >/dev/null 2>&1
+}
+CONSOLE_LINE='postbox: this tab has a Console pane, a terminal you drive: peer-console run -- <command> types a command there and prints its output and exit status. Use it for what your Bash tool cannot run (a TTY, sudo, launchctl, a login) before asking the operator to run anything. A command refused in this session you never run there; peer-console stage --why "<reason>" -- <command> types it for the operator to run. When the pane waits on the operator, say so in this tab.'
+CONSOLE_PEER_CLAUSE='This tab has a Console pane (peer-console run -- <command>); a command refused in your session is only ever staged there (peer-console stage).'
+# One courier.log line per look: the count of what was told and what was not.
+console_log() { # dir what
+  mkdir -p "$STATE/logs" 2>/dev/null
+  printf '%s console: %s: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S')" "$1" "$2" >> "$STATE/logs/courier.log" 2>/dev/null
+}
+
 cmd_hook() {
   [ $# -ge 1 ] || exit 0
   need_python
@@ -1080,6 +1094,7 @@ cmd_hook() {
           sl_name=$(cmd_lead "$sdir" 2>/dev/null | sed -n '1s/\t.*//p')
           [ -z "$sl_name" ] || printf ' You are a Claude Peers tab; Lead is the session %s (SendMessage). If that name stops answering, postbox lead prints the current one.' "$sl_name"
         fi
+        console_here "$sl_lead" && printf ' %s' "$CONSOLE_PEER_CLAUSE"
       else
         [ -S "${CLAUDE_CODE_MESSAGING_SOCKET:-}" ] || { printf ' This session has no native inbox (/status, Peer address), so other sessions cannot SendMessage to it.'; tell=1; }
         connected "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" || { printf ' The postbox MCP server is not connected in this profile (postbox connect, then restart the session), so cross-profile mail is unavailable here.'; tell=1; }
@@ -1093,6 +1108,16 @@ cmd_hook() {
         if is_lead "$sdir"; then
           printf 'postbox: you are Lead of %s (session %s). Read ~/.claude-shared/topics/lead.md if it is not already in this conversation: it applies to this session and to no other.\n' "$sdir" "$LEAD_TITLE"
           sl_v="yes ($LEAD_TITLE)"
+          # Told once per session where the pane is; "ask" makes the first
+          # prompt look again, since a fresh tab's Console registers just after.
+          if console_here "$sdir"; then printf '%s\n' "$CONSOLE_LINE"; cm=told; cl='told at start'
+          else cm=ask; cl='asked at start'; fi
+          if [ -n "$sid" ]; then
+            mkdir -p "$STATE/rollcall/console" 2>/dev/null
+            find "$STATE/rollcall/console" -type f -mtime +14 -exec rm -f {} + 2>/dev/null
+            printf '%s\n' "$cm" > "$STATE/rollcall/console/$sid" 2>/dev/null
+          fi
+          console_log "$sdir" "$cl"
         else sl_v="no (${LEAD_TITLE:--})"; fi
         mkdir -p "$STATE/logs" 2>/dev/null
         printf '%s lead: %s: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S')" "$sdir" "$sl_v" >> "$STATE/logs/courier.log" 2>/dev/null
@@ -1114,6 +1139,11 @@ cmd_hook() {
       fi
       ;;
     prompt|UserPromptSubmit)
+      if [ -n "$sid" ] && [ -f "$STATE/rollcall/console/$sid" ] && [ "$(cat "$STATE/rollcall/console/$sid" 2>/dev/null)" = ask ]; then
+        if console_here "$sdir"; then printf '%s\n' "$CONSOLE_LINE"; console_log "$sdir" 'told at prompt'
+        else console_log "$sdir" 'none at prompt'; fi
+        printf 'told\n' > "$STATE/rollcall/console/$sid" 2>/dev/null
+      fi
       is_peer "$sdir" || rollcall
       s=$(inbox_summary "$name") || exit 0
       count=$(printf '%s\n' "$s" | sed -n 1p); newest=$(printf '%s\n' "$s" | sed -n 2p)

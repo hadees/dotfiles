@@ -107,8 +107,15 @@ Lead of <dir> (session <title>). Read ~/.claude-shared/topics/lead.md if it is
 not already in this conversation: it applies to this session and to no other.`
 SessionStart runs at every source, compaction included, so the line survives `/compact`. Every non-peer start logs `<time>
 lead: <dir>: yes (<title>)` or `no (<title or ->)` to `courier.log`, the count
-of every decline. Nothing is added to `prompt` or `stop`; what the line means
+of every decline. Nothing is added to `stop`; what the line means
 is the shared memory's.
+
+**The same hook says the tab has a Console** when `peer-console here <dir>`
+(`$POSTBOX_PEER_CONSOLE`) exits 0. A Lead's `start` marks
+`$STATE/rollcall/console/<session id>` `told`, or `ask` with no Console yet; the
+first `prompt` looks again on `ask`. `courier.log` logs `console: <dir>: told at
+start|asked at start|told at prompt|none at prompt`. A prompt with no marker
+costs one file test.
 
 **The roll-call also relays what the tabs logged** (`peer_news`). After the
 up and stopped check, it reads `claude-peer log show --all` from the leader
