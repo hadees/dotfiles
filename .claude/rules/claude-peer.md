@@ -366,8 +366,8 @@ as a background child in a workgroup pane is live check L-a/L-b.
 **The sleeper.** A waiting pane draws a small figure asleep above the picker: `art_default`
 is the built-in in the art format (`palette <letter> <r> <g> <b>`, `margin`, `z near|mid|far
 <row> <col>`, optional `cap fixed`, `frame <name>` then pixel rows of equal width and an even
-count; `.` empty, `E` a closed eye filling both pixel rows of its cell; frames `asleep`, and
-`asleep-sway`, falling back to it). `art_awk` renders two pixel rows per
+count; `.` empty, `E` a closed eye filling both pixel rows of its cell; frames `asleep` and
+`asleep-sway` (else `asleep`). `art_awk` renders two pixel rows per
 character row: the same colour twice is a space on that background (a block glyph showed
 seams; the operator rejected it), two colours `▀` over a background, one `▀` or `▄`, an eye a
 bold `▬` in `K` on `O`; truecolor when `COLORTERM` says so, else the nearest 256-colour cell

@@ -22,7 +22,11 @@ with the pom-pom swayed, none swayed) and `.still` (A1's header), exports
 once art-seconds pass without a key the header becomes `.still` and the timer unbinds, so an
 idle picker forks nothing; a key or a cursor move binds it again. The once-a-second poll this
 file rejects for the wait is bounded here by that limit. `pane_cleanup` and `pane_reap` take
-the frame files with the wait file. The screen tests hold the figure still from `setup`
+the frame files with the wait file. The list and the quiet state never move. After a session,
+`run_session` takes the terminal back (`tcsetpgrp`: a SIGKILLed interactive shell cannot hand it
+back, and the pane's next fzf would stop), and `pane_scroll_away` moves to the bottom row and
+scrolls the session into the scrollback, so the picker opens on a clean screen with one figure.
+The screen tests hold the figure still from `setup`
 (`art-seconds 0`) and set 3 where they test the movement; the look tests make their own
 directory under `/tmp` (`CLAUDE_PEER_LOOK`), because the sandbox `HOME` is too long for a
 socket path.

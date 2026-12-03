@@ -29,6 +29,7 @@ have() {
     tmux) command -v tmux >/dev/null 2>&1;;
     fzf) command -v fzf >/dev/null 2>&1 && fzf_new;;
     pgrep) command -v pgrep >/dev/null 2>&1;;
+    python3) command -v python3 >/dev/null 2>&1;;
     curl) command -v curl >/dev/null 2>&1 && curl --version 2>/dev/null | grep -q UnixSockets;;
     *) return 1;;
   esac
@@ -44,6 +45,7 @@ reason() {
   case $1 in
     tmux) echo 'no tmux on PATH';;
     pgrep) echo 'no pgrep on PATH (procps)';;
+    python3) echo 'no python3 on PATH';;
     curl) echo 'no curl with UnixSockets on PATH (Rocky ships curl-minimal)';;
     *) if ! command -v fzf >/dev/null 2>&1; then echo 'no fzf on PATH'
        else echo "fzf $(fzf_version) is older than 0.75"; fi;;
@@ -125,7 +127,7 @@ echo "args=$*"
 [ -z "${FAKE_SHELL_LAST-}" ] || { for last; do :; done; printf '%s' "$last" >"$FAKE_SHELL_LAST"; echo $# >"$FAKE_SHELL_LAST.n"; }
 [ -z "${FAKE_SHELL_SLEEP-}" ] || sleep "$FAKE_SHELL_SLEEP"
 # an interactive shell that took the terminal for a group of its own, then died by SIGKILL
-[ -z "${FAKE_SHELL_GRAB-}" ] || exec perl -MPOSIX -e '$SIG{TTOU}="IGNORE"; setpgid(0,0); tcsetpgrp(0, getpgrp()); kill "KILL", $$'
+[ -z "${FAKE_SHELL_GRAB-}" ] || exec python3 -c 'import os,signal; signal.signal(signal.SIGTTOU, signal.SIG_IGN); os.setpgid(0,0); os.tcsetpgrp(0, os.getpgrp()); os.kill(os.getpid(), signal.SIGKILL)'
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/fakeshell"
   export SHELL="$BATS_TEST_TMPDIR/bin/fakeshell"
@@ -654,7 +656,7 @@ lineno_of() { printf '%s\n' "$SCREEN" | grep -nE -- "$1" | sed -n '1s/:.*//p' | 
 }
 
 @test "fzf: a session whose shell took the terminal and died by SIGKILL still gets the picker back" {
-  need tmux fzf
+  need tmux fzf python3
   screen_open 80 24 FAKE_SHELL_GRAB=1
   screen_wait 'esc hide'
   run sh "$BIN" start alpha hello
@@ -870,6 +872,26 @@ sgr_before() { printf '%s\n' "$SCREEN_E" | sed -n "$(lineno_of "$1")p" | sed 's/
   [ "$(count_lines '✻ Alpha')" -eq 1 ] || { screen_show; false; }
   [ "$(count_lines '^(pwd|peer|args)=')" -eq 0 ] || { screen_show; false; }
   [ "$(count_lines 'started by')" -eq 0 ] || { screen_show; false; }
+}
+
+@test "sleeper: a session that left its cursor high does not leave old output under the new picker" {
+  need tmux
+  git config --global --unset claude-peer.art
+  git config --global claude-peer.picker list
+  cat >"$BATS_TEST_TMPDIR/bin/fakeshell" <<'STUB'
+#!/bin/sh
+printf '\033[29;1HSESSION-LOWER-LINE\033[1;1H'
+sleep 2
+STUB
+  screen_open 110 30
+  screen_wait 'q shell$'
+  run sh "$BIN" start alpha hello
+  [ "$status" -eq 0 ]
+  until_ok 'grep -q "Alpha	end	" "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/claude-peer.log"'
+  screen_wait 'q shell$'
+  screen_still
+  [ "$(count_lines '✻ Alpha')" -eq 1 ] || { screen_show; false; }
+  [ "$(count_lines 'SESSION-LOWER-LINE')" -eq 0 ] || { screen_show; false; }
 }
 
 @test "sleeper: above the list" {
