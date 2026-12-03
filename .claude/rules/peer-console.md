@@ -154,8 +154,9 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   but expanded before `run` sees it; and a refusal by a hook or a `deny` rule, for
   which the event never runs (https://code.claude.com/docs/en/hooks says so). Those rest on
   `denyguard` reading the `peer-console` call and on the rule text.
-- **Tell that it broke**: the payload's field renamed in a later Claude Code leaves
-  `refused-net: not wired` beside `denied:` rows in `operator-asks count`.
+- **Tell that it broke**: a refusal counted in `operator-asks count` (`denied:`) that does
+  not raise the digest count on `peer-console status`'s `refused-net:` line (a payload field
+  renamed in a later Claude Code does this). `answer` checks the list as `run` does.
 
 ## The audit log
 

@@ -871,6 +871,9 @@ async def own_running(conn, g, states):
 
 async def v_answer(conn, a):
     g = await gate(conn)
+    # an answer typed into a shell, ssh or REPL running in the Console runs as a command
+    if CALLER != "-" and (CALLER, digest(a["text"])) in refused_rows():
+        refuse("refused-before", text=a["text"])
     with Lock(g.cid):
         rec, p = await own_running(conn, g, (RUNNING,))
         if echo_off(g.tty):

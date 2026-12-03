@@ -568,6 +568,16 @@ left_frame() {
   [ "$(sent 3)" = '"\u0003"' ]
 }
 
+@test "answer: a refused command typed as an answer is refused before, as run's is" {
+  frames 1 "[$RUNNING]"
+  run peer-console run --timeout 0.1 -- bash
+  [ "$status" -eq 6 ]
+  hook_denied Bash session-lead 'git push --force'
+  run peer-console answer -- git push --force
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
+  [ "$(nsends)" -eq 1 ]
+}
+
 @test "answer: refused when the run is not running any more" {
   record run P1 session-lead 'ls'
   frames 0 "[$DONE]"
