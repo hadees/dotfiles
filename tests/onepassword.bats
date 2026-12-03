@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# onepassword-doctor in dot_functions reports the three connections 1Password
+# op-doctor in dot_functions reports the three connections 1Password
 # reaches this machine over — the op CLI's session, the SSH agent ssh/git will
 # use, and op-ssh-sign — plus whether ~/.extra hides a routed token and
 # whether the .claude/skills/onepassword notes were written against the
@@ -34,7 +34,7 @@ setup() {
   STAMP="$BATS_TEST_TMPDIR/VERSIONS"
 }
 
-# Run onepassword-doctor with $BIN first on PATH and the version helpers
+# Run op-doctor with $BIN first on PATH and the version helpers
 # pinned to $1 (op) and $2 (app), so the skill: line is exercised without
 # depending on what this machine happens to have installed.
 doctor_with_versions() {
@@ -45,7 +45,7 @@ doctor_with_versions() {
     source '$DOTFUNCTIONS'
     onepassword_cli_version() { print -r -- '$1' }
     onepassword_app_version() { print -r -- '$2' }
-    ONEPASSWORD_SKILL_STAMP='$STAMP' onepassword-doctor
+    ONEPASSWORD_SKILL_STAMP='$STAMP' op-doctor
   "
 }
 
@@ -118,7 +118,7 @@ stub() {
     source '$DOTFUNCTIONS'
     onepassword_cli_version() { return 1 }
     onepassword_app_version() { return 1 }
-    ONEPASSWORD_SKILL_STAMP='$STAMP' onepassword-doctor
+    ONEPASSWORD_SKILL_STAMP='$STAMP' op-doctor
   "
   [[ "$output" == *"installed is op unknown / app unknown"* ]]
   [[ "$output" == *"refresh it"* ]]
@@ -128,7 +128,7 @@ stub() {
   run zsh -c "
     PATH='$BIN'
     source '$DOTFUNCTIONS'
-    ONEPASSWORD_SKILL_STAMP= onepassword-doctor
+    ONEPASSWORD_SKILL_STAMP= op-doctor
   "
   [ "$status" -eq 0 ]
   [[ "$output" == *"skill:   no version stamp reachable"* ]]
@@ -150,7 +150,7 @@ stub() {
   [[ "$output" == *"cli:     signed in"* ]]
 
   # PATH without any op: the line degrades instead of the doctor dying.
-  run zsh -c "PATH=/usr/bin:/bin; source '$DOTFUNCTIONS'; ONEPASSWORD_SKILL_STAMP='$STAMP' onepassword-doctor"
+  run zsh -c "PATH=/usr/bin:/bin; source '$DOTFUNCTIONS'; ONEPASSWORD_SKILL_STAMP='$STAMP' op-doctor"
   [ "$status" -eq 0 ]
   [[ "$output" == *"cli:     no op on PATH"* ]]
   [[ "$output" == *"binary:  NOT FOUND on PATH"* ]]
@@ -435,7 +435,7 @@ signing_on() {
 
 # --- House style -----------------------------------------------------------
 
-@test "onepassword-doctor: labels are aligned and it opens with defined:" {
+@test "op-doctor: labels are aligned and it opens with defined:" {
   printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
   doctor_with_versions 1.2.3 4.5.6
   [ "$status" -eq 0 ]
@@ -446,19 +446,19 @@ signing_on() {
     source '$DOTFUNCTIONS'
     onepassword_cli_version() { print -r -- 1.2.3 }
     onepassword_app_version() { print -r -- 4.5.6 }
-    ONEPASSWORD_SKILL_STAMP='$STAMP' onepassword-doctor \
+    ONEPASSWORD_SKILL_STAMP='$STAMP' op-doctor \
       | grep -vE '^[a-z-]+:( )+[^ ]' && print BADLINE
   "
   [[ "$output" != *BADLINE* ]]
 }
 
-@test "onepassword-doctor: a dropped helper is named before anything using it" {
+@test "op-doctor: a dropped helper is named before anything using it" {
   printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
   run zsh -c "
     PATH='$BIN':\$PATH
     source '$DOTFUNCTIONS'
     unfunction onepassword_stamp_file
-    ONEPASSWORD_SKILL_STAMP='$STAMP' onepassword-doctor 2>/dev/null
+    ONEPASSWORD_SKILL_STAMP='$STAMP' op-doctor 2>/dev/null
   "
   [[ "${lines[0]}" == "defined: MISSING onepassword_stamp_file — "* ]]
 }

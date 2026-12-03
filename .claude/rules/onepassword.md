@@ -37,7 +37,7 @@ that nothing is misconfigured. Never respond by committing unsigned or
 turning `commit.gpgsign` off. That failure belongs to the 1Password signer
 only: an on-disk signing key has no app to wait on.
 
-`onepassword-doctor` reports all three channels separately (`ssh -G` for the
+`op-doctor` reports all three channels separately (`ssh -G` for the
 `IdentityAgent`, `$SSH_AUTH_SOCK` on its own line), whether `~/.extra`
 mentions a routed token (**names only, never a value**), and a `skill:` line
 comparing the notes' version stamp to what is installed. `doctor` runs it. Versions come off the install without executing anything

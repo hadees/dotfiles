@@ -1,6 +1,6 @@
 # Versions the onepassword skill was written and verified against.
 #
-# onepassword-doctor (dot_functions) reads this file, compares it to what is
+# op-doctor (dot_functions) reads this file, compares it to what is
 # installed, and prints a `skill:` line that either says "matches what is
 # installed" or names the drift. That line is the whole point of the stamp:
 # these notes are worth exactly what their currency is worth, and 1Password

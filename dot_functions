@@ -3255,7 +3255,7 @@ function git_signing_program() {
 	return 0;
 }
 
-# What the signing key is, as one word, for git-doctor and onepassword-doctor
+# What the signing key is, as one word, for git-doctor and op-doctor
 # (so they cannot disagree about whether a commit signs unattended): `literal`
 # (a key:: or ssh- public key) and `public` (a file holding a public half, a
 # selector), both with the private half wherever the signing program looks
@@ -4066,7 +4066,7 @@ function iterm2-doctor() {
 # chezmoi's own answer, which is the portable one and the only one that costs
 # a process, so it goes last. Prints nothing and returns 1 when no stamp is
 # reachable, which is simply the normal state on a box with no clone of the
-# source; onepassword-doctor treats that as "unknown", never as a problem.
+# source; op-doctor treats that as "unknown", never as a problem.
 function onepassword_stamp_file() {
 	emulate -L zsh;
 	local rel=.claude/skills/onepassword/VERSIONS c src;
@@ -4132,7 +4132,7 @@ function onepassword_cli_version() {
 # Read-only like every other doctor here: it starts nothing, signs nothing,
 # unlocks nothing, and prints variable and file names but never a value.
 # .claude/skills/onepassword/ in the dotfiles source holds the long form.
-function onepassword-doctor() {
+function op-doctor() {
 	emulate -L zsh;
 	local bin app cli stamp sop sapp idagent keys routed sprog sstate ssign sfmt skey skind signbin;
 	# The app's signer lives at an absolute path; ONEPASSWORD_OP_SSH_SIGN lets a test point at its own.
@@ -4625,7 +4625,7 @@ function doctor() {
 	local d;
 	print -r -- "shell:   $(shell_trace)";
 	print -r -- "";
-	for d in git gh claude wrangler hermes tailnet worktabs postbox remote-mcp workboard workset onepassword iterm2; do
+	for d in git gh claude wrangler hermes tailnet worktabs postbox remote-mcp workboard workset op iterm2; do
 		print -r -- "== $d-doctor";
 		"$d-doctor";
 		print -r -- "";

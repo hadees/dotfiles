@@ -267,7 +267,7 @@ rule first.
 | `git-hooks` | the identity, branch and push gates, the `hook.<name>.run` chain |
 | `git-identity` | signing setup, `bin/git-ssh-pinned`, credential routing |
 | `merge-gate` | the `main` ruleset, how it is applied and changed |
-| `onepassword` | the three 1Password channels, `onepassword-doctor`, the skill's `VERSIONS` |
+| `onepassword` | the three 1Password channels, `op-doctor`, the skill's `VERSIONS` |
 | `packages` | Brewfile and apt lists, the install scripts, `update()` |
 | `composed-identity-files` | ssh config fragments, `allowed_signers`, first-wins against last-wins |
 | `claude-profiles` | `claude()`, per-repo pins, the second-session question, agent stubs |
@@ -345,7 +345,7 @@ Never export a token that one of the per-repo wrappers routes
 `CLAUDE_CONFIG_DIR`, …) from `~/.extra`: it is sourced by every shell, so
 such a token overrides the account routing everywhere. Project tokens belong
 in that project's `op run --env-file`. The overlay's `tests/extra-tmpl.bats`
-enforces this too, and `onepassword-doctor`'s `extra:` line reports a routed
+enforces this too, and `op-doctor`'s `extra:` line reports a routed
 name found in the deployed file (name only — never a value).
 
 Get a reference path from the 1Password app: right-click a field →
