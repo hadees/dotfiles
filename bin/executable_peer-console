@@ -29,7 +29,7 @@
 # the classifier read it. This is the sanctioned route and the record, not a sandbox.
 # `stage` types a command and never presses Return: that keypress is the operator's.
 # `hook denied` records a digest (never the text) of each Bash command auto mode refused,
-# per session, in refused.tsv; `run` refuses a command it finds there and names `stage`.
+# per session, in refused.tsv; `run` and `answer` refuse a command they find there and name `stage`.
 #
 # To iTerm2 it sends variable gets, GetPrompt, ListPrompts, GetBuffer and SendText,
 # and nothing else. Inputs: the runtime from PEER_CONSOLE_PYTHON or iTerm2's own
@@ -104,7 +104,7 @@ def tail(ts):
     # does: `--why` and the other options take the next word whole, so a reason holding
     # a `--` cannot hide the command
     for i in range(len(ts) - 2):
-        if ts[i].rsplit("/", 1)[-1] == "peer-console" and ts[i + 1] in ("run", "stage"):
+        if ts[i].rsplit("/", 1)[-1] == "peer-console" and ts[i + 1] in ("run", "stage", "answer"):
             j = i + 2
             while j < len(ts) and ts[j] in ("--why", "--timeout", "--quiet", "--lines"):
                 j += 2
@@ -932,7 +932,7 @@ def net_line():
                     runs += 1
     except OSError:
         pass
-    return "refused-net: %d digests recorded, %d runs refused (14 days)" % (len(refused_rows()), runs)
+    return "refused-net: %d digests recorded, %d refused (14 days)" % (len(refused_rows()), runs)
 
 
 async def v_status(conn, a):

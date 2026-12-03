@@ -127,7 +127,7 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   with a `session_id` and a `tool_input.command`, appends to `refused.tsv` (UTC time,
   session id, digest) the SHA-256 of the command with every run of whitespace folded to
   one space and the ends trimmed. It also writes the digest of the command's argv, and for
-  `peer-console run|stage … -- <rest>` that of `<rest>`: shell-split and rejoined, so `run`
+  `peer-console run|stage|answer … -- <rest>` that of `<rest>`: shell-split and rejoined, so `run`
   sees the same argv with the quotes gone, and only when it holds no shell operator at all.
   A pipe, paren, redirect or unquoted chain anywhere records no argv digest, only the
   digest of the whole refused command, so it is caught only when re-sent verbatim and never
@@ -141,10 +141,10 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   as with `operator-asks settings`. Its entry and `operator-asks`' are two entries side by
   side under the same `PermissionDenied` event: `operator-asks`' runs on every refusal,
   this one, with matcher `Bash`, on a refused Bash command only.
-- **`run`** checks right after the gate, before anything is locked or sent: a digest of
-  its command recorded for its own `CLAUDE_CODE_SESSION_ID` is exit 3 `refused-before`, a
+- **`run` and `answer`** check right after the gate, before anything is locked or sent: a digest of
+  the command recorded for its own `CLAUDE_CODE_SESSION_ID` is exit 3 `refused-before`, a
   `refused:refused-before` audit row, and a stderr line naming `stage`. `stage` is never
-  refused by it. `status` shows `refused-net: <n> digests recorded, <m> runs refused`
+  refused by it. `status` shows `refused-net: <n> digests recorded, <m> refused`
   (14 days), or `refused-net: not wired` and a pointer to `settings` until `refused.tsv`
   exists.
 - **What it misses**: a reworded command; a lone escaped or quoted operator character
@@ -156,7 +156,7 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   `denyguard` reading the `peer-console` call and on the rule text.
 - **Tell that it broke**: a refusal counted in `operator-asks count` (`denied:`) that does
   not raise the digest count on `peer-console status`'s `refused-net:` line (a payload field
-  renamed in a later Claude Code does this). `answer` checks the list as `run` does.
+  renamed in a later Claude Code does this).
 
 ## The audit log
 

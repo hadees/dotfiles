@@ -578,6 +578,16 @@ left_frame() {
   [ "$(nsends)" -eq 1 ]
 }
 
+@test "hook denied: a refused peer-console answer records its <rest>, so the same text cannot go out again" {
+  frames 1 "[$RUNNING]"
+  run peer-console run --timeout 0.1 -- bash
+  [ "$status" -eq 6 ]
+  hook_denied Bash session-lead 'peer-console answer -- git push --force'
+  run peer-console answer -- git push --force
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
+  [ "$(nsends)" -eq 1 ]
+}
+
 @test "answer: refused when the run is not running any more" {
   record run P1 session-lead 'ls'
   frames 0 "[$DONE]"
@@ -976,5 +986,5 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   run peer-console run -- git push
   [ "$status" -eq 3 ]
   run peer-console status
-  [[ "$output" == *"refused-net: 1 digests recorded, 1 runs refused"* ]]
+  [[ "$output" == *"refused-net: 1 digests recorded, 1 refused"* ]]
 }
