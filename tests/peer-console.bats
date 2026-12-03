@@ -758,3 +758,115 @@ assert "\n" not in t and "\r" not in t, t' "$FAKE_DIR/sends.log"
   [ "$status" -eq 3 ]
   [ ! -s "$PANE_READ_LOG" ]
 }
+
+# --- the refused-command net ----------------------------------------------------------------
+
+# hook_denied <tool> <session id> <command>: a PermissionDenied payload through `hook denied`
+hook_denied() {
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$REAL_PYTHON3" > "$BIN/python3"
+  chmod +x "$BIN/python3"
+  "$REAL_PYTHON3" -c '
+import json, sys
+t, s, c = sys.argv[1:]
+print(json.dumps({"tool_name": t, "session_id": s, "tool_input": {"command": c}, "reason": "no"}))' "$@" \
+    | peer-console hook denied
+}
+
+digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.read().encode()).hexdigest())'; }
+
+@test "hook denied: one row for a Bash denial, two for a denied run or stage, no command text, never prints" {
+  run hook_denied Bash session-lead 'git  push   origin'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(wc -l < "$STATE/refused.tsv")" -eq 1 ]
+  grep -q $'\tsession-lead\t'"$(digest 'git push origin')"'$' "$STATE/refused.tsv"
+  run hook_denied Bash session-lead "peer-console run --timeout 5 -- git commit -m 'a  b'"
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(wc -l < "$STATE/refused.tsv")" -eq 3 ]
+  grep -q $'\tsession-lead\t'"$(digest 'git commit -m a b')"'$' "$STATE/refused.tsv"
+  run hook_denied Bash session-lead 'peer-console stage --why x -- rm -rf build'
+  [ "$(wc -l < "$STATE/refused.tsv")" -eq 5 ]
+  grep -q $'\t'"$(digest 'rm -rf build')"'$' "$STATE/refused.tsv"
+  ! grep -q 'push\|commit\|build' "$STATE/refused.tsv"
+  [ "$(stat -f %Lp "$STATE/refused.tsv" 2>/dev/null || stat -c %a "$STATE/refused.tsv")" = 600 ]
+}
+
+@test "hook denied: nothing for another tool, bad JSON, no session id, no command" {
+  run hook_denied Write session-lead 'ls'
+  run hook_denied Bash 'bad id' 'ls'
+  run hook_denied Bash session-lead '   '
+  run peer-console hook denied <<< 'not json'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  run peer-console hook denied <<< '{"tool_name":"Bash","tool_input":{"command":"ls"}}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  run peer-console hook denied <<< '{"tool_name":"Bash","session_id":"s","tool_input":{}}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  run peer-console hook other <<< 'x'
+  [ "$status" -eq 0 ]
+  [ ! -e "$STATE/refused.tsv" ]
+}
+
+@test "hook denied: rows older than 14 days are dropped as it writes, and no python is exit 0" {
+  mkdir -p "$STATE"
+  printf '2000-01-01T00:00:00Z\told-session\tabc\n' > "$STATE/refused.tsv"
+  run hook_denied Bash session-lead 'ls'
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$STATE/refused.tsv")" -eq 1 ]
+  ! grep -q old-session "$STATE/refused.tsv"
+  empty="$BATS_TEST_TMPDIR/empty"; mkdir -p "$empty"
+  run env -i PATH="$empty" HOME="$HOME" /bin/sh "$BIN/peer-console" hook denied <<< '{}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+}
+
+@test "settings: prints the one PermissionDenied entry and edits nothing" {
+  run peer-console settings
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"PermissionDenied"'*'"matcher": "Bash"'*'"timeout": 5'*'[ -x ~/bin/peer-console ] && exec ~/bin/peer-console hook denied || true'* ]]
+  [ ! -e "$HOME/.claude" ]
+  run peer-console settings extra
+  [ "$status" -eq 2 ]
+}
+
+@test "run: a command the hook recorded for this session sends nothing, exits 3 and names stage" {
+  hook_denied Bash session-lead 'peer-console run -- git  push'
+  run --separate-stderr peer-console run -- git push
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"state=refused"*"why=refused-before"* ]]
+  [[ "$stderr" == *'refused in this session: hand it over with peer-console stage --why "<reason>" -- <command>'* ]]
+  [ "$(nsends)" -eq 0 ]
+  grep -q $'\trun\trefused:refused-before\t' "$STATE/audit.log"
+  # whitespace differences still match
+  run peer-console run -- git     push
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
+  [ "$(nsends)" -eq 0 ]
+}
+
+@test "run: the same command from another session runs, and a reworded one runs" {
+  hook_denied Bash session-other 'git push'
+  frames 1 "[$DONE]"
+  run peer-console run -- git push
+  [ "$status" -eq 0 ]
+  [ "$(nsends)" -eq 1 ]
+  hook_denied Bash session-lead 'git push'
+  frames 2 "[$DONE]"
+  run peer-console run --timeout 1 -- git push origin
+  [ "$(nsends)" -eq 2 ]
+  [[ "$output" != *"why=refused-before"* ]]
+}
+
+@test "stage: a command the hook recorded for this session is staged all the same" {
+  hook_denied Bash session-lead 'git push'
+  banner_frames
+  run peer-console stage --why 'denied' -- git push
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == state=staged* ]]
+}
+
+@test "status: refused-net counts the digests recorded and the runs it refused" {
+  run peer-console status
+  [[ "$output" == *"refused-net: 0 digests recorded, 0 runs refused"* ]]
+  hook_denied Bash session-lead 'git push'
+  run peer-console run -- git push
+  [ "$status" -eq 3 ]
+  run peer-console status
+  [[ "$output" == *"refused-net: 1 digests recorded, 1 runs refused"* ]]
+}
