@@ -295,10 +295,11 @@ function gh_account_for_cwd() {
 # pins are recorded lowercase. Prints nothing and returns 1 for a local path
 # or no origin. The host is deliberately not consulted: an ssh host alias is a
 # supported remote shape and says nothing about the real host, so routing is by
-# owner name.
+# owner name. With an argument, the slug of that URL instead of the origin's
+# (git-doctor traces a rewritten or push URL, whose owner can be another).
 function git_origin_slug() {
-	local url slug;
-	url="$(command git config --get remote.origin.url 2>/dev/null)";
+	local url=${1-} slug;
+	[[ -n $url ]] || url="$(command git config --get remote.origin.url 2>/dev/null)";
 	[[ -n $url ]] || return 1;
 	url=${url%/};
 	url=${url%.git};
@@ -3314,11 +3315,67 @@ function git_signing_key_state() {
 }
 
 function git-doctor() {
-	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind kfrom kwait;
+	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind kfrom kwait ofirst eff pushurl xurl xuser xauth xverb xslug xacct sshcfg rw u urest uauth uuser upass;
+	local -a xlist xpw xkind=(fetch push);
 	print -r -- "defined: $(defined_trace gh_account_for_cwd git_origin_slug identity_expected git_signing_program git_signing_key_state)";
 	print -r -- "cwd:     $PWD";
 	origin="$(command git config --get remote.origin.url 2>/dev/null)";
+	# url.<base>.insteadOf, pushInsteadOf and remote.origin.pushurl change the
+	# URLs git connects to: `get-url` is the first configured url as fetch
+	# rewrites it, `get-url --push` is what a push uses. The transport trace
+	# below follows those, while the account, identity and gate lines keep
+	# reading the configured origin (the includeIf and pins match it).
+	# Each URL is taken apart once, before anything is printed, and every
+	# decision below is made on the raw parts. The part before the path
+	# (scheme://…, up to the first `/`, `?` or `#`) is split as git's
+	# credential code splits it: the user ends at the first `:` or `@`, and
+	# there is a password when that character is a `:`. The host printed is
+	# what follows the LAST `@`, so a raw `@` or `:` inside a password leaves
+	# nothing of it behind; everything between the user and the host is dropped.
+	# A raw `/`, `?` or `#` in a password ends the host there for git, leaving
+	# no host[:port] in front of it; the password then runs on to the last `@`
+	# of the URL, and is dropped the same way. The https line says so instead
+	# of naming a credential path, since git reads no credential in such a URL.
+	# ponytail: that case is known by its `:` and a port that is no number, so
+	# a password whose part before the `/` is all digits, or a token with a `/`
+	# and no `:`, still prints; telling those from a path needs a rule per host.
+	# A user that starts with a GitHub token prefix (ghp_, gho_, ghu_, ghs_,
+	# ghr_, github_pat_) or is 40 characters or longer is a token pasted where
+	# the login goes and prints as <credential>.
+	if [[ -n $origin ]]; then
+		ofirst="$(command git config --get-all remote.origin.url 2>/dev/null | command head -n1)";
+		eff="$(command git remote get-url origin 2>/dev/null)";
+		pushurl="$(command git remote get-url --push origin 2>/dev/null)";
+		[[ -n $eff ]] || eff=$origin;
+		[[ -n $pushurl ]] || pushurl=$eff;
+		local -a urls upw;
+		for u in "$origin" "$eff" "$pushurl"; do
+			upass=0;
+			if [[ $u == *://* ]]; then
+				urest=${u#*://}; uauth=${urest%%[/?#]*};
+				[[ $uauth != *@* && $urest == *@* && $uauth == *:* && $uauth != \[* && ${uauth#*:} != <-> ]] && { uauth=${urest%@*}@${${urest##*@}%%[/?#]*}; upass=2; };
+				if [[ $uauth == *@* ]]; then
+					uuser=${uauth%%[:@]*};
+					[[ $upass == 0 && ${uauth:${#uuser}:1} == : ]] && upass=1;
+					[[ $uuser == (gh[opusr]_|github_pat_)* || ${#uuser} -ge 40 ]] && uuser='<credential>';
+					u="${u%%://*}://${uuser}@${uauth##*@}${urest:${#uauth}}";
+				fi;
+			fi;
+			urls+=("$u"); upw+=($upass);
+		done;
+		if [[ $pushurl != "$eff" ]]; then
+			rw="rewrite: fetch ${urls[2]}, push ${urls[3]} (insteadOf, pushInsteadOf or pushurl): not as the origin line reads";
+		elif [[ $eff != "$ofirst" ]]; then
+			rw="rewrite: ${urls[2]} (url.*.insteadOf): fetch and push go this way, not as the origin line reads";
+		fi;
+		origin=${urls[1]};
+		# Two traces when the raw URLs differ, even if they print alike (a
+		# password on one of them only).
+		xlist=("${urls[2]}"); xpw=(${upw[2]});
+		[[ $pushurl != "$eff" ]] && { xlist+=("${urls[3]}"); xpw+=(${upw[3]}); };
+	fi;
 	print -r -- "origin:  ${origin:-<none — not a git repo or no origin>}";
+	[[ -n $rw ]] && print -r -- "$rw";
 	if command git rev-parse --git-dir >/dev/null 2>&1; then
 		print -r -- "root:    $(command git rev-parse --show-toplevel 2>/dev/null)";
 	fi;
@@ -3395,47 +3452,72 @@ function git-doctor() {
 			print -r -- "ssh:     core.sshCommand=$sshcmd — NOT FOUND (every ssh remote fails; \`dotfiles\` deploys it, or unset the key)";
 		fi;
 	fi;
-	sshhost="";
-	if [[ -n $origin && $origin == ssh://* ]]; then
-		sshhost=${origin#ssh://}; sshhost=${sshhost%%/*}; sshhost=${sshhost#*@}; sshhost=${sshhost%%:*};
-	elif [[ -n $origin && $origin != *://* && $origin == *:* ]]; then
-		sshhost=${origin%%:*}; sshhost=${sshhost#*@};
-	fi;
-	if [[ ${(L)sshhost} == (github.com|ssh.github.com) && $sshcmd == *git-ssh-pinned* ]]; then
-		sshvia="git@$sshhost via git-ssh-pinned ->";
-		if [[ -z $acct ]]; then
-			print -r -- "ssh:     $sshvia owner unpinned; the agent picks the key";
-		else
-			local sshslug;
-			sshslug="$(git_origin_slug)";
-			sshkey=""; key="";
-			[[ -n $sshslug ]] && sshkey="$(command git config --type=path --get "identity.$sshslug.sshkey" 2>/dev/null)";
-			[[ -n $sshkey ]] && key="identity.$sshslug.sshkey (per-repo pin)";
-			[[ -n $sshkey ]] || { sshkey="$(command git config --type=path --get "identity.$acct.sshkey" 2>/dev/null)"; key="identity.$acct.sshkey"; };
-			if [[ -z $sshkey ]]; then
-				print -r -- "ssh:     $sshvia no identity.$acct.sshkey declared for '$acct'; the agent picks the key (declare it in the overlay)";
-			elif [[ ! -e $sshkey ]]; then
-				sshkey=${sshkey/#$HOME/\~};
-				print -r -- "ssh:     $sshvia key $sshkey ($key) — WARNING: file does not exist; ssh will offer nothing";
+	# One trace per URL git connects to: a push that goes another way than the
+	# fetch (pushInsteadOf, pushurl) is traced under its own heading.
+	local xi=0;
+	for xurl in $xlist; do
+		(( xi++ ));
+		(( ${#xlist} > 1 )) && print -r -- "via:     ${xkind[xi]}";
+		sshhost="";
+		# [user@]host of an https URL as printed: an `@` past the first `/`, `?`
+		# or `#` belongs to the path, not to a user.
+		xauth="";
+		[[ $xurl == https://* ]] && xauth=${${xurl#https://}%%[/?#]*};
+		# The account and key are those of the owner in THIS URL: git-ssh-pinned
+		# reads the owner from the path git hands it, and git matches
+		# credential.<url>.username against the URL it connects to. A push URL or
+		# a rewrite can name another owner than the origin does (a fork).
+		xslug="$(git_origin_slug "$xurl")"; xacct="";
+		[[ $xslug == ?*/* ]] && xacct="$(command git config --get "credential.https://github.com/${xslug%%/*}.username" 2>/dev/null)";
+		if [[ -n $xurl && $xurl == ssh://* ]]; then
+			sshhost=${xurl#ssh://}; sshhost=${sshhost%%/*}; sshhost=${sshhost#*@}; sshhost=${sshhost%%:*};
+		elif [[ -n $xurl && $xurl != *://* && $xurl == *:* ]]; then
+			sshhost=${xurl%%:*}; sshhost=${sshhost#*@};
+		fi;
+		if [[ ${(L)sshhost} == (github.com|ssh.github.com) && $sshcmd == *git-ssh-pinned* ]]; then
+			sshvia="git@$sshhost via git-ssh-pinned ->";
+			if [[ -z $xacct ]]; then
+				print -r -- "ssh:     $sshvia owner unpinned; the agent picks the key";
 			else
-				sshkey=${sshkey/#$HOME/\~};
-				print -r -- "ssh:     $sshvia key $sshkey ($key), IdentitiesOnly";
+				sshkey=""; key="";
+				[[ -n $xslug ]] && sshkey="$(command git config --type=path --get "identity.$xslug.sshkey" 2>/dev/null)";
+				[[ -n $sshkey ]] && key="identity.$xslug.sshkey (per-repo pin)";
+				[[ -n $sshkey ]] || { sshkey="$(command git config --type=path --get "identity.$xacct.sshkey" 2>/dev/null)"; key="identity.$xacct.sshkey"; };
+				if [[ -z $sshkey ]]; then
+					print -r -- "ssh:     $sshvia no identity.$xacct.sshkey declared for '$xacct'; the agent picks the key (declare it in the overlay)";
+				elif [[ ! -e $sshkey ]]; then
+					sshkey=${sshkey/#$HOME/\~};
+					print -r -- "ssh:     $sshvia key $sshkey ($key) — WARNING: file does not exist; ssh will offer nothing";
+				else
+					sshkey=${sshkey/#$HOME/\~};
+					print -r -- "ssh:     $sshvia key $sshkey ($key), IdentitiesOnly";
+				fi;
+			fi;
+		elif [[ -n $xurl && $xurl != *://* && $xurl == *:* ]]; then
+			alias=${xurl%%:*}; alias=${alias#*@};
+			if command -v ssh >/dev/null 2>&1; then
+				sshcfg="$(command ssh -G "$alias" 2>/dev/null)";
+				hostname="$(print -r -- "$sshcfg" | command sed -n 's/^hostname //p' | command head -n1)";
+				idfile="$(print -r -- "$sshcfg" | command sed -n 's/^identityfile //p' | command head -n1)";
+				agent="$(print -r -- "$sshcfg" | command sed -n 's/^identityagent //p' | command head -n1)";
+				agent=${agent/#$HOME/\~};
+				print -r -- "ssh:     $alias -> ${hostname:-?}${idfile:+, key $idfile}${agent:+, agent $agent}";
+			fi;
+		elif [[ ${xauth##*@} == github.com ]]; then
+			# git hands the helper the URL's user when it has one, else the owner pin.
+			xuser=${xacct:-<active gh account>};
+			[[ $xauth == *@* ]] && xuser=${xauth%%@*};
+			# A password in the URL itself means git never asks the helper.
+			xverb=pushes; (( ${#xlist} > 1 && xi == 1 )) && xverb=fetches;
+			if (( xpw[xi] == 2 )); then
+				print -r -- "https:   git ends the host at the first '/', '?' or '#', and in this URL one comes before the '@' (a raw one in the password): percent-encode it";
+			elif (( xpw[xi] )); then
+				print -r -- "https:   the URL carries its own credential${xuser:+ (user '$xuser')}, so git does not ask the credential helper";
+			else
+				print -r -- "https:   $xverb authenticate via credential helper as '$xuser'";
 			fi;
 		fi;
-	elif [[ -n $origin && $origin != *://* && $origin == *:* ]]; then
-		alias=${origin%%:*}; alias=${alias#*@};
-		if command -v ssh >/dev/null 2>&1; then
-			local sshcfg;
-			sshcfg="$(command ssh -G "$alias" 2>/dev/null)";
-			hostname="$(print -r -- "$sshcfg" | command sed -n 's/^hostname //p' | command head -n1)";
-			idfile="$(print -r -- "$sshcfg" | command sed -n 's/^identityfile //p' | command head -n1)";
-			agent="$(print -r -- "$sshcfg" | command sed -n 's/^identityagent //p' | command head -n1)";
-			agent=${agent/#$HOME/\~};
-			print -r -- "ssh:     $alias -> ${hostname:-?}${idfile:+, key $idfile}${agent:+, agent $agent}";
-		fi;
-	elif [[ $origin == https://github.com/* ]]; then
-		print -r -- "https:   pushes authenticate via credential helper as '${acct:-<active gh account>}'";
-	fi;
+	done;
 	# The pre-commit identity gate (~/.git-hooks/pre-commit): is it installed
 	# for this repo, and what would it decide about the identity above?
 	local hooks expected;
@@ -3801,7 +3883,7 @@ function iterm2_pref() {
 # refreshing one without the other fails the suite.
 function iterm2-doctor() {
 	emulate -L zsh;
-	local stamp=3.7.7;
+	local stamp=3.7.9;
 	local app ver skill c d v cmp;
 	local -a chans vers plugs profiles autopy;
 	print -r -- "defined: $(defined_trace iterm2_app_path iterm2_bundle_version iterm2_pref iterm2_cookie_state iterm2_allows_all_apps tabstatus_wiring claude_profile_dirs)";

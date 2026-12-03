@@ -441,3 +441,264 @@ agent_stub() {
   n=${output#checked }
   [ "$n" -ge 25 ]
 }
+
+@test "git-doctor: an insteadOf rewrite to https is named, and the transport follows it" {
+  # The user part is joined at run time: a literal user@host in a tracked file
+  # is an email address to tests/no-secrets.bats.
+  local base="https://some-acct@""github.com/"
+  git config --file "$GIT_CONFIG_GLOBAL" "url.${base}.insteadOf" 'git@github-personal:'
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"origin:  git@github-personal:octo-personal/some-repo.git"* ]]
+  [[ "$output" == *"rewrite: ${base}octo-personal/some-repo.git (url.*.insteadOf): fetch and push go this way, not as the origin line reads"* ]]
+  # The account line still reads the configured origin, not the rewritten URL.
+  [[ "$output" == *"account: personal-acct"* ]]
+  [[ "$output" == *"https:   pushes authenticate via credential helper as 'some-acct'"* ]]
+  # One transport, not two.
+  [[ "$output" != *$'\nssh:'* ]]
+}
+
+@test "git-doctor: a rewrite with no user in it falls back to the pinned account" {
+  git config --file "$GIT_CONFIG_GLOBAL" 'url.https://github.com/.insteadOf' 'git@github.com:'
+  make_repo 'git@github.com:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rewrite: https://github.com/octo-personal/some-repo.git"* ]]
+  [[ "$output" == *"https:   pushes authenticate via credential helper as 'personal-acct'"* ]]
+  [[ "$output" != *$'\nssh:'* ]]
+}
+
+@test "git-doctor: no rewrite configured prints no rewrite line" {
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"rewrite:"* ]]
+  [[ "$output" == *$'\nssh:'* ]]
+}
+
+@test "git-doctor: a password in a rewrite base or in origin is never printed, the user stays" {
+  # Obviously fake; joined at run time so no user@host sits in the file.
+  local base="https://some-acct:fake-token-0000@""github.com/" plain="https://some-acct@""github.com/"
+  git config --file "$GIT_CONFIG_GLOBAL" "url.${base}.insteadOf" 'git@github-personal:'
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *fake-token-0000* ]]
+  [[ "$output" == *"rewrite: ${plain}octo-personal/some-repo.git"* ]]
+  # A password in the URL means git never asks the helper.
+  [[ "$output" == *"https:   the URL carries its own credential (user 'some-acct'), so git does not ask the credential helper"* ]]
+  [[ "$output" != *"via credential helper"* ]]
+
+  git config --file "$GIT_CONFIG_GLOBAL" --unset-all "url.${base}.insteadOf"
+  make_repo "https://some-acct:fake-token-0000@""github.com/octo-personal/some-repo.git"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *fake-token-0000* ]]
+  [[ "$output" == *"origin:  ${plain}octo-personal/some-repo.git"* ]]
+}
+
+@test "git-doctor: an empty user with a password, or a token as the user, never prints the token" {
+  local u
+  # `:password@host` (empty user), then a token where the login goes: with a
+  # ghp_ prefix, with a github_pat_ prefix, and one with no prefix that is
+  # longer than any login (41 characters).
+  for u in ":fake-token-0000" "ghp_fake0000" "github_pat_fake0000" "$(printf 'f%.0s' {1..41})"; do
+    make_repo "https://${u}@""github.com/octo-personal/some-repo.git"
+    doctor_in "$REPO"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *fake0000* ]]
+    [[ "$output" != *fake-token-0000* ]]
+    [[ "$output" != *ffffffffff* ]]
+    [[ "$output" == *"origin:  https://"* ]]
+  done
+  make_repo "https://ghp_fake0000@""github.com/octo-personal/some-repo.git"
+  doctor_in "$REPO"
+  [[ "$output" == *"origin:  https://<credential>@github.com/octo-personal/some-repo.git"* ]]
+  [[ "$output" == *"https:   pushes authenticate via credential helper as '<credential>'"* ]]
+  make_repo "https://:fake-token-0000@""github.com/octo-personal/some-repo.git"
+  doctor_in "$REPO"
+  [[ "$output" == *"https:   the URL carries its own credential, so git does not ask the credential helper"* ]]
+}
+
+@test "git-doctor: a push that goes another way than the fetch is traced separately" {
+  git config --file "$GIT_CONFIG_GLOBAL" 'url.https://github.com/.insteadOf' 'git@github-personal:'
+  git config --file "$GIT_CONFIG_GLOBAL" 'url.git@github-push:.pushInsteadOf' 'git@github-personal:'
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rewrite: fetch https://github.com/octo-personal/some-repo.git, push git@github-push:octo-personal/some-repo.git"* ]]
+  [[ "$output" != *"fetch and push go this way"* ]]
+  [[ "$output" == *$'\nvia:     fetch\nhttps:   fetches authenticate via credential helper as \'personal-acct\''* ]]
+  [[ "$output" == *$'\nvia:     push\nssh:     github-push'* ]]
+}
+
+@test "git-doctor: a remote with two urls and no rewrite prints no rewrite line" {
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  git -C "$REPO" config --add remote.origin.url 'git@github-personal:octo-personal/mirror.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"rewrite:"* ]]
+  [[ "$output" != *"via:"* ]]
+}
+
+@test "git-doctor: no credential form in origin, a rewrite base or a pushurl is ever printed" {
+  # Every fake secret, and each side of a raw `@` or `:` inside one, carries
+  # the marker zzfake; the login never does. The host is joined at run time so
+  # no user@host literal sits in the file.
+  local host="@""github.com/" repo="octo-personal/some-repo.git" form
+  local -a forms=(
+    "some-acct:zzfake1"                 # user:password
+    ":zzfake1"                          # empty user
+    "some-acct:zzfake1@zzfake2"         # raw @ in the password
+    "some-acct:zzfake1@zzfake2@zzfake3"
+    "some-acct:zzfake1:zzfake2"         # raw : in the password
+    "some-acct@zzfake1:zzfake2"         # raw @ before the colon
+    "some-acct:zzfake1%40zzfake2"       # percent-encoded @
+    "some-acct:zzfake1/zzfake2"         # raw / ? or # in the password: git's
+    "some-acct:zzfake1?zzfake2"         # host ends there, the password does not
+    "some-acct:zzfake1#zzfake2"
+    "ghp_zzfake1" "gho_zzfake1" "ghu_zzfake1" "ghs_zzfake1" "ghr_zzfake1"
+    "github_pat_zzfake1"
+    "zzfake$(printf 'z%.0s' {1..34})"   # 40 characters, no known prefix
+  )
+  for form in "${forms[@]}"; do
+    # As the origin itself.
+    make_repo "https://${form}${host}${repo}"
+    doctor_in "$REPO"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *zzfake* ]]
+    [[ "$output" == *"origin:  https://"*"github.com/${repo}"* ]]
+    # As a rewrite base.
+    git config --file "$GIT_CONFIG_GLOBAL" "url.https://${form}${host}.insteadOf" 'git@github-personal:'
+    make_repo "git@github-personal:${repo}"
+    doctor_in "$REPO"
+    git config --file "$GIT_CONFIG_GLOBAL" --unset-all "url.https://${form}${host}.insteadOf"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *zzfake* ]]
+    [[ "$output" == *"rewrite: https://"*"github.com/${repo}"* ]]
+    # As a pushurl beside a fetch URL with no credential.
+    make_repo "https://github.com/${repo}"
+    git -C "$REPO" config remote.origin.pushurl "https://${form}${host}${repo}"
+    doctor_in "$REPO"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *zzfake* ]]
+    [[ "$output" == *$'\nvia:     push\n'* ]]
+  done
+}
+
+@test "git-doctor: a raw @ in a URL password ends the user where git ends it" {
+  local host="@""github.com/" repo="octo-personal/some-repo.git"
+  make_repo "https://some-acct:zzfake1@zzfake2${host}${repo}"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *zzfake* ]]
+  [[ "$output" == *"origin:  https://some-acct${host}${repo}"* ]]
+  [[ "$output" == *"https:   the URL carries its own credential (user 'some-acct'), so git does not ask the credential helper"* ]]
+  # A raw / ends the host for git, so no credential path is claimed.
+  make_repo "https://some-acct:zzfake1/zzfake2${host}${repo}"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *zzfake* ]]
+  [[ "$output" == *"origin:  https://some-acct${host}${repo}"* ]]
+  [[ "$output" == *"https:   git ends the host at the first '/', '?' or '#', and in this URL one comes before the '@' (a raw one in the password): percent-encode it"* ]]
+  [[ "$output" != *"credential helper"* ]]
+}
+
+@test "git-doctor: an @ in the path is not a user, and a port is not a password" {
+  # Joined at run time: a name, an @ and a dotted word in a tracked file is an
+  # email address to tests/no-secrets.bats.
+  make_repo "https://github.com/octo-personal/some-repo@""v1.git"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"origin:  https://github.com/octo-personal/some-repo@""v1.git"* ]]
+  [[ "$output" == *"https:   pushes authenticate via credential helper as 'personal-acct'"* ]]
+  make_repo "https://example.test:8443/octo-personal/some-repo@""v1.git"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"origin:  https://example.test:8443/octo-personal/some-repo@""v1.git"* ]]
+}
+
+@test "git-doctor: fetch and push that differ only by a password are traced separately" {
+  local host="@""github.com/" repo="octo-personal/some-repo.git"
+  local own="the URL carries its own credential (user 'some-acct'), so git does not ask the credential helper"
+  # The password is on the push URL only.
+  make_repo "https://some-acct${host}${repo}"
+  git -C "$REPO" config remote.origin.pushurl "https://some-acct:zzfake1${host}${repo}"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *zzfake* ]]
+  [[ "$output" == *$'\nvia:     fetch\nhttps:   fetches authenticate via credential helper as \'some-acct\''* ]]
+  [[ "$output" == *$'\nvia:     push\nhttps:   '"$own"* ]]
+  # And on the fetch URL only.
+  make_repo "https://some-acct:zzfake1${host}${repo}"
+  git -C "$REPO" config remote.origin.pushurl "https://some-acct${host}${repo}"
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *zzfake* ]]
+  [[ "$output" == *$'\nvia:     fetch\nhttps:   '"$own"* ]]
+  [[ "$output" == *$'\nvia:     push\nhttps:   pushes authenticate via credential helper as \'some-acct\''* ]]
+}
+
+@test "git-doctor: a login with an underscore, or of 39 characters, prints as itself" {
+  local host="@""github.com/" repo="octo-personal/some-repo.git" u
+  for u in "some_acct" "$(printf 'a%.0s' {1..39})"; do
+    make_repo "https://${u}${host}${repo}"
+    doctor_in "$REPO"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"origin:  https://${u}${host}${repo}"* ]]
+    [[ "$output" == *"https:   pushes authenticate via credential helper as '${u}'"* ]]
+  done
+}
+
+@test "git-doctor: a URL under another owner is traced with that owner's account and key" {
+  local pinned='ssh:     git@github.com via git-ssh-pinned ->'
+  git config --file "$GIT_CONFIG_GLOBAL" credential.https://github.com/octo-other.username other-acct
+  git config --file "$GIT_CONFIG_GLOBAL" core.sshCommand '$HOME/bin/git-ssh-pinned'
+  mkdir -p "$HOME/bin" "$HOME/.ssh"
+  cp "$BATS_TEST_DIRNAME/../bin/executable_git-ssh-pinned" "$HOME/bin/git-ssh-pinned"; chmod +x "$HOME/bin/git-ssh-pinned"
+  : > "$HOME/.ssh/id_personal.pub"; : > "$HOME/.ssh/id_other.pub"; : > "$HOME/.ssh/id_side.pub"
+  git config --file "$GIT_CONFIG_GLOBAL" identity.personal-acct.sshkey '~/.ssh/id_personal.pub'
+  git config --file "$GIT_CONFIG_GLOBAL" identity.other-acct.sshkey '~/.ssh/id_other.pub'
+
+  # Fetch over https from one owner, push over ssh to another (a fork): each
+  # trace names the account of the owner in its own URL, as git-ssh-pinned and
+  # git's credential.<url>.username lookup do. The account line stays origin's.
+  make_repo 'https://github.com/octo-other/some-repo.git'
+  git -C "$REPO" config remote.origin.pushurl 'git@github.com:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"account: other-acct"* ]]
+  [[ "$output" == *$'\nvia:     fetch\nhttps:   fetches authenticate via credential helper as \'other-acct\''* ]]
+  [[ "$output" == *$'\nvia:     push\n'"$pinned key ~/.ssh/id_personal.pub (identity.personal-acct.sshkey), IdentitiesOnly"* ]]
+
+  # The other way round.
+  make_repo 'git@github.com:octo-personal/some-repo.git'
+  git -C "$REPO" config remote.origin.pushurl 'https://github.com/octo-other/some-repo.git'
+  doctor_in "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"account: personal-acct"* ]]
+  [[ "$output" == *$'\nvia:     fetch\n'"$pinned key ~/.ssh/id_personal.pub (identity.personal-acct.sshkey), IdentitiesOnly"* ]]
+  [[ "$output" == *$'\nvia:     push\nhttps:   pushes authenticate via credential helper as \'other-acct\''* ]]
+
+  # An insteadOf rewrite that changes the owner, with no separate push URL.
+  git config --file "$GIT_CONFIG_GLOBAL" 'url.https://github.com/octo-other/.insteadOf' 'git@github-personal:octo-personal/'
+  make_repo 'git@github-personal:octo-personal/some-repo.git'
+  doctor_in "$REPO"
+  git config --file "$GIT_CONFIG_GLOBAL" --unset-all 'url.https://github.com/octo-other/.insteadOf'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"account: personal-acct"* ]]
+  [[ "$output" == *"https:   pushes authenticate via credential helper as 'other-acct'"* ]]
+
+  # A per-repo key pin is read under the slug of the URL traced, and an
+  # unpinned owner on the push side is said to be unpinned.
+  git config --file "$GIT_CONFIG_GLOBAL" identity.octo-other/fork.sshkey '~/.ssh/id_side.pub'
+  make_repo 'git@github.com:octo-personal/some-repo.git'
+  git -C "$REPO" config remote.origin.pushurl 'git@github.com:octo-other/fork.git'
+  doctor_in "$REPO"
+  [[ "$output" == *$'\nvia:     push\n'"$pinned key ~/.ssh/id_side.pub (identity.octo-other/fork.sshkey (per-repo pin)), IdentitiesOnly"* ]]
+  git -C "$REPO" config remote.origin.pushurl 'git@github.com:someone-else/fork.git'
+  doctor_in "$REPO"
+  [[ "$output" == *$'\nvia:     fetch\n'"$pinned key ~/.ssh/id_personal.pub"* ]]
+  [[ "$output" == *$'\nvia:     push\n'"$pinned owner unpinned; the agent picks the key"* ]]
+}
