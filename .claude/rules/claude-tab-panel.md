@@ -240,7 +240,8 @@ so a registration is needed once, and again when the view loaded while nothing
 listened or stopped polling.
 
 `install` is `start`, `register --quiet`, then the marker `panel.installed` in
-the state directory (one line, the port) and prints where the tool is; a failure leaves no marker.
+the state directory (one line, the port) and prints where the tool is and that the Toolbelt must
+show; a failure leaves no marker.
 `uninstall` is `stop` and removing the marker (iTerm2 has no call that removes a
 registration, so the tool is unticked by hand; it removes `panel.reload` too).
 `ensure` is silent and runs one at a time: nothing without the marker; nothing
