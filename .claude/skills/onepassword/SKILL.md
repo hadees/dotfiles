@@ -9,7 +9,7 @@ is where `~/.extra`'s secrets come from at `chezmoi apply` time. Those three
 run over **three separate connections that fail independently**, and almost every wasted hour with this setup comes from
 reading one channel's health as evidence about another.
 
-Start by running `onepassword-doctor` (in `~/.functions`; `doctor` runs it
+Start by running `op-doctor` (in `~/.functions`; `doctor` runs it
 last, after the six per-repo ones). It reports all three channels separately
 and finishes with a `skill:` line saying whether these notes were written
 against the software actually installed. If that line reports drift, treat
@@ -41,7 +41,7 @@ one command:
 SSH_AUTH_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ssh-add -l
 ```
 
-`onepassword-doctor` prints the `IdentityAgent` ssh resolves (from `ssh -G`,
+`op-doctor` prints the `IdentityAgent` ssh resolves (from `ssh -G`,
 ssh's own parsing) and `$SSH_AUTH_SOCK` on separate lines precisely because
 they are different questions.
 
@@ -122,7 +122,7 @@ In the 1Password case the private halves live in 1Password and never touch
 disk; the `.pub` files are only selectors. There is **no GPG keypair** despite
 the `gpgsign` name.
 `git-doctor` reports which of these are set and whether the signer and key
-file exist — run it alongside `onepassword-doctor` when signing breaks.
+file exist — run it alongside `op-doctor` when signing breaks.
 
 On a machine with no 1Password (a remote Linux box), nothing needs disabling:
 signing is simply never enabled there. To sign on a remote you keep, forward
@@ -147,7 +147,7 @@ The short version, and the rule that matters most here:
 silently outranks the cwd-based account routing that `gh()`, `claude()`, and
 `wrangler()` implement — everywhere, in every repo, including ones that
 belong to the other account. Project tokens belong in that project's
-`op run --env-file`. `onepassword-doctor`'s `extra:` line checks for exactly
+`op run --env-file`. `op-doctor`'s `extra:` line checks for exactly
 these names (names only — it never prints a value), and the overlay's
 `tests/extra-tmpl.bats` enforces it too.
 
@@ -185,7 +185,7 @@ chezmoi execute-template < private_dot_extra.tmpl   # in the overlay source
 ## Keeping this current
 
 `VERSIONS` in this directory stamps the `op` CLI and desktop-app versions
-these notes were written and verified against. `onepassword-doctor` reads it,
+these notes were written and verified against. `op-doctor` reads it,
 compares it to what is installed — both read off the install rather than by
 executing anything — and prints one of:
 

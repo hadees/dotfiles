@@ -23,7 +23,7 @@ the rule before changing them:
 - `tabstatus`, `tabstatus_wiring`, `iterm2-cookie`, `iterm2_cookie_state`, `iterm2_cookie_auto`, `iterm2_allows_all_apps`, and the terminal-title export in `claude()`: `cc-status-shim.md`
 - `claude_tab_panel_ensure`: `claude-tab-panel.md`
 - the `BROWSER` pair in `claude()`, `claude_browser_alias`: `browser-routing.md`
-- `onepassword-doctor`: `onepassword.md`
+- `op-doctor`: `onepassword.md`
 - `iterm2-doctor` and its `stamp`: `iterm2-skill.md`
 - `dotfiles()` composing `allowed_signers`: `composed-identity-files.md`
 - `dotfiles()` composing iTerm2's preferences: `iterm2-prefs.md`

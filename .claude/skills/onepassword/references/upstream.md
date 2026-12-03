@@ -1,7 +1,7 @@
 # 1Password's dev operations
 
 Where the docs are, how they version and ship, and where to look when
-`onepassword-doctor`'s `skill:` line says these notes have drifted. Verified
+`op-doctor`'s `skill:` line says these notes have drifted. Verified
 2026-08-24 against the versions in `../VERSIONS`.
 
 ## Contents
@@ -176,7 +176,7 @@ you these notes went stale; comparing versions is the substitute.
 
 ## Refreshing this skill
 
-When `onepassword-doctor` reports drift:
+When `op-doctor` reports drift:
 
 1. Read the diff between the stamped `op` version and the installed one at
    `https://app-updates.agilebits.com/product_history/CLI2`.
