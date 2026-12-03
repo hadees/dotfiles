@@ -41,11 +41,12 @@
 - Never work around it: no `--no-gpg-sign`, no `commit.gpgsign = false`, no
   repo-local `user.signingkey` or `user.email`. Identity and signing come
   from the include chain keyed on the remote URL.
-- A push or fetch is authenticated apart from signing: `git-doctor`'s
-  `https:` line means the `gh` token in the login keychain, so no unlock,
-  and a failure is a missing `gh` login for that account, mine to do. Its
-  `ssh:` line means the 1Password agent, which can wait on an unlock when a
-  commit does not.
+- A push or fetch is authenticated apart from signing. `git-doctor`'s
+  `https:` line saying `authenticate via credential helper` means, where an
+  overlay wires `git-credential-gh-user`, the `gh` token in the login
+  keychain: no unlock, and a failure is a missing `gh` login for that
+  account; tell me to log in. Its `ssh:` line means the agent (1Password on
+  a mac), which can wait on an unlock when a commit does not.
 - `git-doctor` shows the selected identity, signing config, and whether the
   key and signer exist; `onepassword-doctor` reports the three channels
   separately; `doctor` runs every doctor.

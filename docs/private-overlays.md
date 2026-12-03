@@ -302,8 +302,9 @@ repeated value is harmless. The clone's configured remote does not change.
 Precondition: `gh auth login` for that account on that machine; `gh-doctor`'s
 `token:` line shows whether it is there. Check: `git-doctor`'s `https:` line
 for the cwd (or `git remote get-url origin` printing an https URL). Remotes
-written with the `gh:` or `github:` shorthands stay on ssh: git rewrites a URL
-once, so use full URLs.
+written with the `gh:` shorthand stay on ssh, and `github:` fetches over
+`git://` (no longer served) and pushes over ssh: git rewrites a URL once, so
+use full URLs.
 Rollback: remove the `url` sections from the overlay and run `dotfiles`; git
 goes back to ssh through the 1Password agent.
 

@@ -22,7 +22,8 @@ loads unattended (`key:`), the origin's SSH alias resolution, https credential
 routing. A `rewrite:` line shows the URL git will really use when
 `insteadOf`, `pushInsteadOf` or `pushurl` changes the configured one (one URL
 for fetch and push, or one for each), and the transport lines then follow it,
-under `via:     fetch` and `via:     push` when the two differ. Each wrapper's doctor also prints a `binary:` line — which
+under `via:     fetch` and `via:     push` when the two differ.
+Each wrapper's doctor also prints a `binary:` line — which
 executable will run, a version-manager shim followed to the install it
 selects for the cwd (or "not installed under the selected node"), and the
 version read off the install without executing it (npm `package.json`,

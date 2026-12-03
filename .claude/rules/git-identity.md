@@ -73,8 +73,9 @@ the plain `git@github.com:` forms to https with `url.*.insteadOf`, so
 `git-credential-gh-user` serves `gh`'s token and nothing waits on 1Password;
 without one, transport is ssh as above. The clone's configured remote does not
 change and `includeIf hasconfig:remote.*.url` still matches that text, so
-identity and routing do not move. The `gh:`/`github:` shorthands are not
-rewritten and stay on ssh. Setup and rollback: `docs/private-overlays.md`,
+identity and routing do not move. The `gh:` shorthand is not
+rewritten and stays on ssh; `github:` fetches over `git://` (no longer served
+by GitHub) and pushes over ssh. Setup and rollback: `docs/private-overlays.md`,
 "GitHub over https on a mac".
 
 On a machine without 1Password (e.g. a remote Linux box), nothing needs
