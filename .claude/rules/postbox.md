@@ -107,8 +107,31 @@ Lead of <dir> (session <title>). Read ~/.claude-shared/topics/lead.md if it is
 not already in this conversation: it applies to this session and to no other.`
 SessionStart runs at every source, compaction included, so the line survives `/compact`. Every non-peer start logs `<time>
 lead: <dir>: yes (<title>)` or `no (<title or ->)` to `courier.log`, the count
-of every decline. Nothing is added to `prompt` or `stop`; what the line means
+of every decline. Nothing is added to `stop`; what the line means
 is the shared memory's.
+
+**The same hook says the tab has a Console.** `console_here <dir>` runs
+`${POSTBOX_PEER_CONSOLE:-$HOME/bin/peer-console} here <dir>` and succeeds on
+exit 0; no such executable, or any other exit, is "not there" and prints
+nothing. At a Lead's `start`, right after the `you are Lead of` line, a tab
+that has a Console gets one line (465 characters: what `peer-console run` is for,
+that a command refused in this session is never run there but staged with
+`peer-console stage --why`, and to say so when the pane waits on the operator)
+and the marker `$STATE/rollcall/console/<session id>` is written `told`;
+without one nothing is printed and it reads `ask`. A fresh tab's Console
+registers a moment after Lead's own start, so the first `prompt` looks again
+when the marker reads `ask` (before the roll-call), prints the same line if the
+pane is there and writes `told` either way; a session with no marker costs one
+file test per prompt. SessionStart repeats after a compaction, so the line comes
+back when the conversation has lost it. A peer's start line gains, when
+its leader's directory has a Console, a 142-character clause saying a refused
+command is only ever staged there. Markers older than 14 days are removed at a
+Lead start. `courier.log` counts it: `<time> console: <dir>: told at start`,
+`asked at start`, `told at prompt` or `none at prompt`. Cost: one
+`peer-console here` (a few file reads, no iTerm2, no Python) per Lead start,
+one more at the first prompt when the start saw none, one per peer start. Two
+tabs in one directory, one with a Console and one without, are both told: the
+tool's exit 4 corrects the second.
 
 **The roll-call also relays what the tabs logged** (`peer_news`). After the
 up and stopped check, it reads `claude-peer log show --all` from the leader

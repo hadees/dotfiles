@@ -1706,3 +1706,111 @@ leadlog() { grep "lead: $WORK: " "$POSTBOX_STATE/logs/courier.log" | tail -n 1 |
   [ "$a" = "$output" ]
   [[ "$a" != *"you are Lead"* ]]
 }
+
+# --- the start hook says the tab has a Console ------------------------------------
+
+# A stub peer-console: `here <dir>` succeeds for the directory in FAKE_CONSOLE,
+# and every call is logged.
+console_stub() {
+  cat > "$BIN/peer-console" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >> "$CONSOLE_LOG"
+[ "$1" = here ] && [ "$2" = "${FAKE_CONSOLE:-}" ]
+STUB
+  chmod +x "$BIN/peer-console"
+  export CONSOLE_LOG="$BATS_TEST_TMPDIR/console.log" POSTBOX_PEER_CONSOLE="$BIN/peer-console"
+}
+consoleline() { grep -c '^postbox: this tab has a Console pane, a terminal you drive: peer-console run -- <command> types a command there' <<< "$output" || true; }
+consolelog() { grep "console: $WORK: " "$POSTBOX_STATE/logs/courier.log" | sed 's/.*: //'; }
+consolemark() { cat "$POSTBOX_STATE/rollcall/console/s1" 2>/dev/null || echo none; }
+lead_prompt() { run payload '{"cwd":"'"$WORK"'","session_id":"s1","session_title":"proj-lead"}' hook prompt; }
+
+@test "hook start: a Lead whose tab has a Console is told once, after the Lead line, and the marker reads told" {
+  console_stub
+  export FAKE_CONSOLE="$WORK"
+  lead_start proj-lead
+  [ "$(consoleline)" -eq 1 ]
+  [ "$(printf '%s\n' "$output" | grep -nF 'you are Lead of' | cut -d: -f1)" -lt "$(printf '%s\n' "$output" | grep -n 'this tab has a Console pane' | cut -d: -f1)" ]
+  [ "$(consolemark)" = told ]
+  [ "$(consolelog)" = "told at start" ]
+  grep -qx "here $WORK" "$CONSOLE_LOG"
+  lead_prompt
+  [ "$(consoleline)" -eq 0 ]
+  [ "$(grep -c . "$CONSOLE_LOG")" -eq 1 ]
+}
+
+@test "hook start: no Console prints nothing and asks again once, at the first prompt" {
+  console_stub
+  export FAKE_CONSOLE=''
+  lead_start proj-lead
+  [ "$(consoleline)" -eq 0 ]
+  [ "$(consolemark)" = ask ]
+  [ "$(consolelog)" = "asked at start" ]
+  # the pane registers between the start and the first prompt
+  export FAKE_CONSOLE="$WORK"
+  lead_prompt
+  [ "$(consoleline)" -eq 1 ]
+  [ "$(consolemark)" = told ]
+  [ "$(consolelog | tail -n 1)" = "told at prompt" ]
+  lead_prompt
+  [ "$(consoleline)" -eq 0 ]
+}
+
+@test "hook prompt: still no Console prints nothing and the prompt after does not ask" {
+  console_stub
+  export FAKE_CONSOLE=''
+  lead_start proj-lead
+  lead_prompt
+  [ "$(consoleline)" -eq 0 ]
+  [ "$(consolelog | tail -n 1)" = "none at prompt" ]
+  [ "$(consolemark)" = told ]
+  [ "$(grep -c . "$CONSOLE_LOG")" -eq 2 ]
+  lead_prompt
+  [ "$(grep -c . "$CONSOLE_LOG")" -eq 2 ]
+}
+
+@test "hook start: a session that is neither Lead nor a peer gets no Console line and no marker" {
+  console_stub
+  export FAKE_CONSOLE="$WORK"
+  lead_start proj-alpha
+  [ "$(consoleline)" -eq 0 ]
+  [ "$(consolemark)" = none ]
+  [ ! -e "$CONSOLE_LOG" ]
+  ! grep -q 'console:' "$POSTBOX_STATE/logs/courier.log" || { echo "a non-Lead logged a console line"; false; }
+  export CLAUDE_PEER_WORKTREE="$WORK"
+  lead_start proj-lead
+  [ "$(consoleline)" -eq 0 ]
+  [ "$(consolemark)" = none ]
+}
+
+@test "hook start: a peer's line ends with the Console clause when its leader's directory has one" {
+  news_leader
+  console_stub
+  export CLAUDE_PEER_WORKTREE="$wt"
+  lead_rec "$CLAUDE_CONFIG_DIR" "$WORK" proj-7 idle
+  export FAKE_CONSOLE=''
+  run payload '{"cwd":"'"$wt"'","session_id":"p1"}' hook start
+  base=$output
+  [[ "$base" == *"postbox lead prints the current one." ]]
+  export FAKE_CONSOLE="$WORK"
+  run payload '{"cwd":"'"$wt"'","session_id":"p1"}' hook start
+  [ "$output" = "$base This tab has a Console pane (peer-console run -- <command>); a command refused in your session is only ever staged there (peer-console stage)." ]
+  [ "$(consolemark)" = none ]
+}
+
+@test "hook start: with no peer-console at all nothing is printed and the hook exits 0" {
+  lead_start proj-lead
+  [ "$status" -eq 0 ]
+  [ "$(consoleline)" -eq 0 ]
+  [ "$(consolemark)" = ask ]
+  [ "$(consolelog)" = "asked at start" ]
+}
+
+@test "hook start: a Lead start removes console markers older than 14 days and keeps newer ones" {
+  mkdir -p "$POSTBOX_STATE/rollcall/console"
+  touch -t 202001010000 "$POSTBOX_STATE/rollcall/console/old"
+  touch "$POSTBOX_STATE/rollcall/console/new"
+  lead_start proj-lead
+  [ ! -e "$POSTBOX_STATE/rollcall/console/old" ]
+  [ -e "$POSTBOX_STATE/rollcall/console/new" ]
+}
