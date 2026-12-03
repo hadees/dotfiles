@@ -101,8 +101,11 @@ leaves the setting off and the next hundred commits unsigned.
 A mac whose signing key is a private key on disk, and whose `git-doctor` `key:`
 line reads "private key on disk, loads with no passphrase", needs no app, agent
 or unlock to sign (`docs/private-overlays.md`, "An on-disk signing key (mac)").
-Any other `key:` reading is the unlock-and-retry path; the four lines below are
-the 1Password branch.
+The other readings: a selector or literal key, or a key the agent holds,
+waits on that signer or agent (unlock or approve, then retry); a key that does
+NOT load (a passphrase, or a mode wider than 0600) or is unreadable is a fault
+in the key file that no unlock clears. The four lines below are the 1Password
+branch.
 
 Signing is **entirely machine-local** — the tracked `.gitconfig` does not
 enable it, so a fresh clone defaults to unsigned rather than failing on a
