@@ -191,6 +191,10 @@ When `verify.sh` reports drift, the update is one motion:
    files, the `utilities` listings and the `it2tip` titles; `comm` the sorted
    `strings -a` of the two executables, then filter the additions for
    `NoSync*`, `AdvancedSetting.*`, `Toolbelt.*` and `*Trigger` class names.
+   `strings -a` reads ASCII only, and macOS `strings` has no `-e`: the app also
+   keeps UTF-16 text (the descriptions of three advanced settings added in 3.7.8
+   were found only that way), so also pull UTF-16LE runs out of both
+   executables (a short `python3 -I` regex over the bytes) and diff those.
    The release notes say nothing about the dictionary or about preference
    keys; this is the only way to see those. `verify.sh --app <old bundle>`
    with the new manifest should then fail on exactly the facts you labelled

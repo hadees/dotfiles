@@ -198,7 +198,8 @@ whose session runs tmux in control mode.
 ## Advanced settings added in 3.7.8 and 3.7.9
 
 Settings > Advanced; the binary stores each as `AdvancedSetting.<key>`.
-Descriptions are the ones in the binary where it has one:
+Descriptions are the binary's own. Those marked UTF-16 (they carry curly
+quotes) are invisible to `strings -a`; the rest are ASCII:
 
 - `useTaskIOMonitors` — "Use the new implementation of session input and
   output, which keeps sessions with heavy output from slowing down typing in
@@ -206,16 +207,31 @@ Descriptions are the ones in the binary where it has one:
   holds this machine's bucket (a number, 59 here) and `NoSyncTokenExecutionStatsFile`
   names a stats file. The release notes call it an optional mode that processes
   each session's output independently.
-- `limitSessionsProcessingOutput` (no description in the binary),
-  `visibleSessionExecutionWeight` ("How many times as much processing
+- `limitSessionsProcessingOutput` — "Limit how many sessions process output at
+  once, as set by “Sessions processing output at once” in Settings > General >
+  Magic?" Turn it off if you suspect the limit of causing a problem, such as a
+  session that stops updating. Applies only with the new implementation; needs a
+  restart (UTF-16).
+- `visibleSessionExecutionWeight` ("How many times as much processing
   time a visible session gets as a hidden one when more sessions have output to
   process than can run at once") and `tokenExecutionTimeSlice` ("Seconds a
   session processes output before letting a waiting session take a turn").
-  The last two apply only with the new implementation and need a restart.
+  Both apply only with the new implementation and need a restart.
 - `progressReportTimeout` — "Hide a progress bar reported with OSC 9;4 after
   this many seconds without an update."
-- `holdScreenDuringPromptRepaint`, `keepJobsRunningWhenQuitInstallsUpdate` — the
-  binary has no description string for either; only the names.
+- `holdScreenDuringPromptRepaint` — "Keep showing the screen as it was while the
+  shell redraws its prompt?" Some line editors, nushell's among them, redraw the
+  prompt and command line on every keystroke; with it on, iTerm2 keeps drawing the
+  old screen until the redraw finishes so the command does not blink (UTF-16).
+- `keepJobsRunningWhenQuitInstallsUpdate` — "Keep jobs running when quitting to
+  install a software update." When a quit installs a downloaded update ("Install
+  on Quit", or an update ready to install), running jobs are left alive and
+  restored at the next launch, as with "Install and Relaunch". Only with session
+  restoration on (UTF-16).
+
+3.7.8 or 3.7.9 also added a setting, whose key was not identified, for showing the
+window name beside the tabs in the Compact and Minimal themes ("When a custom
+name is set", the default, or "Always"); UTF-16 text again.
 
 ## Two of the same
 

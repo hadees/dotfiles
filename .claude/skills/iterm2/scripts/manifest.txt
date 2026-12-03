@@ -215,7 +215,7 @@ tipcount 123
 info SUFeedURLForFinal https://iterm2.com/appcasts/final_modern.xml
 info SUFeedURLForTesting https://iterm2.com/appcasts/testing_modern.xml
 # 3.7.8: a second, backup appcast (backup_update.xml), and an advanced setting
-# whose name says it keeps jobs running when a quit installs an update.
+# that keeps jobs running when a quit installs an update.
 binstr https://iterm2.com/appcasts/backup_update.xml?betas=
 binstr NoSyncBackupUpdateLastCheck
 binstr NoSyncBackupUpdateWarnedVersion

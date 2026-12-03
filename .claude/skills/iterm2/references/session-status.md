@@ -162,7 +162,7 @@ Behaviour that changed inside 3.7, worth knowing before debugging a row:
 | 3.7.7 | The integration installs on a host reached through SSH Integration (iTerm2 > Install Claude Code Integration from a session there, a tmux Integration pane included), so Claude Code there reports status too; Uninstall removes it from every connected host. |
 | 3.7.7 | `it2 session set-status` gained `--expires-on progress-end` with `--then-status/--then-dot-color/--then-text-color/--then-detail`, `--progress`, `--turn-open`, `--if-turn-open`, `--if-background-tasks`, `--background-tasks-delta`, `--json`, `--quiet-if-unresolved`, `--tmux/--tmux-pane`; `it2 session get-status` prints `status, text_color, dot_color, detail, background_tasks, turn_open`. |
 | 3.7.8 | Purple `background` status for Claude Code and Codex; Program Status Protocol (OSC 7501) reports from Claude Code are followed (release notes only). |
-| 3.7.8 | `it2 session delete-clipping`; `add-clipping` prints the ID; the Code Review model selector (above). |
+| 3.7.8 | `it2 session delete-clipping`; `add-clipping` prints the ID; the Code Review model selector (under Workgroups, below). |
 | 3.7.9 | A security release: replies sent back to programs strip control characters that could be injected into the shell (title reports too), after a crafted file shown with `cat` could run commands through the Kitty image and drag-and-drop protocols (release notes; behaviour not tested). The bundle's `it2` also gained strings for an agent name in `set_session_status(agent`, an `agentFlagRefused` reply field, an `it2-consent.lock` file and the sentence "Ask macOS for permission to send iTerm2 AppleEvents, then exit."; what they do was not read. `cc-status` and `imgcat` differ byte-wise from 3.7.7's, `it2tip` does not. |
 
 ## Workgroups
@@ -288,7 +288,8 @@ group in the API (`parent_group_id` on creating a group, a `set_tab_group_parent
 request), the refusals "A tab group can't be nested in itself" and "No such
 parent tab group in this window", and tmux integration saves and restores
 group parents, so groups survive a detach (release notes). The Python package
-is not in the app, so its method names were not read.
+is not in the app, so its method names were not read. A menu title **Move
+Tab to New Sub-group…** is in the executable (UTF-16).
 
 ## The Companion app
 
