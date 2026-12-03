@@ -298,7 +298,7 @@ rule first.
 | `issue-practice` | the issue forms and labels, session stamp, origins, `gh` issue guard and private-details check |
 | `discussions` | the one writer of Discussions: private by default, `publish`, the link rule, the opt-in, a plan's parts and its local copy |
 | `pane-sight` | reading and picturing another pane, its scope gate and audit log, screen-heads-up |
-| `peer-console` | the Console pane's tool: run, stage, wait, the gate, the audit log |
+| `peer-console` | the Console pane's tool: run, stage, wait, the gate, the audit log, the refused-command net |
 | `branchname` | the branch label a prompt or status line shows, the detached-slot base record |
 | `postbox` | cross-profile session mail, its hooks, the courier, the roll-call |
 | `remote-mcp` | bearer-token MCP servers, the tailnet forwarder |

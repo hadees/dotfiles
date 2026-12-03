@@ -64,8 +64,8 @@ both for the tests. The state is under `$HOME/.local/state/peer-console/` (direc
 ## The gate
 
 The sanctioned route and the record, not a sandbox (`pane-sight.md` is the model): a
-session with Bash can call iTerm2's API itself. In order, for every verb but `banner`
-and `here`:
+session with Bash can call iTerm2's API itself. In order, for every verb but `banner`,
+`here`, `pane`, `hook` and `settings`:
 
 1. macOS and the runtime (exit 2, 5).
 2. The caller's pane is `ITERM_SESSION_ID`'s part after the colon, else exit 4 `no-pane`.
@@ -115,6 +115,48 @@ the Bash call, never stdin or a file, so `denyguard` scans it like any command a
 auto-mode classifier reads it: a path a profile denies cannot be staged or run through
 the pane without the same refusal. A command or reason with a newline or any control
 character is exit 2 before anything is sent.
+
+## The refused-command net
+
+A counting net behind the rule that a command auto mode refused is only ever staged, not
+a wall (`pane-sight.md` is the model for the stance). That rule is stated in postbox's
+Console start line (`CONSOLE_LINE` in `bin/executable_postbox`) and in the Console bullet
+of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
+
+- **`hook denied`** reads one `PermissionDenied` payload on stdin and, for tool `Bash`
+  with a `session_id` and a `tool_input.command`, appends to `refused.tsv` (UTC time,
+  session id, digest) the SHA-256 of the command with every run of whitespace folded to
+  one space and the ends trimmed. It also writes the digest of the command's argv, and for
+  `peer-console run|stage|answer … -- <rest>` that of `<rest>`: shell-split and rejoined, so `run`
+  sees the same argv with the quotes gone, and only when it holds no shell operator at all.
+  A pipe, paren, redirect or unquoted chain anywhere records no argv digest, only the
+  digest of the whole refused command, so it is caught only when re-sent verbatim and never
+  blocks a shorter command nobody refused; a quoted `'a && b'` is one word. `<rest>` starts after the first `--`
+  that is not an option's value, as `stage` parses it, so a `--why` holding ` -- `
+  hides nothing. No command text is stored. It needs no iTerm2, runs under the `python3` on
+  `PATH`, prints nothing and exits 0 whatever happens (a `PermissionDenied` hook's output
+  can tell the model to retry), and drops rows older than 14 days as it writes.
+- **`settings`** prints the one entry (matcher `Bash`, timeout 5) for a profile's
+  `hooks.PermissionDenied` and edits nothing: each `settings.json` belongs to its overlay,
+  as with `operator-asks settings`. Its entry and `operator-asks`' are two entries side by
+  side under the same `PermissionDenied` event: `operator-asks`' runs on every refusal,
+  this one, with matcher `Bash`, on a refused Bash command only.
+- **`run` and `answer`** check right after the gate, before anything is locked or sent: a digest of
+  the command recorded for its own `CLAUDE_CODE_SESSION_ID` is exit 3 `refused-before`, a
+  `refused:refused-before` audit row, and a stderr line naming `stage`. `stage` is never
+  refused by it. `status` shows `refused-net: <n> digests recorded, <m> refused`
+  (14 days), or `refused-net: not wired` and a pointer to `settings` until `refused.tsv`
+  exists.
+- **What it misses**: a reworded command; a lone escaped or quoted operator character
+  (`\;`, `\(`, `'|'`), read as an operator, so only the whole-text digest is kept;
+  a trailing `# comment`, which changes the words `run` compares;
+  a word the shell expands (`~`, `$VAR`, a glob, backticks), hashed as typed by the hook
+  but expanded before `run` sees it; and a refusal by a hook or a `deny` rule, for
+  which the event never runs (https://code.claude.com/docs/en/hooks says so). Those rest on
+  `denyguard` reading the `peer-console` call and on the rule text.
+- **Tell that it broke**: a refusal counted in `operator-asks count` (`denied:`) that does
+  not raise the digest count on `peer-console status`'s `refused-net:` line (a payload field
+  renamed in a later Claude Code does this).
 
 ## The audit log
 

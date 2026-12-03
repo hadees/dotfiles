@@ -12,6 +12,8 @@
 #   peer-console status [--line]
 #   peer-console banner <who> -- <why>
 #   peer-console here <dir>
+#   peer-console hook denied                   a PermissionDenied payload on stdin
+#   peer-console settings                      the hook entry an overlay pastes
 #
 # The first stdout line of run, stage, wait, answer and interrupt is a state line:
 # tab-separated key=value (state exit id dur lines why edited), then the output.
@@ -26,6 +28,8 @@
 # command is always an argument of this one (never stdin or a file), so denyguard and
 # the classifier read it. This is the sanctioned route and the record, not a sandbox.
 # `stage` types a command and never presses Return: that keypress is the operator's.
+# `hook denied` records a digest (never the text) of each Bash command auto mode refused,
+# per session, in refused.tsv; `run` and `answer` refuse a command they find there and name `stage`.
 #
 # To iTerm2 it sends variable gets, GetPrompt, ListPrompts, GetBuffer and SendText,
 # and nothing else. Inputs: the runtime from PEER_CONSOLE_PYTHON or iTerm2's own
@@ -65,6 +69,106 @@ cmd_banner() {
   [ $# -ge 3 ] && [ "$2" = -- ] || usage
   bw=$1; shift 2
   printf '\033[7m STAGED by %s \033[0m %s\nEnter runs it · edit it · Ctrl-U clears it\n' "$bw" "$*"
+  exit 0
+}
+
+# hook denied: for a PermissionDenied hook. Records digests of the refused Bash command in
+# refused.tsv; which digests, and what the net misses, is "The refused-command net" in
+# .claude/rules/peer-console.md. No command text is stored. Prints nothing, exits 0 always.
+cmd_hook() {
+  [ "${1:-}" = denied ] && command -v python3 >/dev/null 2>&1 || exit 0
+  python3 -I -c '
+import hashlib, json, os, re, shlex, sys, time
+
+def dig(s):
+    return hashlib.sha256(" ".join(s.split()).encode()).hexdigest()
+
+def toks(s):
+    lex = shlex.shlex(s, posix=True, punctuation_chars=";&|<>()\n")
+    lex.whitespace = " \t\r"
+    lex.whitespace_split = True
+    lex.commenters = ""   # a # inside a word (a URL fragment) is not a comment
+    return list(lex)
+
+def argv(ts):
+    # what `run` is handed, as one string: the shell-split words, only when the command
+    # holds no shell operator at all. Any pipe, paren, redirect or chain gives None: the
+    # denial may be of any part, and a cut that guesses wrong refuses a command nobody
+    # refused. Such a command is caught only by the digest of its whole text.
+    if any(t and not t.strip("();<>|&\n") for t in ts):
+        return None
+    return " ".join(ts)
+
+def tail(ts):
+    # the words after the `--` of the first peer-console run or stage, found the way `parse`
+    # does: `--why` and the other options take the next word whole, so a reason holding
+    # a `--` cannot hide the command
+    for i in range(len(ts) - 2):
+        if ts[i].rsplit("/", 1)[-1] == "peer-console" and ts[i + 1] in ("run", "stage", "answer"):
+            j = i + 2
+            while j < len(ts) and ts[j] in ("--why", "--timeout", "--quiet", "--lines"):
+                j += 2
+            return ts[j + 1:] if j < len(ts) and ts[j] == "--" else []
+    return []
+
+try:
+    p = json.load(sys.stdin)
+    cmd, sid = p["tool_input"]["command"], p["session_id"]
+    if p["tool_name"] != "Bash" or not isinstance(cmd, str) or not cmd.strip():
+        sys.exit(0)
+    if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", sid):
+        sys.exit(0)
+    ds = [dig(cmd)]
+    try:
+        ts = toks(cmd)
+    except ValueError:
+        ts = []
+    # a separator anywhere in the whole command (before `peer-console run` too) leaves no argv digest
+    for part in ((ts, tail(ts)) if argv(ts) is not None else ()):
+        w = argv(part)
+        if w:
+            ds.append(dig(w))
+    ds = list(dict.fromkeys(ds))
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    cut = time.strftime(fmt, time.gmtime(time.time() - 14 * 86400))
+    state = os.environ["HOME"] + "/.local/state/peer-console"
+    path = state + "/refused.tsv"
+    os.umask(0o077)
+    os.makedirs(state, 0o700, exist_ok=True)
+    try:
+        old = open(path).read().splitlines()
+    except OSError:
+        old = []
+    keep = [l for l in old if l.split("\t")[0] >= cut]
+    rows = "".join("%s\t%s\t%s\n" % (time.strftime(fmt, time.gmtime()), sid, d) for d in ds)
+    if len(keep) == len(old):
+        with open(path, "a") as f:
+            f.write(rows)
+    else:
+        with open(path + ".tmp", "w") as f:
+            f.write("".join(l + "\n" for l in keep) + rows)
+        os.replace(path + ".tmp", path)
+except BaseException:
+    pass
+' >/dev/null 2>&1 || true
+  exit 0
+}
+
+# settings: the entry for a profile's settings.json hooks, which its overlay owns.
+cmd_settings() {
+  [ $# -eq 0 ] || usage
+  cat <<'EOS'
+peer-console does not edit settings.json: each profile's file is owned by its overlay.
+Add this to that file's "hooks" (merging with what is there, beside any other
+PermissionDenied entry):
+
+  "PermissionDenied": [
+    { "matcher": "Bash", "hooks": [{ "type": "command", "timeout": 5, "command": "[ -x ~/bin/peer-console ] && exec ~/bin/peer-console hook denied || true" }] }
+  ]
+
+It appends one row (time, session id, SHA-256 digest) per refused command to
+~/.local/state/peer-console/refused.tsv, prints nothing, and fails open.
+EOS
   exit 0
 }
 
@@ -131,6 +235,8 @@ case $verb in
   here) cmd_here "$@" ;;
   banner) cmd_banner "$@" ;;
   pane) cmd_pane "$@" ;;
+  hook) cmd_hook "$@" ;;
+  settings) cmd_settings "$@" ;;
   run|stage|wait|answer|interrupt|read|status) ;;
   *) usage ;;
 esac
@@ -197,6 +303,7 @@ WHY = {
     "banner": "the Console did not show the staging banner",
     "unconfirmed": "the staged command did not show at the Console's prompt",
     "send": "iTerm2 would not take the text",
+    "refused-before": 'refused in this session: hand it over with peer-console stage --why "<reason>" -- <command>',
 }
 
 
@@ -441,6 +548,21 @@ def registrations():
     return out
 
 
+def digest(s):
+    return hashlib.sha256(" ".join(s.split()).encode()).hexdigest()
+
+
+def refused_rows():
+    """(session id, digest) of the last 14 days of refused.tsv, which `hook denied` writes."""
+    cut = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 14 * 86400))
+    try:
+        with open(STATE + "/refused.tsv") as f:
+            rows = [l.rstrip("\n").split("\t") for l in f]
+    except OSError:
+        return []
+    return [(r[1], r[2]) for r in rows if len(r) == 3 and r[0] >= cut]
+
+
 def read_rec(cid):
     return readkv(STATE + "/runs/" + cid)
 
@@ -676,6 +798,8 @@ async def await_run(conn, g, rec, a):
 
 async def v_run(conn, a):
     g = await gate(conn)
+    if CALLER != "-" and (CALLER, digest(a["text"])) in refused_rows():
+        refuse("refused-before", text=a["text"])
     with Lock(g.cid):
         p = await empty_prompt(conn, g)
         if not audit("run", "ok", "sent", a["text"]):
@@ -747,6 +871,9 @@ async def own_running(conn, g, states):
 
 async def v_answer(conn, a):
     g = await gate(conn)
+    # an answer typed into a shell, ssh or REPL running in the Console runs as a command
+    if CALLER != "-" and (CALLER, digest(a["text"])) in refused_rows():
+        refuse("refused-before", text=a["text"])
     with Lock(g.cid):
         rec, p = await own_running(conn, g, (RUNNING,))
         if echo_off(g.tty):
@@ -792,6 +919,22 @@ def counts():
     return n
 
 
+def net_line():
+    if not os.path.exists(STATE + "/refused.tsv"):
+        return "refused-net: not wired, or nothing refused yet (peer-console settings prints the hook)"
+    cut = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 14 * 86400))
+    runs = 0
+    try:
+        with open(AUDIT) as f:
+            for l in f:
+                c = l.split("\t")
+                if len(c) >= 3 and c[0] >= cut and c[2] == "refused:refused-before":
+                    runs += 1
+    except OSError:
+        pass
+    return "refused-net: %d digests recorded, %d refused (14 days)" % (len(refused_rows()), runs)
+
+
 async def v_status(conn, a):
     g = await gate(conn)
     audit("status", "ok")
@@ -806,9 +949,9 @@ async def v_status(conn, a):
               (g.cid[:8], "yes" if p else "no", state, out, n["ok"], n["refused"], n["failed"]))
     else:
         print("console:     %s\ndir:         %s\nmarks:       %s\nstate:       %s\noutstanding: %s%s\nlock:        %s\n"
-              "audit:       %d ok, %d refused, %d failed (7 days)" %
+              "audit:       %d ok, %d refused, %d failed (7 days)\n%s" %
               (g.cid, g.dir, "yes" if p else "no", state, out, (": " + rec["text"]) if rec else "",
-               "held" if held else "free", n["ok"], n["refused"], n["failed"]))
+               "held" if held else "free", n["ok"], n["refused"], n["failed"], net_line()))
     stop(0)
 
 
