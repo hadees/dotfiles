@@ -806,7 +806,7 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   run hook_denied Bash session-lead 'peer-console stage --why x -- rm -rf build'
   [ "$(wc -l < "$STATE/refused.tsv")" -eq 6 ]
   grep -q $'\t'"$(digest 'rm -rf build')"'$' "$STATE/refused.tsv"
-  ! grep -q 'push\|commit\|build' "$STATE/refused.tsv"
+  ! grep -q 'push\|commit\|build' "$STATE/refused.tsv" || { echo "command text was stored"; false; }
   [ "$(stat -c %a "$STATE/refused.tsv" 2>/dev/null || stat -f %Lp "$STATE/refused.tsv")" = 600 ]
 }
 
@@ -852,8 +852,8 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   hook_denied Bash session-lead 'cd /tmp; rm -rf build'
   hook_denied Bash session-lead $'cd /tmp\nrm -rf build'
   [ "$(wc -l < "$STATE/refused.tsv")" -eq 3 ]
-  ! grep -q "$(digest 'git status')" "$STATE/refused.tsv"
-  ! grep -q "$(digest 'cd /tmp')" "$STATE/refused.tsv"
+  ! grep -q "$(digest 'git status')" "$STATE/refused.tsv" || { echo "git status was recorded"; false; }
+  ! grep -q "$(digest 'cd /tmp')" "$STATE/refused.tsv" || { echo "cd /tmp was recorded"; false; }
   run peer-console run -- git status
   [[ "$output" != *"why=refused-before"* ]]
   run peer-console run -- cd /tmp
@@ -929,7 +929,7 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   run hook_denied Bash session-lead 'ls'
   [ "$status" -eq 0 ]
   [ "$(wc -l < "$STATE/refused.tsv")" -eq 1 ]
-  ! grep -q old-session "$STATE/refused.tsv"
+  ! grep -q old-session "$STATE/refused.tsv" || { echo "an old row survived"; false; }
   empty="$BATS_TEST_TMPDIR/empty"; mkdir -p "$empty"
   run env -i PATH="$empty" HOME="$HOME" /bin/sh "$BIN/peer-console" hook denied <<< '{}'
   [ "$status" -eq 0 ]; [ -z "$output" ]
