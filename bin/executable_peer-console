@@ -72,9 +72,10 @@ cmd_banner() {
   exit 0
 }
 
-# hook denied: for a PermissionDenied hook. Appends the digest of the refused Bash command
-# (and of what follows `--` in a peer-console run or stage) to refused.tsv, rows older
-# than 14 days dropped. No command text is stored. Prints nothing, exits 0 whatever happens.
+# hook denied: for a PermissionDenied hook. Appends to refused.tsv the digest of the refused
+# Bash command, of its argv up to the first shell operator, and of the same for what follows
+# `--` in a peer-console run or stage; rows older than 14 days dropped. No command text is
+# stored. Prints nothing, exits 0 whatever happens.
 cmd_hook() {
   [ "${1:-}" = denied ] && command -v python3 >/dev/null 2>&1 || exit 0
   python3 -I -c '
@@ -82,6 +83,21 @@ import hashlib, json, os, re, shlex, sys, time
 
 def dig(s):
     return hashlib.sha256(" ".join(s.split()).encode()).hexdigest()
+
+def argv(s):
+    # what `run` is handed: the shell-split words up to the first shell operator, whose
+    # redirects and pipes the shell takes and the tool never sees
+    lex = shlex.shlex(s, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    out = []
+    for t in lex:
+        if t and not t.strip("();<>|&"):
+            # ponytail: `2 >f` (a spaced digit) loses its argument too, which only costs a miss
+            if t[0] in "<>" and out and out[-1].isdigit():
+                out.pop()
+            break
+        out.append(t)
+    return " ".join(out)
 
 try:
     p = json.load(sys.stdin)
@@ -92,12 +108,13 @@ try:
         sys.exit(0)
     ds = [dig(cmd)]
     m = re.search(r"peer-console\s+(?:run|stage)\b.*?\s--\s+(.*)$", cmd, re.S)
-    if m and m.group(1).strip():
+    for part in (cmd, m.group(1) if m and m.group(1).strip() else ""):
         try:
-            rest = " ".join(shlex.split(m.group(1)))
+            if part.strip():
+                ds.append(dig(argv(part)))
         except ValueError:
-            rest = m.group(1)
-        ds.append(dig(rest))
+            pass
+    ds = list(dict.fromkeys(ds))
     fmt = "%Y-%m-%dT%H:%M:%SZ"
     cut = time.strftime(fmt, time.gmtime(time.time() - 14 * 86400))
     state = os.environ["HOME"] + "/.local/state/peer-console"
@@ -886,6 +903,8 @@ def counts():
 
 
 def net_line():
+    if not os.path.exists(STATE + "/refused.tsv"):
+        return "refused-net: not wired, or nothing refused yet (peer-console settings prints the hook)"
     cut = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 14 * 86400))
     runs = 0
     try:

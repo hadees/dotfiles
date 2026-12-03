@@ -119,31 +119,35 @@ character is exit 2 before anything is sent.
 ## The refused-command net
 
 A counting net behind the rule that a command auto mode refused is only ever staged, not
-a wall (`pane-sight.md` is the model for the stance).
+a wall (`pane-sight.md` is the model for the stance). That rule is stated in postbox's
+Console start line (`CONSOLE_LINE` in `bin/executable_postbox`) and in the Console bullet
+of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
 
 - **`hook denied`** reads one `PermissionDenied` payload on stdin and, for tool `Bash`
   with a `session_id` and a `tool_input.command`, appends to `refused.tsv` (UTC time,
   session id, digest) the SHA-256 of the command with every run of whitespace folded to
-  one space and the ends trimmed. For `peer-console run|stage … -- <rest>` it also
-  writes the digest of `<rest>`, shell-split and rejoined as the argv the tool will see.
-  No command text is stored. It needs no iTerm2, runs under the `python3` on `PATH`,
-  prints nothing and exits 0 whatever happens (a `PermissionDenied` hook's output can tell
-  the model to retry), and drops rows older than 14 days as it writes.
+  one space and the ends trimmed. It also writes the digest of the command's argv, and for
+  `peer-console run|stage … -- <rest>` that of `<rest>`: shell-split, rejoined, and cut at
+  the first shell operator (`|`, `;`, `&`, `<`, `>`, `(`; a digit just before a redirect
+  goes with it), so `run` sees the same argv: quotes are gone and `2>&1` or `| tail` never
+  reached it. No command text is stored. It needs no iTerm2, runs under the `python3` on
+  `PATH`, prints nothing and exits 0 whatever happens (a `PermissionDenied` hook's output
+  can tell the model to retry), and drops rows older than 14 days as it writes.
 - **`settings`** prints the one entry (matcher `Bash`, timeout 5) for a profile's
   `hooks.PermissionDenied` and edits nothing: each `settings.json` belongs to its overlay,
-  as with `operator-asks settings`.
+  as with `operator-asks settings`. Its entry and `operator-asks`' are two entries side by
+  side under the same `PermissionDenied` event, each running on every refusal.
 - **`run`** checks right after the gate, before anything is locked or sent: a digest of
   its command recorded for its own `CLAUDE_CODE_SESSION_ID` is exit 3 `refused-before`, a
   `refused:refused-before` audit row, and a stderr line naming `stage`. `stage` is never
   refused by it. `status` shows `refused-net: <n> digests recorded, <m> runs refused`
-  (14 days).
+  (14 days), or `refused-net: not wired` and a pointer to `settings` until `refused.tsv`
+  exists.
 - **What it misses**: a reworded command; and a refusal by a hook or a `deny` rule, for
-  which the event never runs ("The hook doesn't run when you deny a permission dialog,
-  when a `PreToolUse` hook blocks a call, or when a `deny` rule matches"). Those rest on
+  which the event never runs (https://code.claude.com/docs/en/hooks says so). Those rest on
   `denyguard` reading the `peer-console` call and on the rule text.
-  https://code.claude.com/docs/en/hooks
 - **Tell that it broke**: the payload's field renamed in a later Claude Code leaves
-  `refused-net: 0 digests recorded` beside `denied:` rows in `operator-asks count`.
+  `refused-net: not wired` beside `denied:` rows in `operator-asks count`.
 
 ## The audit log
 

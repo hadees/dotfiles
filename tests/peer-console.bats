@@ -774,20 +774,38 @@ print(json.dumps({"tool_name": t, "session_id": s, "tool_input": {"command": c},
 
 digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.read().encode()).hexdigest())'; }
 
-@test "hook denied: one row for a Bash denial, two for a denied run or stage, no command text, never prints" {
+@test "hook denied: one row for a plain Bash denial, a row per distinct digest for a quoted or denied run or stage, no command text, never prints" {
   run hook_denied Bash session-lead 'git  push   origin'
   [ "$status" -eq 0 ]; [ -z "$output" ]
   [ "$(wc -l < "$STATE/refused.tsv")" -eq 1 ]
   grep -q $'\tsession-lead\t'"$(digest 'git push origin')"'$' "$STATE/refused.tsv"
   run hook_denied Bash session-lead "peer-console run --timeout 5 -- git commit -m 'a  b'"
   [ "$status" -eq 0 ]; [ -z "$output" ]
-  [ "$(wc -l < "$STATE/refused.tsv")" -eq 3 ]
+  [ "$(wc -l < "$STATE/refused.tsv")" -eq 4 ]
   grep -q $'\tsession-lead\t'"$(digest 'git commit -m a b')"'$' "$STATE/refused.tsv"
   run hook_denied Bash session-lead 'peer-console stage --why x -- rm -rf build'
-  [ "$(wc -l < "$STATE/refused.tsv")" -eq 5 ]
+  [ "$(wc -l < "$STATE/refused.tsv")" -eq 6 ]
   grep -q $'\t'"$(digest 'rm -rf build')"'$' "$STATE/refused.tsv"
   ! grep -q 'push\|commit\|build' "$STATE/refused.tsv"
-  [ "$(stat -f %Lp "$STATE/refused.tsv" 2>/dev/null || stat -c %a "$STATE/refused.tsv")" = 600 ]
+  [ "$(stat -c %a "$STATE/refused.tsv" 2>/dev/null || stat -f %Lp "$STATE/refused.tsv")" = 600 ]
+}
+
+@test "hook denied: quotes and shell operators are cut so run's argv matches" {
+  # a quoted argument: the hook sees the quotes, run sees the argument they made
+  hook_denied Bash session-lead 'git commit -m "fix  it"'
+  run peer-console run -- git commit -m "fix  it"
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
+  # redirects and pipes after the command are the shell's, never an argument
+  hook_denied Bash session-lead 'git push origin 2>&1 | tail -3'
+  run peer-console run -- git push origin
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
+  hook_denied Bash session-lead 'peer-console run -- make test | tail -5; echo done'
+  run peer-console run -- make test
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
+  hook_denied Bash session-lead 'peer-console run --lines 9 -- git fetch 2>&1'
+  run peer-console run -- git fetch
+  [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
+  [ "$(nsends)" -eq 0 ]
 }
 
 @test "hook denied: nothing for another tool, bad JSON, no session id, no command" {
@@ -863,7 +881,7 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
 
 @test "status: refused-net counts the digests recorded and the runs it refused" {
   run peer-console status
-  [[ "$output" == *"refused-net: 0 digests recorded, 0 runs refused"* ]]
+  [[ "$output" == *"refused-net: not wired"*"peer-console settings"* ]]
   hook_denied Bash session-lead 'git push'
   run peer-console run -- git push
   [ "$status" -eq 3 ]
