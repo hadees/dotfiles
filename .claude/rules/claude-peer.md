@@ -113,9 +113,9 @@ trigger without its variable name and pattern and it never fires, so nobody is
 ever asked to type one. A trigger it did not write is never touched. The cost
 of disabling the job trigger: a `claude` not started through the wrapper
 (`command claude`, an editor terminal) enters no workgroup, and `claude
---version` no longer does either. Because a slot pane waits, entering costs
-three blocked `sh` processes per tab and no Claude, row, registry record or
-worktree until a peer is started; where Hermes routes, one idle shell more.
+--version` no longer does either. As a slot pane waits, entering costs a
+blocked `sh` (Ideas), `gh dash` running (PRs), an idle shell where Hermes
+routes, and no Claude, row, registry record or worktree until a peer starts.
 `status` prints `default:` as `peers (<n> profiles, <k> workgroups by
 variable)`, `builtin` or `mixed`, and a second line when the enter file and the
 triggers disagree (the file missing means the wrapper sends nothing; iTerm2's
