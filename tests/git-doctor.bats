@@ -179,6 +179,22 @@ doctor_with_path() {
   [[ "$(cat "$MARK")" != *"$PATHBIN/ssh-keygen"* ]]
 }
 
+@test "git-doctor key: under ssh-keygen a .pub with its private key beside it is probed as that key" {
+  signing_with "$HOME/.ssh/id_fixture.pub" "$BATS_TEST_TMPDIR/chosen/ssh-keygen"
+  private_fixture
+  printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  keygen_stub "$BATS_TEST_TMPDIR/chosen/ssh-keygen" 0
+  doctor_with_path
+  [[ "$output" == *"key:     private key on disk, loads with no passphrase"* ]]
+  [[ "$(cat "$MARK")" == *"$BATS_TEST_TMPDIR/chosen/ssh-keygen"* ]]
+  # Under any other program the same .pub stays a selector and nothing runs.
+  : > "$MARK"
+  git config --file "$HOME/.gitconfig-personal" gpg.ssh.program "$BATS_TEST_TMPDIR/chosen/other-signer"
+  doctor_with_path
+  [[ "$output" == *"key:     public half only (a selector)"* ]]
+  [ ! -s "$MARK" ]
+}
+
 @test "git-doctor key: a key file this user cannot read is said so, not taken for a selector" {
   [ "$(id -u)" -ne 0 ] || skip "root reads every file"
   signing_with "$HOME/.ssh/id_fixture"

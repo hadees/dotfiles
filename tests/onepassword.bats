@@ -7,11 +7,14 @@
 # software installed here. Sandboxed HOME and PATH; op, ssh, and ssh-add are
 # stubs, so no vault, agent, or network is touched.
 #
-# The app bundle and op-ssh-sign live at absolute paths that cannot be stubbed,
-# so assertions about those lines check the label and the shape rather than a
-# fixed verdict: the same tests have to pass on a mac with 1Password installed
-# and on a Linux CI runner without it. All names here are fixtures — no real
-# account, vault, or item may appear (see CLAUDE.md).
+# The app bundle lives at an absolute path that cannot be stubbed, so the
+# app: line asserts the label and the shape rather than a fixed verdict: the
+# same tests have to pass on a mac with 1Password installed and on a Linux CI
+# runner without it. op-ssh-sign is stubbed through ONEPASSWORD_OP_SSH_SIGN,
+# so every branch of the signer: line runs on every host. The doctor runs from
+# a directory outside any repository, so a clone's own signing config never
+# overrides the fixture. All names here are fixtures — no real account, vault,
+# or item may appear (see CLAUDE.md).
 
 setup() {
   export HOME="$BATS_TEST_TMPDIR/home"
@@ -36,6 +39,8 @@ setup() {
 # depending on what this machine happens to have installed.
 doctor_with_versions() {
   run zsh -c "
+    cd '$BATS_TEST_TMPDIR'
+    export GIT_CEILING_DIRECTORIES='$BATS_TEST_TMPDIR'
     PATH='$BIN':\$PATH
     source '$DOTFUNCTIONS'
     onepassword_cli_version() { print -r -- '$1' }
@@ -256,6 +261,33 @@ signing_on() {
   signing_on "$HOME/.ssh/id_fixture" "$BATS_TEST_TMPDIR/keygen/ssh-keygen"
   doctor_with_versions 1.2.3 4.5.6
   [[ "$output" != *"does not stop a commit"* ]]
+  [[ "$output" == *"so a locked app can still stop a commit"* ]]
+}
+
+@test "signer: a passphrase-protected on-disk key under op-ssh-sign is a MISMATCH here too" {
+  app_signer
+  mkdir -p "$HOME/.ssh" "$BATS_TEST_TMPDIR/keygen"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  stub_at "$BATS_TEST_TMPDIR/keygen/ssh-keygen" 'exit 1'
+  PATH="$BATS_TEST_TMPDIR/keygen:$PATH"
+  signing_on "$HOME/.ssh/id_fixture" "$ONEPASSWORD_OP_SSH_SIGN"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"git here points it at an on-disk key it cannot sign with: git-doctor says MISMATCH"* ]]
+  [[ "$output" != *"waits while the app is locked"* ]]
+}
+
+@test "signer: ssh-keygen with a .pub and its private key beside it does not wait on the app" {
+  app_signer
+  mkdir -p "$HOME/.ssh" "$BATS_TEST_TMPDIR/keygen"
+  printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  stub_at "$BATS_TEST_TMPDIR/keygen/ssh-keygen" 'exit 0'
+  signing_on "$HOME/.ssh/id_fixture.pub" "$BATS_TEST_TMPDIR/keygen/ssh-keygen"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"so a locked app does not stop a commit"* ]]
+  # With no private key beside it the same .pub is a selector again.
+  rm "$HOME/.ssh/id_fixture"
+  doctor_with_versions 1.2.3 4.5.6
   [[ "$output" == *"so a locked app can still stop a commit"* ]]
 }
 
