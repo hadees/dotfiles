@@ -126,6 +126,7 @@ echo "args=$*"
 [ -z "${FAKE_SHELL_PID-}" ] || echo $$ >"$FAKE_SHELL_PID"
 [ -z "${FAKE_SHELL_LAST-}" ] || { for last; do :; done; printf '%s' "$last" >"$FAKE_SHELL_LAST"; echo $# >"$FAKE_SHELL_LAST.n"; }
 [ -z "${FAKE_SHELL_SLEEP-}" ] || sleep "$FAKE_SHELL_SLEEP"
+[ -z "${FAKE_SHELL_FAIL-}" ] || { echo "$FAKE_SHELL_FAIL" >&2; exit 1; }
 # an interactive shell that took the terminal for a group of its own, then died by SIGKILL
 [ -z "${FAKE_SHELL_GRAB-}" ] || exec python3 -c 'import os,signal; signal.signal(signal.SIGTTOU, signal.SIG_IGN); os.setpgid(0,0); os.tcsetpgrp(0, os.getpgrp()); os.kill(os.getpid(), signal.SIGKILL)'
 STUB
@@ -659,12 +660,23 @@ lineno_of() { printf '%s\n' "$SCREEN" | grep -nE -- "$1" | sed -n '1s/:.*//p' | 
   need tmux fzf python3
   screen_open 80 24 FAKE_SHELL_GRAB=1
   screen_wait 'esc hide'
-  run sh "$BIN" start alpha hello
-  [ "$status" -eq 0 ]
+  # the session dies at once, so `start` may miss its claim and say it did not start
+  sh "$BIN" start alpha hello >/dev/null 2>&1 || :
   until_ok 'grep -q "Alpha	end	" "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/claude-peer.log"'
   screen_wait 'esc hide'
   screen_keys Down
   screen_wait '▸ ask '
+}
+
+@test "fzf: a session that fails at once leaves its error on screen above the picker" {
+  need tmux fzf
+  screen_open 80 24 FAKE_SHELL_FAIL='SESSION-FAILED-TO-OPEN'
+  screen_wait 'esc hide'
+  sh "$BIN" start alpha hello >/dev/null 2>&1 || :
+  until_ok 'grep -q "Alpha	end	" "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/claude-peer.log"'
+  screen_wait 'esc hide'
+  screen_still
+  [ "$(count_lines 'SESSION-FAILED-TO-OPEN')" -ge 1 ] || { screen_show; false; }
 }
 
 @test "fzf: a start from outside cuts into a row's question, and its line goes under the question" {

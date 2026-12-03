@@ -1077,7 +1077,8 @@ $(handoff_note)"; fi
   fi
   run_session "$pg_wt" "$(session_name "$pg_taken")" "$@"; pg_src=$?
   pane_unwatch
-  pane_scroll_away
+  # a session that failed within seconds keeps its error on screen
+  [ "$pg_src" -ne 0 ] && [ $(( $(date +%s) - pg_t0 )) -lt 15 ] || pane_scroll_away
   # only after a session ran: a refused start returned above, and its `end`
   # would close a live peer's claims
   # A requested stop says who asked and wakes nobody; a hand-off that ended by
