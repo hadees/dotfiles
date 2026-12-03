@@ -77,6 +77,12 @@ def _floor_kb(cfg, total):
     return n * GB if n else min(50 * GB, total // 20)
 
 
+def _recover_gb(cfg):
+    """Margin above the floor that counts as a recovery: GB, default 5; not a number is the default."""
+    v = cfg.get("recover-gb")
+    return int(v) if isinstance(v, str) and v.isdigit() else 5
+
+
 def _rows(name):
     """The tab-separated rows of a state file; a missing or unreadable file is no rows."""
     try:
@@ -190,7 +196,11 @@ def tick(argv):
     notice_epoch, notice_state = (last[5], last[6]) if last else (0, "-")
     notice = None
     if state == "ok":
-        notice_epoch, notice_state = 0, "-"  # a recovery: the next low is news again
+        # A recovery, once free space is back above the floor plus a margin: the next low is news
+        # again. Short of the margin a disk hovering at the floor keeps its repeat timer.
+        recover = _recover_gb(cfg)
+        if free >= floor + recover * GB:
+            notice_epoch, notice_state = 0, "-"
     else:
         message = _message(state, free, floor, fell, window)
         print(message)

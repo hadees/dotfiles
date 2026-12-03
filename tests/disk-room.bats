@@ -116,6 +116,32 @@ notices() { wc -l < "$NOTIFIED" | tr -d ' '; }
   [ "$(notices)" = 2 ]
 }
 
+@test "a disk hovering at the floor sends one notice in twelve ticks" {
+  for i in 0 1 2 3 4 5 6 7 8 9 10 11; do
+    if [ $((i % 2)) = 0 ]; then free=$(($(kb 50) - 100)); else free=$(($(kb 50) + 100)); fi
+    DISK_ROOM_FREE_KB=$free DISK_ROOM_TOTAL_KB="$(kb 1000)" "$DR" tick --at "$((T0 + i * 600))" > /dev/null
+  done
+  [ "$(notices)" = 1 ]
+}
+
+@test "recovery needs the floor plus disk-room.recover-gb: 0 is the floor, a non-number is 5" {
+  tick "$T0" 40 > /dev/null
+  tick "$((T0 + 300))" 54 > /dev/null
+  run -0 tick "$((T0 + 600))" 40
+  [ "$(notices)" = 1 ]
+  tick "$((T0 + 900))" 56 > /dev/null
+  run -0 tick "$((T0 + 1200))" 40
+  [ "$(notices)" = 2 ]
+  git config --file "$GIT_CONFIG_GLOBAL" disk-room.recover-gb 0
+  tick "$((T0 + 1500))" 51 > /dev/null
+  tick "$((T0 + 1800))" 40 > /dev/null
+  [ "$(notices)" = 3 ]
+  git config --file "$GIT_CONFIG_GLOBAL" disk-room.recover-gb abc
+  tick "$((T0 + 2100))" 54 > /dev/null
+  tick "$((T0 + 2400))" 40 > /dev/null
+  [ "$(notices)" = 3 ]
+}
+
 @test "a different state sends at once" {
   tick "$T0" 120 > /dev/null
   run -0 tick "$((T0 + 1800))" 108
