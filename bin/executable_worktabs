@@ -242,12 +242,82 @@ groups_of() { # rows on stdin -> unique group names, config order
 
 as_string() { printf '%s' "${1-}" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
+# Handlers for a script that opens a tab without taking the operator's place.
+# iTerm2 is never activated: the session the operator is on is remembered by
+# id before the create and selected again straight after (session, tab, then
+# window), so the new tab opens behind. The text is typed
+# only once the new session can take input (shell integration's `is at shell
+# prompt`, else a shell as the foreground process of its tty), polled every
+# 0.2 s for `tries` tries; false when it never could. Called with `my`.
+osa_handlers() {
+  cat <<'APPLESCRIPT'
+on frontSession()
+  tell application "iTerm2"
+    try
+      return (id of current session of current window)
+    end try
+  end tell
+  return ""
+end frontSession
+
+on reselectSession(sid)
+  if sid is "" then return
+  tell application "iTerm2"
+    repeat with w in windows
+      repeat with t in tabs of w
+        repeat with s in sessions of t
+          if (id of s) is sid then
+            select s
+            select t
+            select w
+            return
+          end if
+        end repeat
+      end repeat
+    end repeat
+  end tell
+end reselectSession
+
+on typeWhenReady(sid, txt, tries)
+  repeat tries times
+    tell application "iTerm2"
+      repeat with w in windows
+        repeat with t in tabs of w
+          repeat with s in sessions of t
+            if (id of s) is sid then
+              set ready to false
+              try
+                if (is at shell prompt of s) then set ready to true
+              end try
+              if not ready then
+                try
+                  do shell script "ps -t " & quoted form of (tty of s) & " -o stat=,ucomm= | grep -Eq '[+] +-?(zsh|bash|sh|fish|dash|ksh) *$'"
+                  set ready to true
+                end try
+              end if
+              if ready then
+                tell s to write text txt
+                return true
+              end if
+            end if
+          end repeat
+        end repeat
+      end repeat
+    end tell
+    delay 0.2
+  end repeat
+  return false
+end typeWhenReady
+APPLESCRIPT
+}
+
 # Every window this touches is addressed by *id* (the reuse path is
 # `first window whose id is …`), and nothing here ever closes anything. Both
 # rules matter: `repeat with w in windows` hands out references by index, so a
 # reference kept across a close points at a different window afterwards.
 gen_script() { # [force] — force opens every row even when its tag is on screen
   case ${1-} in force) printf 'set forceOpen to true\n';; *) printf 'set forceOpen to false\n';; esac
+  osa_handlers
   printf 'set thePlan to {}\n'
   while IFS='	' read -r win name state title dir cmd wt; do
     [ "$state" = ok ] || continue
@@ -258,7 +328,6 @@ gen_script() { # [force] — force opens every row even when its tag is on scree
   done
   cat <<APPLESCRIPT
 tell application "iTerm2"
-	activate
 	set openMarks to {}
 	set groupNames to {}
 	set groupWindows to {}
@@ -301,6 +370,7 @@ tell application "iTerm2"
 		end repeat
 	end repeat
 	set opened to {}
+	set unready to {}
 	repeat with p in thePlan
 		set g to item 1 of p
 		set n to item 2 of p
@@ -309,6 +379,7 @@ tell application "iTerm2"
 		set wtp to ""
 		if (count of p) > 4 then set wtp to item 5 of p
 		if forceOpen or n is not in openMarks then
+			set frontId to my frontSession()
 			set widx to 0
 			repeat with i from 1 to count of groupNames
 				if item i of groupNames is g then set widx to i
@@ -334,12 +405,14 @@ tell application "iTerm2"
 					end try
 				end tell
 			end if
+			my reselectSession(frontId)
+			set sid to (id of current session of theTab)
 			tell current session of theTab
 				set variable named "$MARK" to n
 				set variable named "$MARK_WINDOW" to g
 				if wtp is not "" then set variable named "$MARK_WORKTREE" to wtp
-				write text c
 			end tell
+			if not (my typeWhenReady(sid, c, 50)) then set end of unready to n
 			try
 				set title of theTab to ttl
 			end try
@@ -347,8 +420,10 @@ tell application "iTerm2"
 			set end of opened to n
 		end if
 	end repeat
+	set AppleScript's text item delimiters to ","
+	set unreadyText to unready as text
 	set AppleScript's text item delimiters to linefeed
-	return ("orphans=" & orphans) & linefeed & (opened as text)
+	return ("orphans=" & orphans & " unready=" & unreadyText) & linefeed & (opened as text)
 end tell
 APPLESCRIPT
 }
@@ -502,6 +577,14 @@ cmd_alfred() {
   printf ']}\n'
 }
 
+# The entries named on the first line of the script's answer (`unready=a,b`)
+# have a tab but never got their command: the shell was not ready in 10 s.
+warn_unready() {
+  for u in $(printf '%s\n' "$1" | sed -n '1s/.* unready=//p' | tr ',' ' '); do
+    warn "$u: its tab's shell was not ready after 10 s; typed nothing"
+  done
+}
+
 cmd_start() {
   need_macos start
   rows=$(cmd_plan "$@") || exit 1
@@ -522,8 +605,10 @@ cmd_start() {
   # that skips everything says so instead of claiming credit.
   out=$(printf '%s\n' "$ok" | gen_script | run_script) ||
     die "osascript could not drive iTerm2 — if macOS asked for Automation permission and was denied, grant it in System Settings > Privacy & Security > Automation"
-  # First line is the orphan count, the rest are the entries actually opened.
-  orphans=$(printf '%s\n' "$out" | sed -n '1s/^orphans=//p')
+  # First line is the orphan count and the entries whose shell never came up,
+  # the rest are the entries actually opened.
+  orphans=$(printf '%s\n' "$out" | sed -n '1s/^orphans=\([0-9]*\).*/\1/p')
+  warn_unready "$out"
   opened=$(printf '%s\n' "$out" | sed '1d')
   case ${orphans:-0} in
     0|"") ;;
@@ -668,6 +753,7 @@ $s	"*) die "'$(printf '%s' "$slugs" | awk -F'\t' -v s="$s" '$1 == s { print $2; 
   ensure_iterm
   out=$(printf '%s\n' "$row" | gen_script force | run_script) ||
     die "osascript could not drive iTerm2 — if macOS asked for Automation permission and was denied, grant it in System Settings > Privacy & Security > Automation"
+  warn_unready "$out"
   opened=$(printf '%s\n' "$out" | sed '1d' | tr -d '[:space:]')
   [ -n "$opened" ] || die "iTerm2 opened nothing for '$entry'"
   if [ $# -eq 0 ]; then

@@ -54,6 +54,14 @@
 #                            is not waiting yet). Last, a restored session the
 #                            workgroup renamed ("Lead") is named again by the
 #                            cc-status shim (up to 20 s of polling)
+#   reopen [--window <current|new>] <dir>...
+#                            a Claude session in each directory: skipped when
+#                            `list` already shows a live one there, else a tab
+#                            in the current window (or one new window) that
+#                            types `cd -- <dir> && claude --continue` once its
+#                            shell is ready. Never takes focus. One line per
+#                            directory (reopened, already running, failed: why);
+#                            exit 1 when any failed (macOS)
 #   panel tick [--state <file>] [--now <epoch>] [--focus <tty>|-|?]
 #                            one pass of the needs-you list: reads the registry
 #                            of every profile, updates the state file, prints
@@ -436,16 +444,100 @@ return ""
 APPLESCRIPT
 }
 
-# A new tab in window $1 (never a new window), $2 typed into it.
+# Handlers for a script that opens a tab without taking the operator's place.
+# iTerm2 is never activated: the session the operator is on is remembered by
+# id before the create and selected again straight after (session, tab, window
+# - the order focus_script uses), so the new tab opens behind. The text is typed
+# only once the new session can take input (shell integration's `is at shell
+# prompt`, else a shell as the foreground process of its tty), polled every
+# 0.2 s for `tries` tries; false when it never could. Called with `my`.
+osa_handlers() {
+  cat <<'APPLESCRIPT'
+on frontSession()
+  tell application "iTerm2"
+    try
+      return (id of current session of current window)
+    end try
+  end tell
+  return ""
+end frontSession
+
+on reselectSession(sid)
+  if sid is "" then return
+  tell application "iTerm2"
+    repeat with w in windows
+      repeat with t in tabs of w
+        repeat with s in sessions of t
+          if (id of s) is sid then
+            select s
+            select t
+            select w
+            return
+          end if
+        end repeat
+      end repeat
+    end repeat
+  end tell
+end reselectSession
+
+on typeWhenReady(sid, txt, tries)
+  repeat tries times
+    tell application "iTerm2"
+      repeat with w in windows
+        repeat with t in tabs of w
+          repeat with s in sessions of t
+            if (id of s) is sid then
+              set ready to false
+              try
+                if (is at shell prompt of s) then set ready to true
+              end try
+              if not ready then
+                try
+                  do shell script "ps -t " & quoted form of (tty of s) & " -o stat=,ucomm= | grep -Eq '[+] +-?(zsh|bash|sh|fish|dash|ksh) *$'"
+                  set ready to true
+                end try
+              end if
+              if ready then
+                tell s to write text txt
+                return true
+              end if
+            end if
+          end repeat
+        end repeat
+      end repeat
+    end tell
+    delay 0.2
+  end repeat
+  return false
+end typeWhenReady
+APPLESCRIPT
+}
+
+# A new tab in window $1 (never a new window unless $1 is `new`), $2 typed into
+# it once its shell is ready. Answers `ok` (with the new window's id after it
+# for `new`), or `notready` (likewise) when nothing was typed: the window stays.
 newtab_script() {
-  cat <<APPLESCRIPT
-tell application "iTerm2"
-  set w to (first window whose id is $1)
+  case $1 in
+    new) nt_make='set w to (create window with default profile)
+  set wid to (id of w)
+  set t to current tab of w'
+         nt_ret='"ok " & wid' nt_nr='"notready " & wid';;
+    *)   nt_make="set w to (first window whose id is $1)
   tell w
     set t to (create tab with default profile)
-  end tell
-  tell current session of t to write text "$(as_string "$2")"
-  return "ok"
+  end tell"
+         nt_ret='"ok"' nt_nr='"notready"';;
+  esac
+  osa_handlers
+  cat <<APPLESCRIPT
+
+tell application "iTerm2"
+  set frontId to my frontSession()
+  $nt_make
+  my reselectSession(frontId)
+  set sid to (id of current session of t)
+  if not (my typeWhenReady(sid, "$(as_string "$2")", 50)) then return $nt_nr
+  return $nt_ret
 end tell
 APPLESCRIPT
 }
@@ -1021,6 +1113,9 @@ EOF_LEFT
     if [ "$act" = tell ]; then
       if [ "$out" = ok ]; then warn "told the live session $label in its tab"
       else warn "$tty is no longer a tab; could not tell the live session $label"; fi
+    elif [ "$out" = notready ]; then
+      warn "the new tab for $label never reached a shell prompt in 10 s; typed nothing"
+      n=$((n - 1)); s=$((s + 1))
     elif [ "$out" != ok ]; then
       warn "$tty is no longer a tab of window $win; skipped $label"
       if [ "$act" = fill ]; then f=$((f - 1)); else n=$((n - 1)); fi
@@ -1054,6 +1149,58 @@ EOF_PLAN
 
   # Last: the workgroups are entered by now, so a leader renamed "Lead" can be put back.
   heal_names 20 "$resumed"
+}
+
+cmd_reopen() {
+  need_macos reopen
+  rwin=current
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --window) [ $# -ge 2 ] || usage; rwin=$2; shift;;
+      --) shift; break;;
+      -*) usage;;
+      *) break;;
+    esac
+    shift
+  done
+  case $rwin in current|new) ;; *) usage;; esac
+  [ $# -ge 1 ] || usage
+  need_python
+  proc_running iTerm2 || die "iTerm2 is not running"
+  # A headless session (no tty) has no tab, so it does not count as running here.
+  livep=''
+  while IFS= read -r lc; do
+    [ -n "$lc" ] && [ "$lc" != - ] || continue
+    lp=$(cd -- "$lc" 2>/dev/null && pwd -P) || continue
+    livep="$livep$lp$NL"
+  done <<EOF_LIVE
+$(cmd_list | awk -F'\t' '$8 != "headless" { print $11 }')
+EOF_LIVE
+  rfail=0 rw=''
+  for rd in "$@"; do
+    rp=$([ -n "$rd" ] && cd -- "$rd" 2>/dev/null && pwd -P) || { printf '%s: failed: not a directory\n' "$rd"; rfail=1; continue; }
+    if printf '%s' "$livep" | grep -Fxq -- "$rp"; then printf '%s: already running\n' "$rp"; continue; fi
+    if [ -z "$rw" ]; then
+      if [ "$rwin" = new ]; then rw=new
+      else
+        rlist=$(restore_tabs_script | run_script) || { printf '%s: failed: %s\n' "$rp" "$OSA_HINT"; rfail=1; continue; }
+        rw=$(printf '%s\n' "$rlist" | awk -F'\t' '$5 == 1 { print $1; exit }')
+        [ -n "$rw" ] || { printf '%s: failed: no current iTerm2 window (open one, or --window new)\n' "$rp"; rfail=1; continue; }
+      fi
+    fi
+    out=$(newtab_script "$rw" "cd -- $(sq "$rp") && claude --continue" | run_script) ||
+      { printf '%s: failed: osascript could not drive iTerm2\n' "$rp"; rfail=1; continue; }
+    case $out in
+      ok) printf '%s: reopened\n' "$rp"; livep="$livep$rp$NL";;
+      "ok "*) rw=${out#ok }; printf '%s: reopened\n' "$rp"; livep="$livep$rp$NL";;
+      notready|"notready "*)
+        # the window `--window new` made stays, so the next directory is a tab of it
+        case $out in "notready "*) rw=${out#notready };; esac
+        printf '%s: failed: the new tab never reached a shell prompt in 10 s; typed nothing\n' "$rp"; rfail=1;;
+      *) printf '%s: failed: iTerm2 opened no tab\n' "$rp"; rfail=1;;
+    esac
+  done
+  return "$rfail"
 }
 
 # --- the needs-you list ------------------------------------------------------
@@ -2160,7 +2307,8 @@ case $cmd in
   focus)     cmd_focus "$@";;
   save)      cmd_save "$@";;
   restore)   cmd_restore "$@";;
-  panel)     cmd_panel "$@";;
+  reopen)    cmd_reopen "$@";;
+  panel)    cmd_panel "$@";;
   -h|--help|help) usage;;
   *)         die "unknown command '$cmd' (claude-tab help)";;
 esac

@@ -94,6 +94,13 @@ yields the string "missing value", which would make every untagged session
 look tagged. The AppleScript **returns what it actually opened**, so a re-run
 that opens nothing says so instead of reporting the whole plan as if it had.
 
+**Opening tabs takes no focus and types only into a ready shell.** The
+mechanism is `claude-tab.md`'s; `osa_handlers` is copied here, so change both.
+A shell that never comes up gets nothing typed; the tab stays, tagged, and its
+entry is named on the answer's first line (`orphans=<n> unready=<a,b>`), which
+`start` and `new` report as `worktabs: <entry>: its tab's shell was not ready
+after 10 s; typed nothing`.
+
 Tabs are additionally **created with** a dedicated profile — `Workspace`, a
 dynamic profile `install` writes to `~/Library/Application Support/iTerm2/
 DynamicProfiles/workspace.json`. Two marks, two jobs: the tag says *which*
