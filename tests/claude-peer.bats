@@ -2393,41 +2393,41 @@ groups() {
 # pyget <json> <python expression over g>
 pyget() { python3 -I -c 'import json, sys; g = json.loads(sys.argv[1]); print(eval(sys.argv[2]))' "$1" "$2"; }
 
-@test "workgroup: Claude Peers is three sessions, Lead the root, Ideas and PRs, no Diff, no Hermes" {
+@test "workgroup: Claude Peers is four sessions, Lead the root, Ideas, Console and PRs, no Diff, no Hermes" {
   mkprefs "$BATS_TEST_TMPDIR/prefs.plist"
   CLAUDE_PEER_PREFS="$BATS_TEST_TMPDIR/prefs.plist" run sh "$BIN" workgroup
   [ "$status" -eq 0 ]
   [ "$(pyget "$output" '[g["uniqueIdentifier"], g["name"]]')" = "['claudePeer.workgroup', 'Claude Peers']" ]
-  [ "$(pyget "$output" '[s["uniqueIdentifier"] for s in g["sessions"]]')" = "['claudePeer.main', 'claudePeer.ideas', 'claudePeer.prs']" ]
-  [ "$(pyget "$output" '[s["displayName"] for s in g["sessions"]]')" = "['Lead', 'Ideas', 'PRs']" ]
+  [ "$(pyget "$output" '[s["uniqueIdentifier"] for s in g["sessions"]]')" = "['claudePeer.main', 'claudePeer.ideas', 'claudePeer.console', 'claudePeer.prs']" ]
+  [ "$(pyget "$output" '[s["displayName"] for s in g["sessions"]]')" = "['Lead', 'Ideas', 'Console', 'PRs']" ]
   [ "$(pyget "$output" 'g["sessions"][0]["kind"]')" = "{'kind': 'root'}" ]
-  [ "$(pyget "$output" '[s["command"] for s in g["sessions"]]')" = "['', 'claude-peer run --as ideas --wait', 'claude-peer prs']" ]
+  [ "$(pyget "$output" '[s["command"] for s in g["sessions"]]')" = "['', 'claude-peer run --as ideas --wait', 'claude-peer console', 'claude-peer prs']" ]
   # the fixture builtin's root has a third item; nothing is copied from it
   [ "$(pyget "$output" '[i["kind"] for i in g["sessions"][0]["toolbarItems"]]')" = "['modeSwitcher', 'gitStatus']" ]
-  [ "$(pyget "$output" '[s["toolbarItems"] for s in g["sessions"][1:]]')" = "[[{'kind': 'modeSwitcher'}], [{'kind': 'modeSwitcher'}]]" ]
-  [ "$(pyget "$output" '[s["kind"]["kind"] for s in g["sessions"][1:]]')" = "['peer', 'peer']" ]
-  [ "$(pyget "$output" '[s["parentID"] for s in g["sessions"][1:]]')" = "['claudePeer.main', 'claudePeer.main']" ]
+  [ "$(pyget "$output" '[s["toolbarItems"] for s in g["sessions"][1:]]')" = "[[{'kind': 'modeSwitcher'}], [{'kind': 'modeSwitcher'}], [{'kind': 'modeSwitcher'}]]" ]
+  [ "$(pyget "$output" '[s["kind"]["kind"] for s in g["sessions"][1:]]')" = "['peer', 'peer', 'peer']" ]
+  [ "$(pyget "$output" '[s["parentID"] for s in g["sessions"][1:]]')" = "['claudePeer.main', 'claudePeer.main', 'claudePeer.main']" ]
   [ "$(pyget "$output" 'any(s["mode"] != "regular" or "profileGUID" in s or s["urlString"] or s["perFileCommand"] or "hermes" in s["command"] for s in g["sessions"])')" = False ]
 }
 
 @test "workgroup: reads no store, so none needs to exist" {
   CLAUDE_PEER_PREFS="$BATS_TEST_TMPDIR/absent.plist" run sh "$BIN" workgroup
   [ "$status" -eq 0 ]
-  [ "$(pyget "$output" '[s["displayName"] for s in g["sessions"]]')" = "['Lead', 'Ideas', 'PRs']" ]
+  [ "$(pyget "$output" '[s["displayName"] for s in g["sessions"]]')" = "['Lead', 'Ideas', 'Console', 'PRs']" ]
 }
 
-@test "install: Claude Peers + Hermes is the same three under claudePeer.h plus Hermes last" {
+@test "install: Claude Peers + Hermes is the same four under claudePeer.h plus Hermes last" {
   stubs
   mkprefs "$BATS_TEST_TMPDIR/prefs.plist"
   CLAUDE_PEER_PREFS="$BATS_TEST_TMPDIR/prefs.plist" sh "$BIN" install >/dev/null
   g=$(groups "$BATS_TEST_TMPDIR/prefs.plist")
   h=$(python3 -I -c 'import json, sys; print(json.dumps(json.loads(sys.argv[1])[2]))' "$g")
   [ "$(pyget "$h" '[g["uniqueIdentifier"], g["name"]]')" = "['claudePeer.h', 'Claude Peers + Hermes']" ]
-  [ "$(pyget "$h" '[s["uniqueIdentifier"] for s in g["sessions"]]')" = "['claudePeer.h.main', 'claudePeer.h.ideas', 'claudePeer.h.prs', 'claudePeer.h.hermes']" ]
-  [ "$(pyget "$h" '[s["displayName"] for s in g["sessions"]]')" = "['Lead', 'Ideas', 'PRs', 'Hermes']" ]
+  [ "$(pyget "$h" '[s["uniqueIdentifier"] for s in g["sessions"]]')" = "['claudePeer.h.main', 'claudePeer.h.ideas', 'claudePeer.h.console', 'claudePeer.h.prs', 'claudePeer.h.hermes']" ]
+  [ "$(pyget "$h" '[s["displayName"] for s in g["sessions"]]')" = "['Lead', 'Ideas', 'Console', 'PRs', 'Hermes']" ]
   [ "$(pyget "$h" 'set(s["parentID"] for s in g["sessions"][1:])')" = "{'claudePeer.h.main'}" ]
   [ "$(pyget "$h" 'g["sessions"][-1]["command"]')" = "claude-peer hermes --wait" ]
-  [ "$(pyget "$h" '[s["command"] for s in g["sessions"][1:3]]')" = "['claude-peer run --as ideas --wait', 'claude-peer prs']" ]
+  [ "$(pyget "$h" '[s["command"] for s in g["sessions"][1:4]]')" = "['claude-peer run --as ideas --wait', 'claude-peer console', 'claude-peer prs']" ]
   [ "$(pyget "$h" 'g["sessions"][0]["kind"]')" = "{'kind': 'root'}" ]
 }
 
@@ -2502,8 +2502,8 @@ pyget() { python3 -I -c 'import json, sys; g = json.loads(sys.argv[1]); print(ev
   [[ "$output" == *"iterm2: running"* ]]
   sh "$BIN" install >/dev/null
   run sh "$BIN" status
-  [[ "$output" == *"workgroup: installed (3 sessions: Lead, Ideas, PRs)"* ]]
-  [[ "$output" == *"hermes: installed (4 sessions: Lead, Ideas, PRs, Hermes)"* ]]
+  [[ "$output" == *"workgroup: installed (4 sessions: Lead, Ideas, Console, PRs)"* ]]
+  [[ "$output" == *"hermes: installed (5 sessions: Lead, Ideas, Console, PRs, Hermes)"* ]]
   FAKE_OS=Linux run sh "$BIN" status
   [[ "$output" == *"status needs macOS"* ]]
   FAKE_OS=Linux run sh "$BIN" install
@@ -2528,10 +2528,10 @@ pl["Workgroups"] = json.dumps(groups).encode()
 plistlib.dump(pl, open(sys.argv[1], "wb"))
 PY
   run sh "$BIN" status
-  [[ "$output" == *"workgroup: installed, out of date (5 sessions: Lead, Alpha, Beta, Gamma, Delta); this version defines 3 (Lead, Ideas, PRs)"* ]]
+  [[ "$output" == *"workgroup: installed, out of date (5 sessions: Lead, Alpha, Beta, Gamma, Delta); this version defines 4 (Lead, Ideas, Console, PRs)"* ]]
   CLAUDE_PEER_PREFS="$FAKE_DOMAIN" sh "$BIN" install >/dev/null
   run sh "$BIN" status
-  [[ "$output" == *"workgroup: installed (3 sessions: Lead, Ideas, PRs)"* ]]
+  [[ "$output" == *"workgroup: installed (4 sessions: Lead, Ideas, Console, PRs)"* ]]
   [[ "$output" != *"out of date"* ]]
 }
 
@@ -2551,12 +2551,12 @@ pl["Workgroups"] = json.dumps(groups).encode()
 plistlib.dump(pl, open(sys.argv[1], "wb"))
 PY
   run sh "$BIN" status
-  [[ "$output" == *"workgroup: installed, out of date (6 sessions: Chat, Diff, Chat 2, Chat 3, Chat 4, Hermes); this version defines 3 (Lead, Ideas, PRs)"* ]]
+  [[ "$output" == *"workgroup: installed, out of date (6 sessions: Chat, Diff, Chat 2, Chat 3, Chat 4, Hermes); this version defines 4 (Lead, Ideas, Console, PRs)"* ]]
   [[ "$output" == *"hermes: not installed"* ]]
   CLAUDE_PEER_PREFS="$FAKE_DOMAIN" sh "$BIN" install >/dev/null
   run sh "$BIN" status
-  [[ "$output" == *"workgroup: installed (3 sessions: "* ]]
-  [[ "$output" == *"hermes: installed (4 sessions: "* ]]
+  [[ "$output" == *"workgroup: installed (4 sessions: "* ]]
+  [[ "$output" == *"hermes: installed (5 sessions: "* ]]
   [[ "$output" != *"out of date"* ]]
 }
 
@@ -2569,7 +2569,7 @@ PY
   # install into the folder with iTerm2 quit; the domain stays as it was
   sh "$BIN" install >/dev/null
   run sh "$BIN" status
-  [[ "$output" == *"workgroup: installed (3 sessions: Lead, Ideas, PRs)"* ]]
+  [[ "$output" == *"workgroup: installed (4 sessions: Lead, Ideas, Console, PRs)"* ]]
   FAKE_PROCS=iTerm2 run sh "$BIN" status
   [[ "$output" == *"workgroup: not installed"* ]]
   [[ "$output" == *"hermes: not installed"* ]]
@@ -2634,6 +2634,42 @@ STUB
   [[ "$output" == *"args=-i"* ]]
   run sh "$BIN" agents --foo
   [ "$status" -eq 2 ]
+}
+
+@test "console: execs peer-console with exactly pane, where the caller stands, even in a linked worktree; no claim, slot or worktree" {
+  cat >"$BATS_TEST_TMPDIR/bin/peer-console" <<'STUB'
+#!/bin/sh
+echo "console pwd=$PWD args=$*"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/peer-console"
+  export CLAUDE_PEER_CONSOLE="$BATS_TEST_TMPDIR/bin/peer-console"
+  git -C "$REPO" worktree add -q --detach "$BATS_TEST_TMPDIR/linked"
+  cd "$BATS_TEST_TMPDIR/linked"
+  run sh "$BIN" console
+  [ "$status" -eq 0 ]
+  [ "$output" = "console pwd=$BATS_TEST_TMPDIR/linked args=pane" ]
+  cd "$REPO"
+  run sh "$BIN" console
+  [ "$output" = "console pwd=$REPO args=pane" ]
+  [ -z "$(find "$REPO/.git" -name 'claude-peer.*' -not -name claude-peer.base)" ]
+  [ "$(git -C "$REPO" worktree list | wc -l)" -eq 2 ]
+  run sh "$BIN" console --foo
+  [ "$status" -eq 2 ]
+}
+
+@test "console: without peer-console it says so in one line and leaves a plain shell, with or without a repository" {
+  export CLAUDE_PEER_CONSOLE="$BATS_TEST_TMPDIR/absent"
+  run sh "$BIN" console
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"claude-peer: console: peer-console is not installed here; plain shell"* ]]
+  [[ "$output" == *"args=-i"* ]]
+  unset CLAUDE_PEER_CONSOLE
+  mkdir "$BATS_TEST_TMPDIR/norepo"
+  cd "$BATS_TEST_TMPDIR/norepo"
+  run sh "$BIN" console
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"peer-console is not installed here"* ]]
+  [[ "$output" == *"args=-i"* ]]
 }
 
 # pane_snippet: the shell snippet a viewer pane hands to the login shell, run under sh

@@ -35,7 +35,7 @@ iTerm2 verbs refuse off macOS.
 
 The definitions are **two more** Workgroups, never extra peers on the builtin:
 peers spawn at entry and the builtin is entered on every `claude` job.
-`Claude Peers` (`claudePeer.workgroup`) is Lead, Ideas and PRs, and `Claude Peers + Hermes`
+`Claude Peers` (`claudePeer.workgroup`) is Lead, Ideas, Console and PRs, and `Claude Peers + Hermes`
 (`claudePeer.h`) adds a Hermes pane (`claude-peer hermes --wait`): the pane cannot remove
 itself, so a repo where no Hermes profile routes gets the definition without it, chosen
 before entry. The bar and the retired overlay pair are in `claude-peer-bar.md`. There is no Diff peer, and
@@ -61,7 +61,7 @@ what this version builds and say `installed, out of date (...); this version
 defines N (...)` when they differ (the script changed since `install` last
 ran), or `not installed`.
 
-**The PRs pane** (`claude-peer prs`, `<prefix>.prs`, the third pane, before Hermes) is a
+**The PRs pane** (`claude-peer prs`, `<prefix>.prs`, the fourth pane, before Hermes) is a
 viewer with no slot, claim or worktree. In the main checkout it runs `gh dash`
 (config `dot_config/gh-dash/config.yml`) through an interactive shell, so the `gh()`
 wrapper's `GH_REPO` scopes it to this repository. On in every repository. Without the
@@ -114,8 +114,8 @@ ever asked to type one. A trigger it did not write is never touched. The cost
 of disabling the job trigger: a `claude` not started through the wrapper
 (`command claude`, an editor terminal) enters no workgroup, and `claude
 --version` no longer does either. As a slot pane waits, entering costs a
-blocked `sh` (Ideas), `gh dash` running (PRs), an idle shell where Hermes
-routes, and no Claude, row, registry record or worktree until a peer starts.
+blocked `sh` (Ideas), a shell (Console), `gh dash` running (PRs), an idle shell
+where Hermes routes, and no Claude, row, registry record or worktree until a peer starts.
 `status` prints `default:` as `peers (<n> profiles, <k> workgroups by
 variable)`, `builtin` or `mixed`, and a second line when the enter file and the
 triggers disagree (the file missing means the wrapper sends nothing; iTerm2's
@@ -421,8 +421,8 @@ checkout the leader stands in, once, if that line is missing (Hermes 0.19.0
 `cli.py`). The Hermes peer has no Session Status row (rows come from Claude
 Code hooks) and is not part of the leader's roll-call.
 
-**Overlay peers (retired: `install` builds no pair and the bar is Lead, Ideas, PRs[, Hermes];
-see `claude-peer-bar.md`; the code below stays until the step that deletes it).** A tab of
+**Overlay peers (retired: `install` builds no pair; the bar is in
+`claude-peer-bar.md`; the code below stays until the step that deletes it).** A tab of
 the public chezmoi source got one extra pane per private
 overlay of the machine, each a waiting pane of that overlay's own repository. Discovery is
 `dotfiles()`'s rule, by chezmoi's own answer: every `~/.config/chezmoi/*.toml` but
@@ -461,8 +461,8 @@ entered, prints one line and leaves a plain shell, never iTerm2's restart banner
 
 The overlay pair was separate from the others because peers spawn at entry: panes added to
 `Claude Peers` would appear in every repository's tab. The bar is the root plus the peers in
-session order and ⌥⇧⌘1…8 pick by position: Lead, Ideas, PRs, or the same and Hermes, which is
-⌥⇧⌘4 (the operator's order, 2026-11-13: Hermes after the last pane). `install` writes no state
+session order and ⌥⇧⌘1…8 pick by position: Lead, Ideas, Console, PRs, Hermes (⌥⇧⌘5; the operator's
+order, 2026-11-13: Hermes after the last pane). `install` writes no state
 file and removes a stale one with the pair, so `here` answers `base`, and `status` says
 `overlays: not installed` for a machine that has overlays.
 
