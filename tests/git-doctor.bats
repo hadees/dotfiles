@@ -42,7 +42,7 @@ doctor_in() {
   make_repo 'git@github-personal:octo-personal/some-repo.git'
   doctor_in "$REPO"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"defined: ok (3 helpers)"* ]]
+  [[ "$output" == *"defined: ok (4 helpers)"* ]]
   [[ "$output" == *"origin:  git@github-personal:octo-personal/some-repo.git"* ]]
   [[ "$output" == *"account: personal-acct"* ]]
   [[ "$output" == *"author:  Octo Person <octo@example.com>"* ]]
@@ -177,6 +177,22 @@ doctor_with_path() {
   [[ "$output" == *"key:     private key on disk, loads with no passphrase"* ]]
   [[ "$(cat "$MARK")" == *"$BATS_TEST_TMPDIR/chosen/ssh-keygen"* ]]
   [[ "$(cat "$MARK")" != *"$PATHBIN/ssh-keygen"* ]]
+}
+
+@test "git-doctor key: a key file this user cannot read is said so, not taken for a selector" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads every file"
+  signing_with "$HOME/.ssh/id_fixture"
+  private_fixture
+  chmod 000 "$HOME/.ssh/id_fixture"
+  keygen_stub "$PATHBIN/ssh-keygen" 0
+  doctor_with_path
+  chmod 600 "$HOME/.ssh/id_fixture"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"key:     key file exists but this user cannot read it (mode or owner): an unattended commit fails"* ]]
+  [[ "$output" != *"selector"* ]]
+  # Nothing leaks from the failed read, and the probe never ran on it.
+  [[ "$output" != *"ermission denied"* ]]
+  [ ! -s "$MARK" ]
 }
 
 @test "git-doctor: a plain github.com origin traces the key git-ssh-pinned will use" {

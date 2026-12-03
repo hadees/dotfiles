@@ -3195,9 +3195,39 @@ function identity_expected() {
 	print -r -- "$expected";
 }
 
+# What the signing key is, as one word, for git-doctor and onepassword-doctor
+# (so they cannot disagree about whether a commit signs unattended): `literal`
+# (a key:: or ssh- public key, private half from an agent), `public` (a file
+# holding a public half, a selector), `unreadable` (a file this user cannot
+# read), `private-loads` / `private-noload` (a private key on disk, with and
+# without the passphrase-free load), `none` (not an ssh format, no key, no
+# file). Args: gpg.format, user.signingkey, gpg.ssh.program (or gpg.program).
+# The probe runs for a private key and for nothing else, with the binary git
+# will sign with: gpg.ssh.program when that is an ssh-keygen (a Homebrew one
+# first on PATH is another OpenSSH and would answer for the wrong binary),
+# else the one on PATH. A selector is never probed: that could ask 1Password.
+function git_signing_key_state() {
+	emulate -L zsh;
+	local fmt=$1 key=$2 prog=$3 keyfile kfirst keygen;
+	[[ $fmt == ssh && -n $key ]] || { print -r -- none; return 0; };
+	[[ $key == (key::|ssh-)* ]] && { print -r -- literal; return 0; };
+	keyfile=${key/#\~/$HOME};
+	[[ -f $keyfile ]] || { print -r -- none; return 0; };
+	[[ -r $keyfile ]] || { print -r -- unreadable; return 0; };
+	kfirst="";
+	IFS= read -r kfirst <"$keyfile" 2>/dev/null;
+	[[ $kfirst == -----BEGIN\ * ]] || { print -r -- public; return 0; };
+	if [[ ${prog:t} == ssh-keygen ]]; then keygen=${prog/#\~/$HOME}; else keygen="$(command -v ssh-keygen)"; fi;
+	if [[ -n $keygen ]] && "$keygen" -y -P '' -f "$keyfile" </dev/null >/dev/null 2>&1; then
+		print -r -- private-loads;
+	else
+		print -r -- private-noload;
+	fi;
+}
+
 function git-doctor() {
-	local origin acct name email src sign fmt key prog agent alias hostname idfile keyfile kfirst keygen kkind;
-	print -r -- "defined: $(defined_trace gh_account_for_cwd git_origin_slug identity_expected)";
+	local origin acct name email src sign fmt key prog agent alias hostname idfile kkind;
+	print -r -- "defined: $(defined_trace gh_account_for_cwd git_origin_slug identity_expected git_signing_key_state)";
 	print -r -- "cwd:     $PWD";
 	origin="$(command git config --get remote.origin.url 2>/dev/null)";
 	print -r -- "origin:  ${origin:-<none — not a git repo or no origin>}";
@@ -3230,37 +3260,16 @@ function git-doctor() {
 		if [[ -n $key && $key == (\~|/)* && ! -e ${key/#\~/$HOME} ]]; then
 			print -r -- "         WARNING: signing key file ${key} does not exist";
 		fi;
-		# Does the key sign with no app, agent or unlock? A private key on
-		# disk is probed with the binary git will sign with: gpg.ssh.program
-		# when that is an ssh-keygen (a Homebrew one first on PATH is another
-		# OpenSSH and would answer for the wrong binary), else the PATH one.
-		# A selector or literal key is never probed: that could ask 1Password.
-		kkind="";
-		if [[ $fmt == ssh && -n $key ]]; then
-			if [[ $key == (key::|ssh-)* ]]; then
-				kkind=literal;
-				print -r -- "key:     literal public key: the private half comes from the agent at \$SSH_AUTH_SOCK";
-			else
-				keyfile=${key/#\~/$HOME};
-				if [[ -f $keyfile ]]; then
-					kfirst="";
-					IFS= read -r kfirst <"$keyfile" 2>/dev/null;
-					if [[ $kfirst == -----BEGIN\ * ]]; then
-						kkind=private;
-						if [[ ${prog:t} == ssh-keygen ]]; then keygen=${prog/#\~/$HOME}; else keygen="$(command -v ssh-keygen)"; fi;
-						if [[ -n $keygen ]] && "$keygen" -y -P '' -f "$keyfile" </dev/null >/dev/null 2>&1; then
-							print -r -- "key:     private key on disk, loads with no passphrase: commits sign with no app, agent or unlock";
-						else
-							print -r -- "key:     private key on disk that does NOT load unattended (a passphrase, or a mode wider than 0600): an unattended commit fails or waits";
-						fi;
-					else
-						kkind=public;
-						print -r -- "key:     public half only (a selector): the private half comes from the signer or an agent, and signing waits while that is locked";
-					fi;
-				fi;
-			fi;
-		fi;
-		if [[ $kkind == private && ${prog:t} == op-ssh-sign* ]]; then
+		# Does the key sign with no app, agent or unlock? (git_signing_key_state)
+		kkind="$(git_signing_key_state "$fmt" "$key" "$prog")";
+		case $kkind in
+			literal) print -r -- "key:     literal public key: the private half comes from the agent at \$SSH_AUTH_SOCK";;
+			public) print -r -- "key:     public half only (a selector): the private half comes from the signer or an agent, and signing waits while that is locked";;
+			unreadable) print -r -- "key:     key file exists but this user cannot read it (mode or owner): an unattended commit fails";;
+			private-loads) print -r -- "key:     private key on disk, loads with no passphrase: commits sign with no app, agent or unlock";;
+			private-noload) print -r -- "key:     private key on disk that does NOT load unattended (a passphrase, or a mode wider than 0600): an unattended commit fails or waits";;
+		esac;
+		if [[ $kkind == private-* && ${prog:t} == op-ssh-sign* ]]; then
 			print -r -- "signer:  $prog — MISMATCH: it signs only for a .pub selector whose private half 1Password holds; an on-disk key needs gpg.ssh.program = ssh-keygen";
 		elif [[ -n $prog ]]; then
 			if [[ -x ${prog/#\~/$HOME} ]] || command -v "$prog" >/dev/null 2>&1; then
@@ -3945,8 +3954,10 @@ function onepassword_cli_version() {
 # .claude/skills/onepassword/ in the dotfiles source holds the long form.
 function onepassword-doctor() {
 	emulate -L zsh;
-	local bin app cli stamp sop sapp idagent keys routed sprog sstate;
-	print -r -- "defined: $(defined_trace onepassword_stamp_file onepassword_app_version onepassword_cli_version bin_trace)";
+	local bin app cli stamp sop sapp idagent keys routed sprog sstate ssign sfmt skey signbin;
+	# The app's signer lives at an absolute path; ONEPASSWORD_OP_SSH_SIGN lets a test point at its own.
+	signbin=${ONEPASSWORD_OP_SSH_SIGN:-/Applications/1Password.app/Contents/MacOS/op-ssh-sign};
+	print -r -- "defined: $(defined_trace onepassword_stamp_file onepassword_app_version onepassword_cli_version bin_trace git_signing_key_state)";
 	print -r -- "binary:  $(bin="$(whence -p op)" && bin_trace "$bin" || print -r -- 'NOT FOUND on PATH — install the 1password-cli cask')";
 	app="$(onepassword_app_version)";
 	if [[ -n $app ]]; then
@@ -3992,17 +4003,30 @@ function onepassword-doctor() {
 		fi;
 	fi;
 	# Connection 3. Existence only: running it would ask 1Password to sign.
-	if [[ -x /Applications/1Password.app/Contents/MacOS/op-ssh-sign ]]; then
-		# What git here signs with decides whether a locked app stops a commit.
+	if [[ -x $signbin ]]; then
+		# What git here signs with decides whether a locked app stops a commit; only
+		# a private key on disk that loads takes the app out of the path (the verdict
+		# git-doctor's key: line gives).
+		ssign="$(command git config --get commit.gpgsign 2>/dev/null)";
+		sfmt="$(command git config --get gpg.format 2>/dev/null)";
+		skey="$(command git config --get user.signingkey 2>/dev/null)";
 		sprog="$(command git config --get gpg.ssh.program 2>/dev/null)";
-		if [[ ${sprog:t} == op-ssh-sign* ]]; then
-			sstate="present; git here signs through it, so a commit waits while the app is locked";
-		elif [[ -n $sprog ]]; then
-			sstate="present; git here signs with $sprog instead, so a locked app does not stop a commit";
+		case "$(git_signing_key_state "$sfmt" "$skey" "$sprog")" in
+			private-loads) sstate="git here signs with ${sprog:-ssh-keygen} instead, so a locked app does not stop a commit";;
+			*) sstate="";;
+		esac;
+		if [[ ${(L)ssign} != true ]]; then
+			sstate="commit.gpgsign is not on here, so no commit signs through it";
+		elif [[ -n $sstate ]]; then
+			[[ ${sprog:t} == op-ssh-sign* ]] && sstate="git here points it at an on-disk key it cannot sign with: git-doctor says MISMATCH";
+		elif [[ ${sprog:t} == op-ssh-sign* ]]; then
+			sstate="git here signs through it, so a commit waits while the app is locked";
+		elif [[ -z $sprog ]]; then
+			sstate="git here names no gpg.ssh.program: git-doctor says what signs";
 		else
-			sstate="present; git here names no gpg.ssh.program: git-doctor says what signs";
+			sstate="git here signs with $sprog, but its key is not a private key on disk that loads unattended (git-doctor's key: line says what it is), so a locked app can still stop a commit";
 		fi;
-		print -r -- "signer:  /Applications/1Password.app/Contents/MacOS/op-ssh-sign ($sstate)";
+		print -r -- "signer:  $signbin (present; $sstate)";
 	elif [[ "$(command uname 2>/dev/null)" == Darwin ]]; then
 		print -r -- "signer:  op-ssh-sign NOT FOUND in the app bundle — SSH signing cannot work here";
 	else
