@@ -14,9 +14,9 @@
 #
 # Two more Workgroups, not extra peers on the builtin Claude Code one: peers
 # spawn eagerly when a workgroup is entered, and the builtin is entered on
-# every claude job. `Claude Peers` is Lead, the Ideas pane (slot ideas), the Agents viewer and the PRs viewer;
+# every claude job. `Claude Peers` is Lead, the Ideas pane (slot ideas) and the PRs viewer;
 # the Ideas pane waits (below), so entering it on every claude job costs a
-# blocked shell and an agent list, not a Claude. `Claude Peers + Hermes` is the same plus a Hermes
+# blocked shell, not a Claude. `Claude Peers + Hermes` is the same plus a Hermes
 # pane, a twin because a pane cannot remove itself from a workgroup: where no
 # Hermes profile routes the directory the other definition must be the one
 # entered. There is no Diff peer. Which one a tab enters is the claude()
@@ -131,12 +131,8 @@
 #                            shell that runs hermes_peer (hermes where a profile
 #                            routes here, else a one-line notice); no
 #                            repository or worktree needed
-#   agents                   the Agents pane: in the repository's main checkout,
-#                            `claude agents --cwd <it>` through an interactive
-#                            shell (so the claude() wrapper picks the profile);
-#                            when it ends, or claude is missing, one line and
-#                            Return runs it again, q leaves a shell. A viewer:
-#                            no slot, claim or worktree
+#   agents                   the removed Agents pane: one line and a plain shell,
+#                            for a tab opened on an installed older definition
 #   prs                      the PRs pane: in the repository's main checkout,
 #                            `gh dash` through an interactive shell (so the gh()
 #                            wrapper picks the account); without the gh-dash
@@ -248,7 +244,7 @@
 #   plan <branch>...         branch<TAB>worktree<TAB>create|reuse|conflict:<why>
 #                            per branch, exit 1 on any conflict
 #   workgroup                print the "Claude Peers" Workgroup definition JSON
-#                            (Lead, Ideas, Agents, PRs) that install would write
+#                            (Lead, Ideas, PRs) that install would write
 #   install                  write that and "Claude Peers + Hermes" (the same
 #                            plus a Hermes pane) into iTerm2's preferences;
 #                            iTerm2 must be quit. It builds no overlay pair
@@ -2289,22 +2285,11 @@ cmd_run() {
   exit $?
 }
 
-# The Agents pane. Standing in the main checkout, claude() resolves the repository's
-# profile itself; `claude agents --cwd` lists the background and forked sessions
-# started under it. Nothing is claimed or checked out.
+# The removed Agents pane. A definition installed before it went still names this
+# command, so it says so and leaves a plain shell, never iTerm2's restart banner.
 cmd_agents() {
   [ $# -eq 0 ] || usage
-  if ag_root=$(repo_root_q) && cd "$ag_root"; then
-    AGENTS_SH='while :; do
-  if command -v claude >/dev/null 2>&1; then claude agents --cwd "$PWD"; else echo "claude-peer: claude is not on PATH, so there is no agent list to show"; fi
-  printf "Agents: Return runs it again, q for a shell: "
-  read -r ag_a || break
-  [ "$ag_a" = q ] && break
-done
-exec "${SHELL:-/bin/sh}" -i'
-    exec "${SHELL:-/bin/sh}" -i -c "$AGENTS_SH" claude-peer
-  fi
-  echo "claude-peer: agents: not inside a git repository; plain shell"
+  echo "claude-peer: the Agents pane was removed from the bar; claude-peer install (with iTerm2 quit) drops it; plain shell"
   exec "${SHELL:-/bin/sh}" -i
 }
 
@@ -4212,14 +4197,13 @@ def session(ident, name, kind, command="", items=None, parent=None):
     return s
 
 def build_base(prefix):
-    """Lead, the Ideas pane (slot ideas), the Agents and PRs viewers, ids under prefix.
+    """Lead, the Ideas pane (slot ideas) and the PRs viewer, ids under prefix.
     The slot pane waits (--wait): nothing starts in it until Return or
-    `claude-peer start`. The Agents and PRs panes are viewers: no slot, claim or worktree."""
+    `claude-peer start`. The PRs pane is a viewer: no slot, claim or worktree."""
     root = prefix + ".main"
     return [session(root, "Lead", "root", items=[{"kind": "modeSwitcher"}, {"kind": "gitStatus"}]),
             session(prefix + ".ideas", "Ideas", "peer",
                     "claude-peer run --as ideas --wait", parent=root),
-            session(prefix + ".agents", "Agents", "peer", "claude-peer agents", parent=root),
             session(prefix + ".prs", "PRs", "peer", "claude-peer prs", parent=root)]
 
 def with_hermes(group):

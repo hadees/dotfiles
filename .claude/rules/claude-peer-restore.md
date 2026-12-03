@@ -160,7 +160,7 @@ the wait reads as `iTerm2 did not answer`. `git config claude-peer.restore-check
 turns off both this check and the restored-pane prompt; with no `it2` session id or no
 enter file nothing runs and nothing is said.
 
-**Limits.** The Hermes, Agents and PRs panes do not pass `pane_go` and are not checked.
+**Limits.** The Hermes and PRs panes do not pass `pane_go` and are not checked.
 A Lead under a profile directory `profile_dirs` does not list reads as `unknown` when its
 process looks like a Claude (`ucomm` exactly `claude`, only digits and dots, or an
 argument-list base name `claude`; `claude-codex` is none) and as `nolead` when it does
