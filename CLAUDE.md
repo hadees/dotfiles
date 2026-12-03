@@ -285,7 +285,7 @@ rule first.
 | `claude-peer` | Workgroup peers, named slot worktrees, claims, the Hermes peer, overlay peers |
 | `claude-peer-handoff` | Lead and its name, `start --handoff`, `log idle`, the stop mark, what `stop` accepts and refuses |
 | `claude-peer-restore` | the entry record, the restored-pane check, the tab's Lead check |
-| `claude-peer-look` | the sleeper's motion: its timer, waking, and `look` with its trigger and lock |
+| `claude-peer-look` | the sleeper's motion: its timer, and `look` with its trigger and lock |
 | `claude-peer-caduceus` | the Hermes pane's figure and glint, read from the installed Hermes |
 | `claude-peer-bar` | the bar (Lead, Ideas, Agents, PRs); the jobs record; the queue; the Ideas pane's launch, cap, guardrails and clock |
 | `claude-peer-ideas` | the Ideas pane's list and pick, `queue shape`, `ideas similar` |
