@@ -8,7 +8,8 @@ trigger, and `it2 handle-agent-hook` (`cc-status` before 3.7.7), the hook
 program behind the Claude Code integration.
 
 Verified against the 3.7.6 bundle (menu nib, executable strings, `it2
---help`), re-checked on 3.7.7, and the 3.7.0–3.7.7 release notes. None of it has a page on
+--help`), re-checked on 3.7.7 and 3.7.9 (the 3.7.9 bundle diffed against
+3.7.7's and 3.7.8's), and the 3.7.0–3.7.9 release notes. None of it has a page on
 iterm2.com; the in-app help text of the Session Status tool is the only
 first-party description, and it is quoted below.
 
@@ -49,7 +50,12 @@ first-party description, and it is quoted below.
   interpolated string.
 
 Statuses the app knows by name: `idle`, `working`, `waiting`, and since 3.7.5
-`done` and `error`, which sort just below `waiting`. A keypress in a `done`
+`done` and `error`, which sort just below `waiting`. 3.7.8 adds a purple
+**`background`** status for Claude Code and Codex: `it2` since 3.7.8 carries
+the literal `background` and `#af5fff`, the one colour 3.7.7's `it2` lacks.
+The release notes say it is shown "instead of “working”" when a turn is over
+while agents or commands it started keep running, which is the 3.7.0 rule in
+the table below; not measured here. A keypress in a `done`
 or `error` session marks it seen and returns it to idle. Any other word is
 shown as written; where it sorts is unspecified.
 
@@ -156,6 +162,10 @@ Behaviour that changed inside 3.7, worth knowing before debugging a row:
 | 3.7.7 | Hooks run `it2 handle-agent-hook`; `cc-status` only forwards to it. The health check counts a hook only if its command names a program inside `~/.config/iterm2` (the "dot dir"), so a `cc-status` at any other path, such as this repo's shim, reads as no hook. It checks ten events (the wired set minus `SubagentStart`) and reads one file: `settings.json` in `NoSyncClaudeCodeConfigDirPath`, once per iTerm2 launch, on the first local `claude` job. Failing raises **Claude Code Integration Looks Broken**. It never re-adds hooks by itself. Reinstall appends a dot-dir entry for every event without one, rewrites the file with sorted keys, moves the recorded directory and strips its own entries from the old one. Uninstall also removes the workgroup and the Enter/Exit triggers. Hooks on one event run in parallel, so a shim entry beside a raw `it2` entry is a race the last writer wins. |
 | 3.7.7 | The integration installs on a host reached through SSH Integration (iTerm2 > Install Claude Code Integration from a session there, a tmux Integration pane included), so Claude Code there reports status too; Uninstall removes it from every connected host. |
 | 3.7.7 | `it2 session set-status` gained `--expires-on progress-end` with `--then-status/--then-dot-color/--then-text-color/--then-detail`, `--progress`, `--turn-open`, `--if-turn-open`, `--if-background-tasks`, `--background-tasks-delta`, `--json`, `--quiet-if-unresolved`, `--tmux/--tmux-pane`; `it2 session get-status` prints `status, text_color, dot_color, detail, background_tasks, turn_open`. |
+| 3.7.8 | Purple `background` status for Claude Code and Codex; Program Status Protocol (OSC 7501) reports from Claude Code are followed (release notes only). |
+| 3.7.8 | `it2 session delete-clipping`; `add-clipping` prints the ID; the Code Review model selector (under Workgroups, below). |
+| 3.7.8 | `it2` gained strings for an agent name in `set_session_status(agent` (beside the help sentence "Which agent's hook is writing this status (claude or codex). Set by handle-agent-hook."), an `agentFlagRefused` reply field, an `it2-consent.lock` file and the sentence "Ask macOS for permission to send iTerm2 AppleEvents, then exit."; what they do was not read. None is in 3.7.7's `it2`; 3.7.9's has the same `strings` as 3.7.8's. `cc-status` and `imgcat` differ byte-wise from 3.7.7's, `it2tip` does not. |
+| 3.7.9 | A security release: replies sent back to programs strip control characters that could be injected into the shell (title reports too), after a crafted file shown with `cat` could run commands through the Kitty image and drag-and-drop protocols (release notes; behaviour not tested). The executable gained `stringByReplacingControlCharactersWithSpace`, which 3.7.8's lacks; nothing else recorded here changed from 3.7.8. |
 
 ## Workgroups
 
@@ -166,8 +176,15 @@ with their own name, command and toolbar, entered and left as a unit
 adds **Diff** and **Code Review** peers; review comments become **Clippings**
 (**Show Clippings**, ⌥⇧⌘G since 3.7.4), which can be sent back to Claude Code
 — automatically when idle, if *Auto Send Clippings When Idle* is on.
-`it2 session add-clipping` and `archive-clippings` drive the list from a
-script. The workgroup toolbar can show an **AI Usage** gauge: Claude
+`it2 session add-clipping <type> <title> <detail>` (prints the new clipping's
+unique ID since 3.7.8), `delete-clipping <id>` (3.7.8: live clippings only, not
+archived ones) and `archive-clippings` drive the list from a script; all take
+`--session` or `--tmux`/`--tmux-pane`. 3.7.8 also puts a **Code Review Model**
+selector on the Code Review peer (release notes: "Fable, Opus, Sonnet, Haiku, or
+type any model name"; a star button makes one the default). The binary carries
+`NoSyncWorkgroupCodeReviewModelRecents` and
+`NoSyncClaudeCodeReviewModelSelectorBackfilled`, so neither reaches a custom
+prefs folder. The workgroup toolbar can show an **AI Usage** gauge: Claude
 subscription usage read through the `claude` CLI, using `CLAUDE_CONFIG_DIR`
 from your shell.
 
@@ -261,6 +278,24 @@ Saved in arrangements. From AppleScript, `create floating pane` on a session
 (`with profile`, `command`) — the one 3.7 addition to the dictionary. tmux
 integration maps them to tmux floating panes (tmux 3.7+; moving one needs
 3.8).
+
+3.7.8 adds **Move Session to Floating Pane**, which turns a split pane into a
+floating one (menu title in the binary; the release notes say tmux integration
+needs tmux 3.8 for it).
+
+## Nested tab groups (3.7.8)
+
+Tab groups nest one level deep (release notes). The binary has the parent
+group in the API (`parent_group_id` on creating a group, a `set_tab_group_parent`
+request), the refusals "A tab group can't be nested in itself" and "No such
+parent tab group in this window", and `TmuxController` selectors that save
+and read back group parents (`saveTabGroupParents:`,
+`getTabGroupParentsResponse:`); the release notes say tab groups of tmux
+Integration tabs are remembered by the tmux session and come back with their
+names and colors after a detach and reattach. The Python package is not in
+the app; at tag v3.7.9 `Window.async_create_tab_group(name, tabs,
+color=None, parent=None)` takes the parent (`create_tab_group` is the RPC), and a `TabGroup` has `parent_group_id` and `async_set_parent`. A
+menu title **Move Tab to New Sub-group…** is in the executable (UTF-16).
 
 ## The Companion app
 

@@ -54,7 +54,7 @@ Two things make a tracked plist work in practice:
 
 Keys whose names begin with `NoSync` are **machine-local state, excluded from
 the custom prefs folder**. Verified on this machine: the live domain carries
-60 `NoSync*` keys on 3.7.6 (26 on 3.6.11) — `NoSyncInstallationId`,
+71 `NoSync*` keys on 3.7.9 (60 on 3.7.6, 26 on 3.6.11) — `NoSyncInstallationId`,
 `NoSyncLastOSVersion`, `NoSyncBFPRecents`, the 3.7 `NoSyncCompanion*` relay
 state and so on — and the copy written to the custom folder carries **zero**. That is what stops a
 shared prefs folder churning on every machine that opens it.
@@ -163,14 +163,92 @@ In the user domain:
 ```
 CheckTestRelease         bool, default NO   -- "Check for test releases"
 SUEnableAutomaticChecks  bool, default YES  -- Sparkle's own key
-SUFeedURL                                   -- written by iTerm2 at launch
+SUFeedURL                                   -- deleted by 3.7.8+ when the updater starts
 ```
 
-At launch iTerm2 picks one of the two Info.plist feeds according to
-`CheckTestRelease`, appends a random `?shard=N` for staged rollout, and writes
-the result into the user-defaults `SUFeedURL` that Sparkle actually reads. So
-`SUFeedURL` in the user domain is an output, not a setting. Full detail in
-`references/releases.md`.
+Since 3.7.8 iTerm2 picks one of the two Info.plist feeds according to
+`CheckTestRelease` each time Sparkle asks for the feed, appends `?shard=N`
+for staged rollout, and stores nothing. Through 3.7.7 it wrote the result
+into the user-defaults `SUFeedURL`; 3.7.8 and later delete that key, and the
+user-domain `SUFeedAlternateAppNameKey`, as stale. So `SUFeedURL` in the user
+domain is not a setting. Full detail in `references/releases.md`.
+
+3.7.8 added a backup update check beside the appcast: the binary carries
+`https://iterm2.com/appcasts/backup_update.xml?betas=`, the strings
+`BackupUpdate.Heading`, `.Message`, `.Download` and `.NotNow`, and the state keys
+`NoSyncBackupUpdateLastCheck` (a date, set on this machine) and
+`NoSyncBackupUpdateWarnedVersion`. It is a backstop for a broken updater that
+shares nothing with Sparkle (release notes: "If automatic updates ever stop
+working, iTerm2 can still let you know a new version is available and offer a
+link to download it"). In the source at `v3.7.8beta1`
+(`sources/AppLaunch/iTermBackupUpdateChecker.swift`) it fetches that URL at
+most once a day, and only when automatic update checks are on; the file is
+normally absent (a 404 on 2026-12-02); if it names a version newer than the
+running one, an alert headed "Software Update Problem?" offers
+`https://iterm2.com/download-backup.html`, once per version. It downloads and
+installs nothing. `NoSyncSoftwareUpdateTestFeed` (a test appcast token) is
+new in 3.7.8 too. In 3.7.8 the bundled
+Sparkle framework changed from a fork at 1.22.0 (`Versions/A`) to a build whose
+version string is `2.10.1-3254-g0858e9bc` (`Versions/B`, bundle version 2065,
+with an `Updater.app`); 3.7.8's notes add that the update window can be
+minimized and interrupted downloads resume. `SUFeedAlternateAppNameKey` is a
+literal in the iTerm2 executable in 3.7.7, 3.7.8 and 3.7.9, and in the old 1.22.0
+framework; a search of the whole 3.7.9 bundle finds it nowhere else (not in the
+new framework, and not an `Info.plist` key in any of the three bundles). Since
+3.7.8 the executable uses it only to delete the stale user-domain key.
+
+## Control-Tab tab switcher (3.7.8)
+
+An opt-in switcher that shows a window's tabs in most-recently-used order, with
+a preview and a how-long-ago label, until the Control-Tab modifiers are
+released (release notes: Settings > Appearance > Tabs). The key is
+`ShowTabSwitcherWhenCyclingTabs`, a syncing key, absent from this machine's
+domain. Its row badges distinguish a tab that shows a tmux window from one
+whose session runs tmux in control mode.
+
+## Advanced settings added in 3.7.8
+
+Settings > Advanced; the binary stores each as `AdvancedSetting.<key>`. All
+seven keys are absent from 3.7.7's executable and present in 3.7.8's; 3.7.9
+added none. Descriptions are the binary's own. Those marked UTF-16 (they carry curly
+quotes) are invisible to `strings -a`; the rest are ASCII:
+
+- `useTaskIOMonitors` — "Use the new implementation of session input and
+  output, which keeps sessions with heavy output from slowing down typing in
+  other sessions?" Rolled out in stages: `NoSyncRolloutBucketUseTaskIOMonitors`
+  holds the install's rollout bucket, a number assigned per install, and
+  `NoSyncTokenExecutionStatsFile` names a stats file. It processes each
+  session's output independently and is on by default in beta builds and for
+  stable installs whose bucket is below 1 (3.7.8 release notes: "In beta
+  builds, and for a small share of everyone else"; source at tag v3.7.9).
+- `limitSessionsProcessingOutput` — "Limit how many sessions process output at
+  once, as set by “Sessions processing output at once” in Settings > General >
+  Magic?" Turn it off if you suspect the limit of causing a problem, such as a
+  session that stops updating. Applies only with the new implementation; needs a
+  restart (UTF-16).
+- `visibleSessionExecutionWeight` ("How many times as much processing
+  time a visible session gets as a hidden one when more sessions have output to
+  process than can run at once") and `tokenExecutionTimeSlice` ("Seconds a
+  session processes output before letting a waiting session take a turn").
+  Both apply only with the new implementation and need a restart.
+- `progressReportTimeout` — "Hide a progress bar reported with OSC 9;4 after
+  this many seconds without an update."
+- `holdScreenDuringPromptRepaint` — "Keep showing the screen as it was while the
+  shell redraws its prompt?" Some line editors, nushell's among them, redraw the
+  prompt and command line on every keystroke; with it on, iTerm2 keeps drawing the
+  old screen until the redraw finishes so the command does not blink (UTF-16).
+- `keepJobsRunningWhenQuitInstallsUpdate` — "Keep jobs running when quitting to
+  install a software update." When a quit installs a downloaded update ("Install
+  on Quit", or an update ready to install), running jobs are left alive and
+  restored at the next launch, as with "Install and Relaunch". Only with session
+  restoration on (UTF-16).
+
+One UTF-16 addition in 3.7.8 is not a new setting. `showWindowNameBesideTabs`
+(the window name beside the tabs in the Compact and Minimal themes: "Never",
+"When a custom name is set", the default, or "Always") is in 3.7.6's source
+and 3.7.7's executable; 3.7.8 added a sentence to its description, that in the
+default mode the automatic title is also shown atop a left tab bar, and atop
+a right one whenever the window number or proxy icon is.
 
 ## Two of the same
 
