@@ -146,10 +146,10 @@ will not mention it.
 
 ## Commit signing
 
-Requires git ≥ 2.34. A mac with an on-disk signing key does not sign through
-1Password at all (`.claude/rules/git-identity.md`); the lines below are the
-1Password branch. The configuration lives in `~/.gitconfig.local` from the
-private overlay, never in the tracked `.gitconfig`:
+Requires git ≥ 2.34. The lines below are the 1Password branch; `SKILL.md`
+("How signing is configured here") says when it does not apply. The
+configuration lives in `~/.gitconfig.local` from the private overlay, never in
+the tracked `.gitconfig`:
 
 ```
 gpg.format      = ssh

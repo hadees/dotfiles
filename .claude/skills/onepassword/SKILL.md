@@ -4,9 +4,9 @@ description: How 1Password is wired into this machine — the op CLI, secret ref
 ---
 
 1Password is load-bearing here in three unrelated places: it holds the SSH
-keys, it signs every commit, and it is where `~/.extra`'s secrets come from at
-`chezmoi apply` time. Those three run over **three separate connections that
-fail independently**, and almost every wasted hour with this setup comes from
+keys, it signs commits (on a machine without an on-disk signing key), and it
+is where `~/.extra`'s secrets come from at `chezmoi apply` time. Those three
+run over **three separate connections that fail independently**, and almost every wasted hour with this setup comes from
 reading one channel's health as evidence about another.
 
 Start by running `onepassword-doctor` (in `~/.functions`; `doctor` runs it
@@ -99,7 +99,8 @@ leaves the setting off and the next hundred commits unsigned.
 ## How signing is configured here
 
 A mac with an on-disk signing key does not sign through 1Password at all
-(`.claude/rules/git-identity.md`); the four lines below are the 1Password branch.
+(`docs/private-overlays.md`, "An on-disk signing key (mac)"); the four lines
+below are the 1Password branch.
 
 Signing is **entirely machine-local** — the tracked `.gitconfig` does not
 enable it, so a fresh clone defaults to unsigned rather than failing on a
@@ -112,8 +113,9 @@ gpg.ssh.program = /Applications/1Password.app/Contents/MacOS/op-ssh-sign
 user.signingkey = ~/.ssh/<selector>.pub
 ```
 
-The private halves live in 1Password and never touch disk; the `.pub` files
-are only selectors. There is **no GPG keypair** despite the `gpgsign` name.
+In the 1Password case the private halves live in 1Password and never touch
+disk; the `.pub` files are only selectors. There is **no GPG keypair** despite
+the `gpgsign` name.
 `git-doctor` reports which of these are set and whether the signer and key
 file exist — run it alongside `onepassword-doctor` when signing breaks.
 
