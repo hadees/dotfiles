@@ -168,7 +168,7 @@ set_state() {
   "$REAL_PYTHON3" - "$FAKE_DIR/state.json" "$1" "$LEAD" "$CONSOLE" "$IDEAS" "$OTHER" <<'E'
 import json, sys
 path, ctty, lead, con, ideas, other = sys.argv[1:]
-json.dump({"console": con, "frames": {}, "buffer": ["$ echo hi", "one", "two", "$ "],
+json.dump({"console": con, "frames": {}, "buffer": ["$ echo hi", "one", "two", "$ ", "^C"],
            "sessions": {lead: {"tty": "/dev/ttys901", "parent": None},
                         con: {"tty": ctty, "parent": lead},
                         ideas: {"tty": "/dev/ttys903", "parent": lead},
@@ -483,7 +483,7 @@ stale_frame() {
   run peer-console answer -- hunter2
   [ "$status" -eq 3 ]; [[ "$output" == *"why=secret-prompt"* ]]
   [ "$(nsends)" -eq 1 ]
-  ! grep -q hunter2 "$FAKE_DIR/sends.log"
+  ! grep -q hunter2 "$FAKE_DIR/sends.log" || { echo "the answer was sent"; false; }
 }
 
 @test "run: a quiet program that ends on a question is exit 7 question" {
@@ -608,11 +608,17 @@ assert "\n" not in t and "\r" not in t, t' "$FAKE_DIR/sends.log"
   run peer-console wait
   [ "$status" -eq 8 ]; [[ "${lines[0]}" == state=cleared* ]]
   [ ! -e "$STATE/runs/$CONSOLE" ]
-  # Ctrl-C: zsh finishes the mark at once with status 130 and no output, the command never ran
+  # Ctrl-C at the prompt: zsh finishes the mark at once with status 130 and no output, the command never ran
   record stage P2 session-lead 'rm -rf build'
   frames 0 '[{"last":"P3","prompts":{"P2":{"state":2,"command":"rm -rf build","exit":130,"out":[1,1]},"P3":{"state":0,"out":[1,1],"pstart":1}},"ids":["P2","P3"],"screen":[]}]'
   run peer-console wait
   [ "$status" -eq 8 ]; [[ "${lines[0]}" == state=cleared* ]]
+  [ ! -e "$STATE/runs/$CONSOLE" ]
+  # a staged command the operator ran and then interrupted printed a ^C row: it finished with 130
+  record stage P2 session-lead 'sleep 99'
+  frames 0 '[{"last":"P3","prompts":{"P2":{"state":2,"command":"sleep 99","exit":130,"out":[4,5]},"P3":{"state":0,"out":[5,5],"pstart":5}},"ids":["P2","P3"],"screen":[]}]'
+  run peer-console wait
+  [ "$status" -eq 1 ]; [[ "${lines[0]}" == state=finished*130* && "${lines[1]}" == '^C' ]]
   [ ! -e "$STATE/runs/$CONSOLE" ]
   record stage P2 session-lead 'rm -rf build'
   frames 0 '[{"last":"P2","prompts":{"P2":{"state":0,"command":"rm -rf build","out":[1,1]}},"ids":["P2"],"screen":[]}]'

@@ -19,9 +19,7 @@
 # or not macOS; 3 refused by a gate; 4 no Console for this tab; 5 failed; 6 time
 # limit; 7 the pane waits on the operator; 8 a staged command was cleared.
 #
-# A Console is a terminal peer whose command runs `pane` (the `claude-peer console`
-# verb that will launch it does not exist yet; a later step adds it, until then a peer
-# whose command is `peer-console pane` is the way): it
+# A Console is a workgroup peer whose command is `peer-console pane`: it
 # records which iTerm2 session it is and becomes the user's zsh with iTerm2's shell
 # integration on, so iTerm2 keeps prompt marks (state, command, exit status) for it.
 # A session finds its tab's Console through the Lead pane its pane hangs from; the
@@ -609,9 +607,10 @@ async def await_run(conn, g, rec, a, sent):
             if p.state == FINISHED:
                 out = await finished_output(conn, g.cid, p)
                 drop_rec(g.cid)
-                if rec["kind"] == "stage" and p.exit == 130 and all(l in ("", "^C") for l in out):
+                if rec["kind"] == "stage" and p.exit == 130 and not any(out):
                     # Ctrl-C at the prompt: zsh sends the mark's start and end (status 130) at once, so
-                    # it finishes with the staged text and nothing run; the command did not go out
+                    # it finishes with the staged text and no output at all. A run the operator
+                    # interrupted printed a ^C row, so it reports as finished with 130
                     audit("done", "ok", "cleared dur=%d" % dur)
                     line("cleared", id=rec["id"], dur=dur)
                     stop(8)

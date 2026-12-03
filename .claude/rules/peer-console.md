@@ -7,10 +7,8 @@ paths:
 # peer-console
 
 **`peer-console` types into the Console pane of the session's tab and hands back what
-came of it.** macOS only. The Console is a terminal peer of the workgroup bar whose
-command runs `peer-console pane` (`claude-peer console`, a verb the bar plan's step 4a
-adds, will launch it; until then a peer whose command is `peer-console pane` is the
-only way to get one): the pane writes down which
+came of it.** macOS only. The Console is a workgroup peer whose command is
+`peer-console pane`: the pane writes down which
 iTerm2 session it is, then becomes the operator's zsh with iTerm2's shell integration on,
 so iTerm2 keeps prompt marks for it. A session sends one command with
 `peer-console run -- <command>`; the tool waits on those marks and prints a state line
@@ -95,7 +93,7 @@ history), then types the command with **no** line ending and records it. The ope
 presses Enter, edits it or clears it with Ctrl-U; no verb can press Enter on it, and
 while it waits every sending verb is refused (`staged`, `not-own`). The tests assert the
 bytes sent. `wait` on a staged command reports `finished` (with `edited=yes` when what ran
-differs from what was staged), `cleared` (exit 8: Ctrl-U, or Ctrl-C, which zsh ends as status 130 with nothing run) or `staged` at the time limit. The
+differs from what was staged), `cleared` (exit 8: Ctrl-U, or Ctrl-C at the prompt, which zsh ends as status 130 with no output; an interrupted run printed `^C` and is `finished` with 130) or `staged` at the time limit. The
 reason is cut to 120 characters and anything outside `A-Za-z0-9 .,:;/_()@%+=-` becomes
 `?`, so it cannot close the quote it is typed in. The command is always on the argv of
 the Bash call, never stdin or a file, so `denyguard` scans it like any command and the
