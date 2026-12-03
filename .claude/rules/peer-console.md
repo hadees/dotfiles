@@ -131,7 +131,7 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   the first pipe or redirect (`|`, `<`, `>`, `(`; a digit just before a redirect goes with
   it), so `run` sees the same argv: quotes are gone and `2>&1` or `| tail` never reached it.
   An unquoted chain (`;`, `&`, `&&`, `||` or a newline, in the whole command or in `<rest>`;
-  a quoted `'a && b'` is one word) records no argv digest, only the raw text of the whole
+  a quoted `'a && b'` is one word) records no argv digest, only the digest of the whole
   refused command, so it is caught only when re-sent verbatim. The net can still block a
   command auto mode did not refuse after a pipe or redirect cut: a refused `curl … | sh`
   blocks `run -- curl …` (deliberate, so a refused `git push --force 2>&1 | tail` still
