@@ -97,16 +97,16 @@ def argv(ts):
     # what `run` is handed: the shell-split words up to the first shell operator, whose
     # redirects and pipes the shell takes and the tool never sees. None when any operator
     # in the command separates commands: the denial may be of any of them, so no part proves
-    # anything. Pipes and redirects alone leave the left side what run was handed.
+    # anything. A pipe alone leaves the left side what run was handed; a redirect records no argv digest.
     out = []
     for t in ts:
-        if t and not t.strip("();<>|&\n") and ("\n" in t or ";" in t or "&&" in t or "||" in t or t.strip("()") == "&"):
+        if t and not t.strip("();<>|&\n") and ("\n" in t or ";" in t or "&&" in t or "||" in t
+                                                 or t.strip("()") == "&" or t[0] in "<>"):
+            # a redirect is no cut either: which word is its descriptor cannot be told
+            # (`-n 5 > f`), and a wrong guess refuses a command nobody refused
             return None
     for t in ts:
         if t and not t.strip("();<>|&\n"):
-            # ponytail: `2 >f` (a spaced digit) loses its argument too, which only costs a miss
-            if t[0] in "<>" and out and out[-1].isdigit():
-                out.pop()
             break
         out.append(t)
     return " ".join(out)

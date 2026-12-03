@@ -128,14 +128,13 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   session id, digest) the SHA-256 of the command with every run of whitespace folded to
   one space and the ends trimmed. It also writes the digest of the command's argv, and for
   `peer-console run|stage … -- <rest>` that of `<rest>`: shell-split, rejoined, and cut at
-  the first pipe or redirect (`|`, `<`, `>`, `(`; a digit just before a redirect goes with
-  it), so `run` sees the same argv: quotes are gone and `2>&1` or `| tail` never reached it.
-  An unquoted chain (`;`, `&`, `&&`, `||` or a newline, in the whole command or in `<rest>`;
-  a quoted `'a && b'` is one word) records no argv digest, only the digest of the whole
-  refused command, so it is caught only when re-sent verbatim. The net can still block a
-  command auto mode did not refuse after a pipe or redirect cut: a refused `curl … | sh`
-  blocks `run -- curl …` (deliberate, so a refused `git push --force 2>&1 | tail` still
-  blocks `run -- git push --force`). `<rest>` starts after the first `--`
+  the first pipe (`|`, `(`), so `run` sees the same argv: quotes are gone and `| tail`
+  never reached it. An unquoted chain (`;`, `&`, `&&`, `||` or a newline) or any redirect
+  (`<`, `>`: which word is its descriptor cannot be told, as in `-n 5 > f`), in the whole
+  command or in `<rest>`, records no argv digest, only the digest of the whole refused
+  command, so it is caught only when re-sent verbatim; a quoted `'a && b'` is one word.
+  The net can still block a command auto mode did not refuse after a pipe cut: a refused
+  `curl … | sh` blocks `run -- curl …` (deliberate). `<rest>` starts after the first `--`
   that is not an option's value, as `stage` parses it, so a `--why` holding ` -- `
   hides nothing. No command text is stored. It needs no iTerm2, runs under the `python3` on
   `PATH`, prints nothing and exits 0 whatever happens (a `PermissionDenied` hook's output

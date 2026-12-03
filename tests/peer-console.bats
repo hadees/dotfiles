@@ -790,22 +790,23 @@ digest() { printf '%s' "$1" | "$REAL_PYTHON3" -c 'import hashlib, sys; print(has
   [ "$(stat -c %a "$STATE/refused.tsv" 2>/dev/null || stat -f %Lp "$STATE/refused.tsv")" = 600 ]
 }
 
-@test "hook denied: quotes, redirects and pipes are cut so run's argv matches; a chain is not cut, it records no argv digest (see the next tests)" {
+@test "hook denied: quotes and pipes are cut so run's argv matches; a redirect or a chain records no argv digest (see the next tests)" {
   # a quoted argument: the hook sees the quotes, run sees the argument they made
   hook_denied Bash session-lead 'git commit -m "fix  it"'
   run peer-console run -- git commit -m "fix  it"
   [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
-  # redirects and pipes after the command are the shell's, never an argument
-  hook_denied Bash session-lead 'git push origin 2>&1 | tail -3'
-  run peer-console run -- git push origin
-  [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
+  # a pipe after the command is the shell's, never an argument
   hook_denied Bash session-lead 'peer-console run -- make test | tail -5'
   run peer-console run -- make test
   [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
-  hook_denied Bash session-lead 'peer-console run --lines 9 -- git fetch 2>&1'
-  run peer-console run -- git fetch
-  [ "$status" -eq 3 ]; [[ "$output" == *"why=refused-before"* ]]
   [ "$(nsends)" -eq 0 ]
+  # a redirect records no argv digest: which word is its descriptor cannot be told
+  hook_denied Bash session-lead 'git log -n 5 > /tmp/out'
+  hook_denied Bash session-lead 'peer-console run --lines 9 -- git fetch 2>&1'
+  run peer-console run --timeout 1 -- git log -n
+  [[ "$output" != *"why=refused-before"* ]] || { echo "a command nobody refused was blocked"; false; }
+  run peer-console run --timeout 1 -- git fetch
+  [[ "$output" != *"why=refused-before"* ]] || { echo "a command nobody refused was blocked"; false; }
 }
 
 @test "hook denied: a refusal cut at a command separator records no argv digest of the left side" {
