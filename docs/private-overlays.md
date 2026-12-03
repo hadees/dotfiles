@@ -108,7 +108,7 @@ repo (Keychain / the tool's own config dir):
 | wrangler | `wrangler auth create <profile>` (browser OAuth as that Cloudflare account) | `~/Library/Preferences/.wrangler/config/<profile>.toml` (macOS) / `~/.config/.wrangler/config/` |
 | tailnet | `tailnet install <name> && tailnet up <name>` (browser login as that Tailscale account) | `~/.local/state/tailnet/<name>/` — the daemon's node key and its proxy port |
 | tailnet mount | nothing of its own — ssh keys stay in 1Password's agent; optional one-time `/etc/synthetic.conf` entry for a fixed absolute path | overlay supplies `tailnet-mount.<name>.*`; rclone comes from the package lists |
-| git signing | nothing — 1Password's SSH agent holds the key | 1Password |
+| git signing | nothing — an on-disk signing key on a mac that has one (see "An on-disk signing key (mac)"), else 1Password's SSH agent holds the key | the key file, else 1Password |
 | `~/.extra` secrets | `op signin` once; chezmoi reads them at apply | 1Password; the file is regenerated (0600) |
 
 ## What goes where
@@ -182,6 +182,55 @@ own `core.hooksPath` (husky) is untouched. Each hook also runs any
 per-repo `.git/config`), each with the hook's own arguments and stdin — for
 pre-push, the list of refs being pushed — the way to attach a machine-local
 check to a repo without tracking it, see below.
+
+#### An on-disk signing key (mac)
+
+A mac that should commit with no app, agent or unlock in the path signs with a
+key file instead of 1Password. Per account, once, on that mac:
+
+```bash
+K=~/.ssh/id_github_<account>_signing
+[ -e "$K" ] || [ -e "$K.pub" ] || /usr/bin/ssh-keygen -q -t ed25519 -N '' -C 'commit signing <YYYY-MM>' -f "$K"
+```
+
+The guard refuses to touch a key that exists: a second key under the same
+name would orphan the one GitHub already knows. The order matters:
+
+1. create the key (above);
+2. register `$K.pub` on the account as a **Signing Key** (Settings > SSH and
+   GPG keys > New SSH key > Key type), never as an Authentication Key, so a
+   copied key can sign and nothing else;
+3. confirm: `gh api users/<account>/ssh_signing_keys --jq '.[].key'` holds the
+   blob and `gh api users/<account>/keys --jq '.[].key'` does not;
+4. add the key as one more line in the overlay's signers fragment,
+   `<principal> namespaces="git" ssh-ed25519 <blob>`;
+5. `dotfiles`.
+
+Do not run `dotfiles` between creating the key and registering it as a Signing
+Key: the template switches to the key as soon as the file exists, so commits
+would be signed by an unregistered key and show Unverified.
+The key title is world-readable (GitHub lists an account's signing keys to
+anyone), so it names no machine.
+
+The overlay's gitconfig template picks the signer at apply time with
+chezmoi's `stat`: when the key file exists on a mac, `user.signingkey` is the
+private path and `gpg.ssh.program` is `/usr/bin/ssh-keygen`; otherwise
+`user.signingkey` is the `.pub` selector and the program is `op-ssh-sign`.
+Each identity file sets the program itself in both branches, because git's
+last include wins. `git-doctor`'s `key:` line says which one the cwd signs
+with.
+
+Rollback: move the key file aside and run `dotfiles`; the template falls back
+to 1Password. Retirement: delete the key on the account, add `valid-before` to
+its fragment line (do not delete the line), remove the two files, run
+`dotfiles`. GitHub keeps commits it already verified as verified. Options in
+`allowed_signers` are joined by a comma, never a space: with a space
+`ssh-keygen` rejects the whole line and every commit that key signed then fails
+`git verify-commit`. The full line:
+
+```
+<principal> namespaces="git",valid-before="YYYYMMDD" ssh-ed25519 <blob>
+```
 
 ### GitHub account per owner — the credential pins (load-bearing)
 
@@ -1034,5 +1083,7 @@ clean tree. A `publicguard preflight` that does all of this is not built.
    wrapper resolves it, then `routes` to see the new account's projects take
    their column values and nothing else move.
 4. Once per machine: `gh auth login`, `claude auth login` in its profile,
-   `wrangler auth create <profile>`.
+   `wrangler auth create <profile>`; on a mac that should commit unattended,
+   also the account's on-disk signing key and its registration as a Signing
+   Key (see "An on-disk signing key (mac)" under Git identity).
 5. Nothing in the public repo changes.

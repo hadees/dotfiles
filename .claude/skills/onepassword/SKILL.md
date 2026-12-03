@@ -4,9 +4,9 @@ description: How 1Password is wired into this machine — the op CLI, secret ref
 ---
 
 1Password is load-bearing here in three unrelated places: it holds the SSH
-keys, it signs every commit, and it is where `~/.extra`'s secrets come from at
-`chezmoi apply` time. Those three run over **three separate connections that
-fail independently**, and almost every wasted hour with this setup comes from
+keys, it signs commits (on a machine without an on-disk signing key), and it
+is where `~/.extra`'s secrets come from at `chezmoi apply` time. Those three
+run over **three separate connections that fail independently**, and almost every wasted hour with this setup comes from
 reading one channel's health as evidence about another.
 
 Start by running `onepassword-doctor` (in `~/.functions`; `doctor` runs it
@@ -74,7 +74,7 @@ by retrying blindly:
 | `failed to fill whole buffer` | 3 | app locked / approval not granted / app restarted | Unlock 1Password, approve the prompt, re-run the commit. No config change. |
 | `No SSH private key found for the specified public key` | 3 | `user.signingkey` names a `.pub` whose private half is not in the vault | Point `user.signingkey` at a `.pub` that matches a key item, or add the key to 1Password |
 | `signer: … NOT FOUND` from `git-doctor` | 3 | `gpg.ssh.program` path wrong, or no app (remote box) | Fix the path, or on a remote unset `commit.gpgsign` |
-| `error: Load key … invalid format` | 3 | `user.signingkey` points at a private key or a non-key file | It must be the `.pub` |
+| `error: Load key … invalid format` | 3 | `user.signingkey` points at a private key or a non-key file | It must be the `.pub`, or, for an on-disk key, set `gpg.ssh.program` to `ssh-keygen` |
 | `Permission denied (publickey)` on push | 2 | agent socket wrong/missing, or key not authorised on the forge | Check `agent:` in the doctor; unlock the app |
 | `account is not signed in` | 1 | CLI session lapsed | `op signin` |
 
@@ -98,6 +98,15 @@ leaves the setting off and the next hundred commits unsigned.
 
 ## How signing is configured here
 
+A mac whose signing key is a private key on disk, and whose `git-doctor` `key:`
+line reads "private key on disk, loads with no passphrase", needs no app, agent
+or unlock to sign (`docs/private-overlays.md`, "An on-disk signing key (mac)").
+The other readings: a selector or literal key, or a key the agent holds,
+waits on that signer or agent (unlock or approve, then retry); a key that does
+NOT load (a passphrase, or a mode wider than 0600) or is unreadable is a fault
+in the key file that no unlock clears. The four lines below are the 1Password
+branch.
+
 Signing is **entirely machine-local** — the tracked `.gitconfig` does not
 enable it, so a fresh clone defaults to unsigned rather than failing on a
 missing signer. The private overlay supplies `~/.gitconfig.local`, which sets:
@@ -109,8 +118,9 @@ gpg.ssh.program = /Applications/1Password.app/Contents/MacOS/op-ssh-sign
 user.signingkey = ~/.ssh/<selector>.pub
 ```
 
-The private halves live in 1Password and never touch disk; the `.pub` files
-are only selectors. There is **no GPG keypair** despite the `gpgsign` name.
+In the 1Password case the private halves live in 1Password and never touch
+disk; the `.pub` files are only selectors. There is **no GPG keypair** despite
+the `gpgsign` name.
 `git-doctor` reports which of these are set and whether the signer and key
 file exist — run it alongside `onepassword-doctor` when signing breaks.
 

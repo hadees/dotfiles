@@ -101,3 +101,22 @@ https://typesafe.ai/blog/introducing-system-one-models-and-jev
   change. Then: write the adapter, run the hook's self-test against it
   beside the Haiku numbers, and enable it only for profiles whose notes
   may leave the machine.
+
+## Secretive
+
+https://github.com/maxgoedjen/secretive
+https://github.com/maxgoedjen/secretive/pull/871
+
+- **Evaluated:** 2026-12-02, at 4.0.0 (not installed).
+- **What:** Secure Enclave SSH keys that cannot be exported.
+- **Why it matters here:** a signing key no process can copy, in place of an
+  on-disk key file.
+- **What stops us:** 4.0.0 denies signing while the screen is locked, even for
+  a key with no authentication (`WhenUnlockedThisDeviceOnly`), which is when
+  unattended work runs; `ssh-keygen` reads only `$SSH_AUTH_SOCK`, so git would
+  also need a small wrapper as `gpg.ssh.program`; its keys are
+  `ecdsa-sha2-nistp256`.
+- **Revisit when:** a release's notes name after-first-unlock use (merged
+  upstream 2026-11-18 as pull request 871, in no release). Then: install it,
+  create a no-authentication key with that option, sign with the screen
+  locked, and only then plan the swap.

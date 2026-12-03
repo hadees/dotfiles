@@ -143,12 +143,13 @@ for _zsh_plugin_dir in $_zsh_plugin_dirs; do
 done
 unset _zsh_plugin_dir _zsh_plugin_dirs
 
-# Commit signing uses SSH-format signatures via 1Password's op-ssh-sign
-# (gpg.format=ssh + gpg.ssh.program in ~/.gitconfig.local) — no gpg-agent needed.
-# The signing key's private half lives in 1Password; the repo only references
-# the .pub. Without the overlay signing is never enabled, so nothing needs
-# disabling; to sign on a remote, forward the agent and set user.signingkey to
-# the literal public key (see .claude/rules/git-identity.md).
+# Commit signing uses SSH-format signatures (gpg.format=ssh) — no gpg-agent
+# needed. The overlay picks an on-disk signing key through ssh-keygen where the
+# mac has one, else 1Password's op-ssh-sign with a .pub selector (the private
+# half lives in 1Password; the repo only references the .pub). Without the
+# overlay signing is never enabled, so nothing needs disabling; to sign on a
+# remote, forward the agent and set user.signingkey to the literal public key
+# (see .claude/rules/git-identity.md).
 
 # Increase how many files can be opened at once.
 ulimit -n 10480 2>/dev/null
