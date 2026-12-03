@@ -124,6 +124,8 @@ echo "args=$*"
 [ -z "${FAKE_SHELL_PID-}" ] || echo $$ >"$FAKE_SHELL_PID"
 [ -z "${FAKE_SHELL_LAST-}" ] || { for last; do :; done; printf '%s' "$last" >"$FAKE_SHELL_LAST"; echo $# >"$FAKE_SHELL_LAST.n"; }
 [ -z "${FAKE_SHELL_SLEEP-}" ] || sleep "$FAKE_SHELL_SLEEP"
+# an interactive shell that took the terminal for a group of its own, then died by SIGKILL
+[ -z "${FAKE_SHELL_GRAB-}" ] || exec perl -MPOSIX -e '$SIG{TTOU}="IGNORE"; setpgid(0,0); tcsetpgrp(0, getpgrp()); kill "KILL", $$'
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/fakeshell"
   export SHELL="$BATS_TEST_TMPDIR/bin/fakeshell"
@@ -641,6 +643,18 @@ lineno_of() { printf '%s\n' "$SCREEN" | grep -nE -- "$1" | sed -n '1s/:.*//p' | 
   [ "$(count_lines 'esc hide')" -eq 1 ] || { screen_show; false; }
   [[ "$(marked)" =~ ^\ *▸\ fresh\  ]] || { screen_show; false; }
   no_cut
+  screen_keys Down
+  screen_wait '▸ ask '
+}
+
+@test "fzf: a session whose shell took the terminal and died by SIGKILL still gets the picker back" {
+  need tmux fzf
+  screen_open 80 24 FAKE_SHELL_GRAB=1
+  screen_wait 'esc hide'
+  run sh "$BIN" start alpha hello
+  [ "$status" -eq 0 ]
+  until_ok 'grep -q "Alpha	end	" "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/claude-peer.log"'
+  screen_wait 'esc hide'
   screen_keys Down
   screen_wait '▸ ask '
 }

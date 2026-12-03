@@ -518,6 +518,11 @@ run_session() {
     CLAUDE_PEER_WORKTREE=$rs_wt; export CLAUDE_PEER_WORKTREE
     exec "${SHELL:-/bin/sh}" -i -c 'n=$1; shift; claude -n "$n" "$@"' claude-peer "$rs_name" "$@" )
   rs_rc=$?
+  # The interactive shell moved itself to a process group of its own and gave it the
+  # terminal; a normal exit hands the terminal back, a SIGKILL cannot, and the pane is
+  # then a background group whose next fzf or read stops for good (seen 2026-12-03, after
+  # the clock's TERM). Take it back; perl ignores TTOU itself, since a plain `run` does not.
+  [ ! -t 0 ] || perl -MPOSIX -e '$SIG{TTOU}="IGNORE"; tcsetpgrp(0, getpgrp())' 2>/dev/null || :
   rm -f "$(claim_file "$rs_wt")" "$(turn_file "$rs_wt")"
   return $rs_rc
 }
