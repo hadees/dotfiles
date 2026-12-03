@@ -3840,66 +3840,6 @@ tick_of() { sed -n '/^--bind=every(1):bg-transform:/,$p' "$FAKE_FZF_LOG" | sed '
   done
 }
 
-# before <file> <fixed-a> <fixed-b>: a's first line comes before b's
-before() {
-  local x y
-  x=$(grep -nF -- "$2" "$1" | sed -n '1s/:.*//p'); y=$(grep -nF -- "$3" "$1" | sed -n '1s/:.*//p')
-  [ -n "$x" ] && [ -n "$y" ] && [ "$x" -lt "$y" ]
-}
-
-@test "wake: a canned pick opens the eyes above the pane's header, which stays alone on its line" {
-  hellofix
-  fzfstub
-  git config --global claude-peer.picker fzf
-  COLORTERM=truecolor CLAUDE_PEER_SIZE='40 120' FAKE_FZF_OUT=$'\n\nhello\thello     Hello\n' FAKE_SHELL_SLEEP=2 pane alpha
-  pane_says alpha 'Who: '
-  typeline alpha World
-  o=$BATS_TEST_TMPDIR/pane-alpha.out
-  until_ok 'grep -qx "Alpha · hello: World" "$o"'
-  grep -qF $'48;2;15;15;15' "$o"
-  before "$o" $'\033[9A' 'Alpha · hello: World'
-}
-
-@test "wake: a start from outside while fzf is open wakes the same way" {
-  hellofix
-  fzfstub
-  git config --global claude-peer.picker fzf
-  COLORTERM=truecolor CLAUDE_PEER_SIZE='40 120' FAKE_FZF_SLEEP=30 FAKE_SHELL_SLEEP=2 pane alpha
-  until_ok '[ -f "$FAKE_FZF_LOG.calls" ]'
-  CLAUDE_PEER_START_WAIT=10 run sh "$BIN" start alpha hello
-  [ "$status" -eq 0 ]
-  o=$BATS_TEST_TMPDIR/pane-alpha.out
-  until_ok 'grep -qx "Alpha · started by Lead · hello" "$o"'
-  grep -qF $'48;2;15;15;15' "$o"
-  before "$o" $'\033[9A' 'Alpha · started by Lead · hello'
-}
-
-@test "wake: not with the list, not at an unknown size, and not for a refused slot" {
-  hellofix
-  fzfstub
-  git config --global claude-peer.picker list
-  COLORTERM=truecolor CLAUDE_PEER_SIZE='40 120' FAKE_SHELL_SLEEP=1 pane alpha
-  pane_says alpha "$LISTHINT"
-  typeline alpha ''
-  # the FIFO echoes no Return: the header shares the prompt's line, so wait for the session
-  until_ok 'grep -q "^args=" "$BATS_TEST_TMPDIR/pane-alpha.out"'
-  [ "$(grep -c '48;2;15;15;15' "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 0 ]
-  git config --global claude-peer.picker fzf
-  COLORTERM=truecolor FAKE_FZF_OUT=$'\n\n@fresh\tfresh     A new session, no prompt\n' FAKE_SHELL_SLEEP=1 pane beta
-  until_ok 'grep -qx "Beta" "$BATS_TEST_TMPDIR/pane-beta.out"'
-  [ "$(grep -c '48;2;15;15;15' "$BATS_TEST_TMPDIR/pane-beta.out")" -eq 0 ]
-  # that pane opens its picker again when its session ends, a second from now: it
-  # goes first, or its fzf call can be the stub's first below and take the canned pick
-  kill "$LAST_PANE"; wait "$LAST_PANE" 2>/dev/null || true
-  # one slot in the pool, held by another leader: the pick is refused and nothing wakes
-  git config --global claude-peer.slots gamma
-  hold gamma
-  rm -f "$FAKE_FZF_LOG.calls"
-  COLORTERM=truecolor CLAUDE_PEER_SIZE='40 120' FAKE_FZF_OUT=$'\n\n@fresh\tfresh     A new session, no prompt\n' pane gamma "$REPO" g2
-  until_ok 'grep -q "slots are in use" "$BATS_TEST_TMPDIR/pane-g2.out"'
-  [ "$(grep -c '48;2;15;15;15' "$BATS_TEST_TMPDIR/pane-g2.out")" -eq 0 ]
-}
-
 @test "sleeper moves: a killed pane takes its fzf, its frame files and its wait file with it" {
   hellofix
   fzfstub

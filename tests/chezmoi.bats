@@ -285,3 +285,26 @@ teardown() {
     done
   done
 }
+
+@test "the disk-room plist is ignored unless the OS is darwin and the class is mac" {
+  local src="$BATS_TEST_DIRNAME/.." os cls rendered
+  chez init --source "$src" --promptString machineClass=mac > /dev/null
+  for os in darwin linux; do
+    for cls in mac linux wsl ephemeral; do
+      rendered="$(chez execute-template --source "$src" \
+        --override-data "{\"machineClass\":\"$cls\",\"chezmoi\":{\"os\":\"$os\"}}" < "$src/.chezmoiignore")"
+      if [ "$os" = darwin ] && [ "$cls" = mac ]; then
+        ! grep -qxF 'Library/LaunchAgents/local.disk-room.plist' <<< "$rendered" || { echo "$os/$cls ignores the plist"; false; }
+      else
+        grep -qxF 'Library/LaunchAgents/local.disk-room.plist' <<< "$rendered" || { echo "$os/$cls deploys the plist"; false; }
+      fi
+    done
+  done
+}
+
+@test "a __pycache__ beside disk-room's parts is never deployed" {
+  local src="$BATS_TEST_DIRNAME/.."
+  chez init --source "$src" --promptString machineClass=mac > /dev/null
+  chez execute-template --source "$src" < "$src/.chezmoiignore" \
+    | grep -qxF '.local/libexec/disk-room/__pycache__'
+}
