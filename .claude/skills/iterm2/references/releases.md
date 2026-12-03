@@ -37,13 +37,14 @@ Releases*, *Test Releases*, *Older Stable Releases*, *Older Test Releases*,
 
 | Channel | Site's wording | Zip | Appcast |
 | --- | --- | --- | --- |
-| Stable | "update rarely but have no serious bugs" | `/downloads/stable/iTerm2-3_7_6.zip` | `appcasts/final_modern.xml` |
-| Beta ("Test Releases") | "update many times a year and are occasionally unstable" | `/downloads/beta/iTerm2-3_7_7beta1.zip` | `appcasts/testing_modern.xml` |
-| Nightly | "made at midnight Pacific time on days where a change was committed" | `/downloads/nightly/iTerm2-3_7_20261018-nightly.zip` | `appcasts/nightly_modern.xml` |
+| Stable | "update rarely but have no serious bugs" | `/downloads/stable/iTerm2-3_7_9.zip` | `appcasts/final_modern.xml` |
+| Beta ("Test Releases") | "update many times a year and are occasionally unstable" | `/downloads/beta/iTerm2-3_7_10beta2.zip` | `appcasts/testing_modern.xml` |
+| Nightly | "made at midnight Pacific time on days where a change was committed" | `/downloads/nightly/iTerm2-3_7_20261202-nightly.zip` | `appcasts/nightly_modern.xml` |
 
-The appcasts are **not** histories. On 2026-10-19 `final_modern.xml` held two
-items — the last 3.6 (3.6.11) and the newest 3.7 (3.7.6) — `testing_modern.xml`
-one (3.7.7beta1), and `nightly_modern.xml` three spanning 2020 to yesterday.
+The appcasts are **not** histories. On 2026-12-02 `final_modern.xml` held two
+items — the last 3.6 (3.6.11) and the newest 3.7 (3.7.9, dated 2026-11-20) —
+`testing_modern.xml` one (3.7.10beta2) and `nightly_modern.xml` three spanning
+2020 to that day.
 Items run **oldest first**.
 
 The project's word for beta is **"test release"** — which is why the
@@ -74,9 +75,9 @@ with a header-match strategy.
 
 | Shape | Channel | Example |
 | --- | --- | --- |
-| `MAJOR.MINOR.PATCH` | stable | `3.7.6` |
-| `MAJOR.MINOR.PATCHbetaN` | beta | `3.7.0beta11`, `3.7.7beta1` |
-| `MAJOR.MINOR.YYYYMMDD-nightly` | nightly | `3.7.20261018-nightly` |
+| `MAJOR.MINOR.PATCH` | stable | `3.7.9` (the patch is not one digit: `3.7.10beta2` is beta of the release after 3.7.9) |
+| `MAJOR.MINOR.PATCHbetaN` | beta | `3.7.0beta11`, `3.7.10beta2` |
+| `MAJOR.MINOR.YYYYMMDD-nightly` | nightly | `3.7.20261202-nightly` |
 
 `CFBundleShortVersionString` and `CFBundleVersion` are the same string; there
 is no separate build number.
@@ -93,7 +94,10 @@ beta channel"; that stopped being true when 3.7.0 went stable (listed
 Stable 3.7 shipped seven times in six weeks (3.7.0 to 3.7.6). One was a
 mistake: 3.7.5 "was accidentally built without the bug fixes" listed under
 3.7.6, which followed the next day. A short-lived point release can be
-missing what its notes promise.
+missing what its notes promise. 3.7.7 (built 2026-11-03), 3.7.8 (11-18) and
+3.7.9 (11-20) followed; 3.7.9's changelog lists one fix, a security hardening
+of replies sent back to programs. The 3.7.8 zip was not fetched, so what the
+bundle diff against 3.7.7 shows is not split between the two.
 
 Zip filenames underscore the dots (`3.6.11` becomes `iTerm2-3_6_11.zip`), and
 the nightly cask drops the `-nightly` suffix (`3_7_20260823`).
@@ -173,8 +177,12 @@ Consequences worth remembering:
 - Toggling "Check for test releases" re-runs that immediately.
 - Because a shard is random per install, two machines can legitimately be
   offered different versions on the same day.
-- `SUFeedAlternateAppNameKey = iTerm` is set because this is a fork of
-  Sparkle: a zip containing an `iTerm` directory still updates the bundle.
+- `SUFeedAlternateAppNameKey` is a literal in the executable. Written when
+  the bundle carried a Sparkle fork (1.22.0); 3.7.8 and later bundle stock
+  Sparkle 2.10.1, whose binary still has the literal. A zip containing an
+  `iTerm` directory updated the bundle under the fork; not re-tested.
+- 3.7.8 added a second, backup appcast (`appcasts/backup_update.xml?betas=`
+  in the binary) and `NoSyncBackupUpdate*` state (`references/preferences.md`).
 
 ## Why the Homebrew version disagrees with the app
 

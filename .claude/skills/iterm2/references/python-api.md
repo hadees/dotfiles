@@ -246,6 +246,11 @@ binary has nothing to check, so they are not in the manifest):
   line breaks a copy would not; approving a URL-load prompt after the script
   gave up waiting no longer loads the URL.
 
+3.7.8, from its release notes: tab groups nest one level deep, "with matching
+Python API additions". The package is not in the app; the executable's API
+messages carry `parent_group_id` on creating a tab group and a
+`set_tab_group_parent` request, but the Python names were not read.
+
 ## LocalWriteOnlyProfile
 
 The way to restyle one session without editing the profile every other

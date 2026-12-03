@@ -54,7 +54,7 @@ Two things make a tracked plist work in practice:
 
 Keys whose names begin with `NoSync` are **machine-local state, excluded from
 the custom prefs folder**. Verified on this machine: the live domain carries
-60 `NoSync*` keys on 3.7.6 (26 on 3.6.11) — `NoSyncInstallationId`,
+71 `NoSync*` keys on 3.7.9 (60 on 3.7.6, 26 on 3.6.11) — `NoSyncInstallationId`,
 `NoSyncLastOSVersion`, `NoSyncBFPRecents`, the 3.7 `NoSyncCompanion*` relay
 state and so on — and the copy written to the custom folder carries **zero**. That is what stops a
 shared prefs folder churning on every machine that opens it.
@@ -171,6 +171,49 @@ At launch iTerm2 picks one of the two Info.plist feeds according to
 the result into the user-defaults `SUFeedURL` that Sparkle actually reads. So
 `SUFeedURL` in the user domain is an output, not a setting. Full detail in
 `references/releases.md`.
+
+3.7.8 added a backup update check beside the appcast: the binary carries
+`https://iterm2.com/appcasts/backup_update.xml?betas=`, the strings
+`BackupUpdate.Heading`, `.Message`, `.Download` and `.NotNow`, and the state keys
+`NoSyncBackupUpdateLastCheck` (a date, set on this machine) and
+`NoSyncBackupUpdateWarnedVersion`. Its purpose beyond the name was not read.
+`NoSyncSoftwareUpdateTestFeed` (a test appcast token) is new too. The bundled
+Sparkle framework changed from a fork at 1.22.0 (`Versions/A`) to 2.10.1
+(`Versions/B`, with an `Updater.app`); 3.7.8's notes add that the update window
+can be minimized and interrupted downloads resume. `SUFeedAlternateAppNameKey`
+is still a literal in the iTerm2 executable and in the new framework (it is
+not an `Info.plist` key in either bundle).
+
+## Control-Tab tab switcher (3.7.8)
+
+An opt-in switcher that shows a window's tabs in most-recently-used order, with
+a preview and a how-long-ago label, until the Control-Tab modifiers are
+released (release notes: Settings > Appearance > Tabs). The key is
+`ShowTabSwitcherWhenCyclingTabs`, a syncing key, absent from this machine's
+domain. Its row badges distinguish a tab that shows a tmux window from one
+whose session runs tmux in control mode.
+
+## Advanced settings added in 3.7.8 and 3.7.9
+
+Settings > Advanced; the binary stores each as `AdvancedSetting.<key>`.
+Descriptions are the ones in the binary where it has one:
+
+- `useTaskIOMonitors` — "Use the new implementation of session input and
+  output, which keeps sessions with heavy output from slowing down typing in
+  other sessions?" Rolled out in stages: `NoSyncRolloutBucketUseTaskIOMonitors`
+  holds this machine's bucket (a number, 59 here) and `NoSyncTokenExecutionStatsFile`
+  names a stats file. The release notes call it an optional mode that processes
+  each session's output independently.
+- `limitSessionsProcessingOutput` (no description in the binary),
+  `visibleSessionExecutionWeight` ("How many times as much processing
+  time a visible session gets as a hidden one when more sessions have output to
+  process than can run at once") and `tokenExecutionTimeSlice` ("Seconds a
+  session processes output before letting a waiting session take a turn").
+  The last two apply only with the new implementation and need a restart.
+- `progressReportTimeout` — "Hide a progress bar reported with OSC 9;4 after
+  this many seconds without an update."
+- `holdScreenDuringPromptRepaint`, `keepJobsRunningWhenQuitInstallsUpdate` — the
+  binary has no description string for either; only the names.
 
 ## Two of the same
 

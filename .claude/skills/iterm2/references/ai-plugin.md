@@ -83,16 +83,32 @@ provider named anywhere is OpenAI, and only as a feature-support qualifier —
 even though the settings clearly have a provider popup. That is a real gap.
 
 The binary and the 3.7 release notes answer it. First-class providers in
-3.7.6: **OpenAI, Anthropic, Gemini, DeepSeek and Ollama** (Ollama since 3.7.5:
+3.7.9: **OpenAI, Anthropic, Gemini, DeepSeek, Grok (xAI, since 3.7.8) and
+Ollama** (Ollama since 3.7.5:
 it lists local models and reads each one's context window and capabilities
 from the server; the API type once called `Llama` is now `Ollama`). Endpoints
 in the binary include `api.openai.com`, `api.anthropic.com`,
-`generativelanguage.googleapis.com`, `api.deepseek.com` and `openrouter.ai`.
+`generativelanguage.googleapis.com`, `api.deepseek.com`, `api.x.ai`
+(`https://api.x.ai/v1/chat/completions`) and `openrouter.ai`.
 **Apple Intelligence** appears as an on-device option, used by default for
 the AI command safety check. The manual model editor has presets for
 OpenAI-compatible gateways (OpenRouter, z.ai, Qwen, MiniMax), a *Test
 Connection* button, models served over plain HTTP on the LAN, and per-model
 custom headers.
+
+The built-in model list is a data file, `Contents/Resources/ai-models.json`
+(`version` 4 in 3.7.7, 6 in 3.7.9): per model a vendor, an API type
+(`responses`, `anthropic`, `gemini`, `deepSeek`, `chatCompletions`,
+`appleIntelligence`), URL, context and
+response limits, feature list, an `economyModel` and, for some, reasoning
+efforts. 3.7.9 adds `gpt-6.1-terra`, `gemini-4-argon`, `claude-haiku-5-5` (now
+the economy model of the Anthropic entries that named `claude-haiku-4-5`) and
+two xAI models, `grok-4.7` (marked recommended, its economy model `grok-4.3`)
+and `grok-4.3`. 3.7.8's release notes add that *Fetch Models* in the manual
+model editor lists models from OpenAI- and Anthropic-compatible servers such as
+vLLM, LM Studio and llama.cpp; the binary carries four error strings for it
+(HTTP error, unreachable, a URL it cannot turn into a model-listing URL, an
+empty or unreadable list).
 
 So a provider without a preset, or a local proxy, is configured by turning
 off *Always use the recommended model from*, opening **Configure AI Model
@@ -171,7 +187,7 @@ In 3.7.6, where the settings show one key per provider:
 
 - **One key per provider**, as separate Keychain items named `OpenAI API Key
   for iTerm2`, `Anthropic API Key for iTerm2`, `Gemini …`, `DeepSeek …`,
-  `Llama …`, `Apple Intelligence …`. "Claude is not sent a key saved for
+  `Llama …`, `Apple Intelligence …`, and since 3.7.8 `xAI API Key for iTerm2`. "Claude is not sent a key saved for
   another AI service." A model's key choice is *Automatic*, the provider's
   key, a model-specific key, or none; since 3.7.6 *Automatic* sends a
   provider's key only to that provider's own servers (it could send an OpenAI
@@ -251,7 +267,7 @@ any telemetry claim, and any statement of what the AI plugin itself logs.
 | --- | --- |
 | Generative AI is an iTerm2 feature | A separate signed bundle since 3.5, and deliberately so: the terminal binary cannot make network requests. |
 | The AI key is a preference | It is a Keychain item. Only model, endpoint and feature toggles are in the plist. |
-| The docs say which providers are supported | They name only OpenAI. 3.7.6 has OpenAI, Anthropic, Gemini, DeepSeek and Ollama as first-class providers, Apple Intelligence on-device, and presets for OpenAI-compatible gateways. |
+| The docs say which providers are supported | They name only OpenAI. 3.7.9 has OpenAI, Anthropic, Gemini, DeepSeek, Grok and Ollama as first-class providers, Apple Intelligence on-device, and presets for OpenAI-compatible gateways. |
 | The AI key never touches the plist | True of keys. Since 3.7, custom header values do (`AICustomHeaders`), unencrypted. |
 | The model selector appears when "Always use the recommended model from" is enabled | The AI Chat page says enabled, the settings page implies disabled. They contradict each other; try it. |
 | Key names are typo-free | `AIFeatureHostedCodeInterpeter` is spelled that way in the binary. Match it exactly. |

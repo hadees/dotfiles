@@ -30,7 +30,7 @@ its executable, its `utilities` directory — and the mechanically checkable
 part of that is listed in `scripts/manifest.txt` so a later version cannot
 quietly falsify it.
 
-**Written against iTerm2 3.7.7.** (First written against 3.6.11.) That
+**Written against iTerm2 3.7.9.** (First written against 3.6.11.) That
 number is the load-bearing fact here.
 iTerm2 updates itself through Sparkle without asking, so a description of it
 decays on its own; the version stamp is what turns that decay into something
@@ -90,7 +90,7 @@ mistakes that survive being confidently stated.
 1. **The AppleScript API is deprecated and complete at the same time.** The
    documentation index labels it "Deprecated" and the Python tutorial calls
    itself "a replacement for the AppleScript API that preceded it" — but
-   nothing has been removed. `iTerm2.sdef` in 3.7.6 ships 23 commands in the
+   nothing has been removed. `iTerm2.sdef` in 3.7.6 (byte-identical in 3.7.7 and 3.7.9) ships 23 commands in the
    iTerm2 suite (3.7 added `create floating pane`) plus the Standard Suite,
    and four classes, all functional. Deprecated means "no longer receiving
    improvements", not "gone". Prefer Python for anything new; do not tell
@@ -139,9 +139,10 @@ mistakes that survive being confidently stated.
 
 7. **The app ships its own feature tour, and it does not keep up.**
    `Contents/Resources/utilities/it2tip` lists 123 features, each with a menu
-   path — the same 123 titles in 3.6.11 and 3.7.6, although 3.7 added
-   Session Status, Workgroups, floating panes, the Cockpit and a Companion
-   app. `verify.sh` still counts them, but a count that holds proves nothing.
+   path — the same 123 titles in 3.6.11, 3.7.6 and 3.7.9 (the script is
+   byte-identical in 3.7.7 and 3.7.9), although 3.7 added Session Status,
+   Workgroups, floating panes, the Cockpit and a Companion app, and 3.7.8 a
+   Control-Tab tab switcher. `verify.sh` still counts them, but a count that holds proves nothing.
    What does notice an addition is diffing the bundle against the previous
    release's (see *Refreshing this skill*).
 

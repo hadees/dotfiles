@@ -20,7 +20,7 @@
 # it when the reference stops claiming it. A fact nobody documents is noise;
 # a claim nothing checks is the failure mode this skill exists to prevent.
 
-version 3.7.7
+version 3.7.9
 
 # --- AppleScript dictionary -------------------------------------------
 # The sdef ships in the bundle and is the dictionary Script Editor shows.
@@ -131,8 +131,22 @@ binstr AiModel
 binstr aiProxyUserDefaultsKey
 binstr llmPlatformUserDefaultsKey
 binstr NoSyncMoveOpenAIAPIKeyIntoKeychain
+# 3.7.8: Grok (xAI) is a built-in provider with its own Keychain item.
+binstr AIProvider.Grok
+binstr xAI API Key for iTerm2
 # 3.7: snippets, notes and session icons can sync with the custom folder too.
 binstr NoSyncSyncDataFilesWithCustomFolder
+# 3.7.8: the Control-Tab switcher, and the output-scheduling advanced settings
+# (the new implementation of session input and output, behind a staged rollout).
+binstr ShowTabSwitcherWhenCyclingTabs
+binstr AdvancedSetting.useTaskIOMonitors
+binstr AdvancedSetting.limitSessionsProcessingOutput
+binstr AdvancedSetting.visibleSessionExecutionWeight
+binstr AdvancedSetting.tokenExecutionTimeSlice
+binstr AdvancedSetting.progressReportTimeout
+binstr AdvancedSetting.holdScreenDuringPromptRepaint
+binstr NoSyncRolloutBucketUseTaskIOMonitors
+binstr NoSyncTokenExecutionStatsFile
 binstr Erase All Settings and Data
 
 # --- Python API --------------------------------------------------------
@@ -200,6 +214,13 @@ tipcount 123
 # SUFeedURL that Sparkle actually reads.
 info SUFeedURLForFinal https://iterm2.com/appcasts/final_modern.xml
 info SUFeedURLForTesting https://iterm2.com/appcasts/testing_modern.xml
+# 3.7.8: a second, backup appcast (backup_update.xml), and an advanced setting
+# whose name says it keeps jobs running when a quit installs an update.
+binstr https://iterm2.com/appcasts/backup_update.xml?betas=
+binstr NoSyncBackupUpdateLastCheck
+binstr NoSyncBackupUpdateWarnedVersion
+binstr NoSyncSoftwareUpdateTestFeed
+binstr AdvancedSetting.keepJobsRunningWhenQuitInstallsUpdate
 # 3.7 raised the floor from 12.4.
 info LSMinimumSystemVersion 13.0
 
@@ -231,6 +252,9 @@ utilstr it2 #00d75f
 utilstr it2 #5f87ff
 utilstr it2 #888888
 utilstr it2 #ff9500
+# 3.7.8: a purple "background" status, and clippings that can be deleted by ID.
+utilstr it2 #af5fff
+utilstr it2 Only live clippings can be deleted, not archived ones. See also: it2 session add-clipping
 # it2 is Swift ArgumentParser: its flags are derived from property names
 # (_backgroundTasks), so "--background-tasks" is not a literal in 3.7.6.
 # Check the help text that documents the flag instead.
@@ -264,6 +288,9 @@ binstr Set Profile Setting
 binstr Enter Workgroup
 binstr Workgroups
 binstr New Floating Pane
+binstr Move Session to Floating Pane
+binstr NoSyncWorkgroupCodeReviewModelRecents
+binstr NoSyncClaudeCodeReviewModelSelectorBackfilled
 binstr NoSyncClaudeCodeConfigDirPath
 binstr EnableCompanionPairing
 binstr ShowSessionStatusInTabSubtitle
