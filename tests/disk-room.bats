@@ -195,12 +195,29 @@ notices() { wc -l < "$NOTIFIED" | tr -d ' '; }
   [ "$(tail -n1 "$STATE/samples.tsv" | cut -f1)" = "$T0" ]
 }
 
-@test "disk-room.notify false writes silenced and never runs the notifier" {
-  git config --file "$GIT_CONFIG_GLOBAL" disk-room.notify false
+@test "disk-room.notify false writes silenced and never runs the notifier, in every spelling git reads as false" {
+  for v in false False OFF off no 0 00 ''; do
+    rm -rf "$STATE"
+    git config --file "$GIT_CONFIG_GLOBAL" disk-room.notify "$v"
+    run -0 tick "$T0" 40
+    [ "$output" = "40 GB free, under the 50 GB floor." ]
+    [ ! -e "$NOTIFIED" ]
+    [ "$(cat "$STATE/notices.tsv")" = "$T0	low	silenced" ]
+  done
+}
+
+@test "disk-room.notify true in git's spellings, a bare key, or a value that is no boolean still notifies" {
+  for v in true Yes on 1 maybe; do
+    rm -rf "$STATE" "$NOTIFIED"
+    git config --file "$GIT_CONFIG_GLOBAL" disk-room.notify "$v"
+    run -0 tick "$T0" 40
+    [ "$(cat "$STATE/notices.tsv")" = "$T0	low	sent" ]
+    [ "$(notices)" = 1 ]
+  done
+  rm -rf "$STATE" "$NOTIFIED"
+  printf '[disk-room]\n\tnotify\n' > "$GIT_CONFIG_GLOBAL"
   run -0 tick "$T0" 40
-  [ "$output" = "40 GB free, under the 50 GB floor." ]
-  [ ! -e "$NOTIFIED" ]
-  [ "$(cat "$STATE/notices.tsv")" = "$T0	low	silenced" ]
+  [ "$(notices)" = 1 ]
 }
 
 @test "no notifier at all writes no-notifier, exit 0" {

@@ -155,9 +155,21 @@ def _message(state, free, floor, fell, window):
         round(fell / GB), round(window / 60), max(1, round(_hours(free, fell, window))), _gb(free))
 
 
-def _notify(cfg, title, message):
+def _silenced():
+    """Whether `disk-room.notify` is false as git reads a boolean: false, no, off, 0 or empty, in any case.
+
+    git does the reading. Unset, or a value git calls no boolean, is not silenced."""
+    try:
+        out = subprocess.run(["git", "config", "--type=bool", "--get", "disk-room.notify"], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True).stdout
+    except OSError:
+        return False
+    return out.strip() == "false"
+
+
+def _notify(title, message):
     """'silenced', 'no-notifier' or 'sent'; never raises."""
-    if cfg.get("notify") == "false":
+    if _silenced():
         return "silenced"
     custom = os.environ.get("DISK_ROOM_NOTIFIER")
     if custom:
@@ -222,7 +234,7 @@ def tick(argv):
         message = _message(state, free, floor, fell, window)
         print(message)
         if state != notice_state or now - notice_epoch > _num(cfg.get("renotify-minutes"), 120) * 60:
-            notice = _notify(cfg, "Disk space", message)
+            notice = _notify("Disk space", message)
             notice_epoch, notice_state = now, state
     _write("samples.tsv", [list(s) for s in samples][-(KEEP - 1):] + [[now, free, envs]])
     if notice:
