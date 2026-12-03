@@ -213,8 +213,10 @@ stub_at() {
   chmod +x "$1"
 }
 
-# Signing on, key $1, program $2 (omitted: none).
+# Signing on, key $1, program $2 (omitted: none). No agent is named: a test
+# about the agent names a fixture socket and stubs ssh-add.
 signing_on() {
+  unset SSH_AUTH_SOCK
   git config --file "$GIT_CONFIG_GLOBAL" commit.gpgsign true
   git config --file "$GIT_CONFIG_GLOBAL" gpg.format ssh
   git config --file "$GIT_CONFIG_GLOBAL" user.signingkey "$1"
@@ -298,6 +300,60 @@ signing_on() {
   [[ "$output" == *"git here names no gpg.ssh.program: git-doctor says what signs"* ]]
 }
 
+@test "signer: a format other than ssh never signs through the app" {
+  app_signer
+  mkdir -p "$HOME/.ssh"; printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  signing_on "$HOME/.ssh/id_fixture.pub" "$ONEPASSWORD_OP_SSH_SIGN"
+  # gpg.ssh.program is set, but git reads it for the ssh format alone.
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.format openpgp
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.program /fixture/gpg
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"(present; git here signs in the openpgp format with /fixture/gpg, not through it)"* ]]
+  [[ "$output" != *"waits while the app is locked"* ]]
+  # No gpg.format at all is openpgp too.
+  git config --file "$GIT_CONFIG_GLOBAL" --unset gpg.format
+  git config --file "$GIT_CONFIG_GLOBAL" --unset gpg.program
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"(present; git here signs in the openpgp format, not through it)"* ]]
+}
+
+@test "signer: under ssh, gpg.program is not what signs" {
+  app_signer
+  mkdir -p "$HOME/.ssh"
+  printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  stub ssh-keygen 'exit 0'
+  signing_on "$HOME/.ssh/id_fixture.pub"
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.program "$ONEPASSWORD_OP_SSH_SIGN"
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"git here signs with ssh-keygen instead, so a locked app does not stop a commit"* ]]
+  [[ "$output" != *"MISMATCH"* ]]
+}
+
+@test "signer: an agent holding the on-disk key is asked first, so the app can still be in the path" {
+  app_signer
+  mkdir -p "$HOME/.ssh" "$BATS_TEST_TMPDIR/keygen"
+  printf -- '-----BEGIN FIXTURE-----\n' > "$HOME/.ssh/id_fixture"
+  stub_at "$BATS_TEST_TMPDIR/keygen/ssh-keygen" '[ "$1" = -l ] && echo "256 SHA256:fixtureAAAA fixture (ED25519)"; exit 0'
+  stub ssh-add 'echo "256 SHA256:fixtureAAAA fixture (ED25519)"'
+  signing_on "$HOME/.ssh/id_fixture" "$BATS_TEST_TMPDIR/keygen/ssh-keygen"
+  SSH_AUTH_SOCK="$BATS_TEST_TMPDIR/agent.sock" doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"git here signs with $BATS_TEST_TMPDIR/keygen/ssh-keygen, but the agent at \$SSH_AUTH_SOCK holds the signing key and is asked first, so a locked app stops a commit if that agent is 1Password's"* ]]
+  [[ "$output" != *"does not stop a commit"* ]]
+  # The same key with no agent named signs from the file.
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"so a locked app does not stop a commit"* ]]
+}
+
+@test "signer: commit.gpgsign is on in any spelling git takes for true" {
+  app_signer
+  mkdir -p "$HOME/.ssh"; printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  signing_on "$HOME/.ssh/id_fixture.pub" "$ONEPASSWORD_OP_SSH_SIGN"
+  git config --file "$GIT_CONFIG_GLOBAL" commit.gpgsign yes
+  doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"git here signs through it, so a commit waits while the app is locked"* ]]
+}
+
 @test "signer: with commit.gpgsign off no commit waits on the app" {
   app_signer
   git config --file "$GIT_CONFIG_GLOBAL" gpg.ssh.program "$ONEPASSWORD_OP_SSH_SIGN"
@@ -356,7 +412,7 @@ signing_on() {
   printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
   doctor_with_versions 1.2.3 4.5.6
   [ "$status" -eq 0 ]
-  [[ "${lines[0]}" == "defined: ok (5 helpers)" ]]
+  [[ "${lines[0]}" == "defined: ok (6 helpers)" ]]
   # Every line is "<label>:" padded to a common column, like the other doctors.
   run zsh -c "
     PATH='$BIN':\$PATH

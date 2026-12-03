@@ -42,7 +42,7 @@ doctor_in() {
   make_repo 'git@github-personal:octo-personal/some-repo.git'
   doctor_in "$REPO"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"defined: ok (4 helpers)"* ]]
+  [[ "$output" == *"defined: ok (5 helpers)"* ]]
   [[ "$output" == *"origin:  git@github-personal:octo-personal/some-repo.git"* ]]
   [[ "$output" == *"account: personal-acct"* ]]
   [[ "$output" == *"author:  Octo Person <octo@example.com>"* ]]
@@ -101,7 +101,10 @@ keygen_stub() {
 }
 
 # Signing on with the key $1 (a path, or a literal) and program $2 if given.
+# No agent is named, so no test asks this machine's own: a test about the
+# agent names a fixture socket and puts its own ssh-add first on PATH.
 signing_with() {
+  unset SSH_AUTH_SOCK
   make_repo 'https://github.com/octo-personal/some-repo.git'
   git config --file "$HOME/.gitconfig-personal" commit.gpgsign true
   git config --file "$HOME/.gitconfig-personal" gpg.format ssh
@@ -209,6 +212,94 @@ doctor_with_path() {
   # Nothing leaks from the failed read, and the probe never ran on it.
   [[ "$output" != *"ermission denied"* ]]
   [ ! -s "$MARK" ]
+}
+
+# An ssh-keygen stub that answers -l with the fingerprint $3, as a real one
+# does for a private key whether or not it loads, and otherwise exits as $2.
+keygen_stub_fp() {
+  mkdir -p "$(dirname "$1")"
+  printf '#!/bin/sh\necho "%s" >> "%s"\n[ "$1" = -l ] && { echo "256 %s fixture (ED25519)"; exit 0; }\nexit %s\n' "$1" "$MARK" "$3" "$2" > "$1"
+  chmod +x "$1"
+}
+
+# An ssh-add first on PATH whose agent lists one key, fingerprint $1.
+agent_stub() {
+  mkdir -p "$PATHBIN"
+  printf '#!/bin/sh\necho ssh-add >> "%s"\necho "256 %s fixture (ED25519)"\n' "$MARK" "$1" > "$PATHBIN/ssh-add"
+  chmod +x "$PATHBIN/ssh-add"
+}
+
+@test "git-doctor key: an agent holding the same key is asked before the file" {
+  signing_with "$HOME/.ssh/id_fixture" "$BATS_TEST_TMPDIR/chosen/ssh-keygen"
+  private_fixture
+  keygen_stub_fp "$BATS_TEST_TMPDIR/chosen/ssh-keygen" 0 SHA256:fixtureAAAA
+  agent_stub SHA256:fixtureAAAA
+  SSH_AUTH_SOCK="$BATS_TEST_TMPDIR/agent.sock" doctor_with_path
+  [[ "$output" == *'key:     private key on disk, but the agent at $SSH_AUTH_SOCK holds the same key and ssh-keygen asks it first: commits sign through that agent, not from the file, and wait while it is locked'* ]]
+  [[ "$output" != *"no app, agent or unlock"* ]]
+  # A key that needs a passphrase signs through that agent as well.
+  keygen_stub_fp "$BATS_TEST_TMPDIR/chosen/ssh-keygen" 1 SHA256:fixtureAAAA
+  SSH_AUTH_SOCK="$BATS_TEST_TMPDIR/agent.sock" doctor_with_path
+  [[ "$output" == *"key:     private key on disk, but the agent at"* ]]
+  [[ "$output" != *"does NOT load unattended"* ]]
+  # An agent holding some other key leaves the file to sign.
+  keygen_stub_fp "$BATS_TEST_TMPDIR/chosen/ssh-keygen" 0 SHA256:fixtureAAAA
+  agent_stub SHA256:fixtureBBBB
+  SSH_AUTH_SOCK="$BATS_TEST_TMPDIR/agent.sock" doctor_with_path
+  [[ "$output" == *"key:     private key on disk, loads with no passphrase: commits sign with no app, agent or unlock"* ]]
+  # With no agent named, none is asked.
+  : > "$MARK"
+  agent_stub SHA256:fixtureAAAA
+  doctor_with_path
+  [[ "$output" == *"key:     private key on disk, loads with no passphrase: commits sign with no app, agent or unlock"* ]]
+  [[ "$(cat "$MARK")" != *ssh-add* ]]
+}
+
+@test "git-doctor key: under ssh the signer is gpg.ssh.program or ssh-keygen, never gpg.program" {
+  signing_with "$HOME/.ssh/id_fixture.pub"
+  private_fixture
+  printf 'ssh-ed25519 AAAAfake fixture\n' > "$HOME/.ssh/id_fixture.pub"
+  keygen_stub "$PATHBIN/ssh-keygen" 0
+  keygen_stub "$BATS_TEST_TMPDIR/signers/op-ssh-sign" 0
+  # git reads gpg.program for openpgp alone, so here ssh-keygen from PATH signs.
+  git config --file "$HOME/.gitconfig-personal" gpg.program "$BATS_TEST_TMPDIR/signers/op-ssh-sign"
+  doctor_with_path
+  [[ "$output" == *"key:     private key on disk, loads with no passphrase"* ]]
+  [[ "$output" != *"MISMATCH"* ]]
+  [[ "$output" != *"signer:  $BATS_TEST_TMPDIR/signers/op-ssh-sign"* ]]
+  [[ "$(cat "$MARK")" == *"$PATHBIN/ssh-keygen"* ]]
+}
+
+@test "git-doctor: commit.gpgsign is on in any spelling git takes for true" {
+  signing_with "key::ssh-ed25519 AAAAfake"
+  git config --file "$HOME/.gitconfig-personal" commit.gpgsign yes
+  doctor_in "$REPO"
+  [[ "$output" == *"signing: on (format ssh)"* ]]
+}
+
+@test "git_signing_program: the program git runs, format by format" {
+  program_for() {
+    run zsh -c "source '$DOTFUNCTIONS'; cd '$BATS_TEST_TMPDIR'; git_signing_program $1"
+    [ "$status" -eq 0 ]
+  }
+  # Nothing set: nothing printed, git runs the format's default.
+  for fmt in '' openpgp x509 ssh; do program_for "$fmt"; [ -z "$output" ]; done
+  # gpg.program is a second name for gpg.openpgp.program and for nothing else.
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.program '/fixture dir/gpg'
+  program_for ''; [ "$output" = '/fixture dir/gpg' ]
+  program_for openpgp; [ "$output" = '/fixture dir/gpg' ]
+  program_for ssh; [ -z "$output" ]
+  program_for x509; [ -z "$output" ]
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.ssh.program /fixture/ssh-keygen
+  git config --file "$GIT_CONFIG_GLOBAL" gpg.x509.program /fixture/gpgsm
+  program_for ssh; [ "$output" = /fixture/ssh-keygen ]
+  program_for x509; [ "$output" = /fixture/gpgsm ]
+  # Of the two openpgp names the later one in config order wins, either way round.
+  printf '[gpg "openpgp"]\n\tprogram = /fixture/later-gpg\n' >> "$GIT_CONFIG_GLOBAL"
+  program_for openpgp; [ "$output" = /fixture/later-gpg ]
+  printf '[gpg]\n\tprogram = /fixture/latest-gpg\n' >> "$GIT_CONFIG_GLOBAL"
+  program_for openpgp; [ "$output" = /fixture/latest-gpg ]
+  program_for ssh; [ "$output" = /fixture/ssh-keygen ]
 }
 
 @test "git-doctor: a plain github.com origin traces the key git-ssh-pinned will use" {
