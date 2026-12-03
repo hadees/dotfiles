@@ -630,6 +630,16 @@ assert "\n" not in t and "\r" not in t, t' "$FAKE_DIR/sends.log"
   [ "$(nsends)" -eq 2 ]
 }
 
+@test "stage: an Enter the operator presses before the command is seen at the prompt still stages it" {
+  frames 1 "[{\"last\":\"P2\",\"prompts\":{\"P1\":{\"state\":2,\"command\":\"banner\",\"exit\":0,\"out\":[1,1]},\"P2\":{\"state\":0,\"pstart\":1}},\"ids\":[\"P1\",\"P2\"],\"screen\":[]}]"
+  frames 2 '[{"last":"P2","prompts":{"P1":{"state":2,"command":"banner","exit":0,"out":[1,1]},"P2":{"state":1,"command":"rm -rf build","out":[2,2],"pstart":1}},"ids":["P1","P2"],"screen":[]}]'
+  run peer-console stage --why x -- 'rm -rf build'
+  [ "$status" -eq 0 ] || { echo "$status $output"; false; }
+  [[ "${lines[0]}" == state=staged$'\texit=-\tid=P2\t'* ]]
+  grep -q '^kind=stage$' "$STATE/runs/$CONSOLE"
+  [ "$(nsends)" -eq 2 ]
+}
+
 @test "wait on a staged command: cleared, then an empty line entered or Ctrl-C on it, is cleared whatever is typed next" {
   # Ctrl-U and Enter: the staged prompt finishes with the banner's status 0, no command and no output range,
   # and the rows above the next prompt are not its output

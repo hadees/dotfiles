@@ -712,7 +712,8 @@ async def v_stage(conn, a):
         await send(conn, g, a["text"])
         while True:
             q = await prompt(conn, g.cid, n.id)
-            if q and q.state == EDITING and q.command.strip():
+            # text at the prompt, or the operator's Enter already on it
+            if q and (q.state != EDITING or q.command.strip()):
                 break
             if time.monotonic() - t0 > 2 * ACCEPT:
                 fail("unconfirmed")

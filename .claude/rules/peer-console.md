@@ -107,7 +107,8 @@ while it waits every sending verb is refused (`staged`, `not-own`). The tests as
 bytes sent. `wait` on a staged command reports `finished` (with `edited=yes` when what ran
 differs from what was staged), `cleared` (exit 8: Ctrl-U, with or without an empty line or Ctrl-C after it, or Ctrl-C
 on the staged text, which zsh ends as status 130 with no output; an interrupted run
-printed `^C` and is `finished` with 130) or `staged` at the time limit. The
+printed `^C` and is `finished` with 130) or `staged` at the time limit. An Enter pressed
+before `stage` has seen the text at the prompt still stages it. The
 reason is cut to 120 characters and anything outside `A-Za-z0-9 .,:;/_()@%+=-` becomes
 `?`, so it cannot close the quote it is typed in. The command is always on the argv of
 the Bash call, never stdin or a file, so `denyguard` scans it like any command and the
