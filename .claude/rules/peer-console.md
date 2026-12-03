@@ -31,7 +31,9 @@ are the interface other steps build against.
   (`sources/ShellIntegration/ShellIntegrationInjection.swift:28-33`), so `pane` starts
   zsh the way iTerm2 starts a login shell: `ZDOTDIR` at the app's resources,
   `IT2_ORIG_ZDOTDIR` when `ZDOTDIR` was set, `ITERM_INJECT_SHELL_INTEGRATION=1`. Another
-  shell is a plain shell sessions cannot drive, and the pane says so.
+  shell is a plain shell sessions cannot drive, and the pane says so. The registration is
+  written under umask 077, which is put back before the shell starts: the operator's
+  files keep the umask the pane began with.
 - **Prompt marks are the whole "knowing when it finished".** Per prompt iTerm2 keeps a
   state (editing, running, finished), the command text, the output range and the exit
   status (GetPrompt). No output is scraped for a marker and no command is wrapped.

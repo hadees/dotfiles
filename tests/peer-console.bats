@@ -220,11 +220,13 @@ open(sys.argv[1], "w").write(os.ttyname(s)); time.sleep(120)' "$BATS_TEST_TMPDIR
 @test "pane: registers the pane and turns iTerm2's shell integration on for zsh" {
   mkdir -p "$BATS_TEST_TMPDIR/res"
   : > "$BATS_TEST_TMPDIR/res/.zshenv"; : > "$BATS_TEST_TMPDIR/res/iterm2_shell_integration.zsh"
-  printf '#!/bin/sh\nprintf "pid=%%s ZD=%%s ORIG=%%s INJ=%%s\\n" "$$" "$ZDOTDIR" "$IT2_ORIG_ZDOTDIR" "$ITERM_INJECT_SHELL_INTEGRATION"\n' > "$BIN/zsh"
+  printf '#!/bin/sh\nprintf "pid=%%s UM=%%s ZD=%%s ORIG=%%s INJ=%%s\\n" "$$" "$(umask)" "$ZDOTDIR" "$IT2_ORIG_ZDOTDIR" "$ITERM_INJECT_SHELL_INTEGRATION"\n' > "$BIN/zsh"
   chmod +x "$BIN/zsh"
-  SHELL="$BIN/zsh" ZDOTDIR=/orig PEER_CONSOLE_RESOURCES="$BATS_TEST_TMPDIR/res" ITERM_SESSION_ID="w0t0p0:$OTHER" run peer-console pane
+  SHELL="$BIN/zsh" ZDOTDIR=/orig PEER_CONSOLE_RESOURCES="$BATS_TEST_TMPDIR/res" ITERM_SESSION_ID="w0t0p0:$OTHER" run sh -c 'umask 027; exec peer-console pane'
   [ "$status" -eq 0 ]
   pid=${output%% *}; pid=${pid#pid=}
+  # the registration is private, and the shell the operator works in keeps the umask the pane started with
+  [[ "$output" == *" UM=0027 "* ]]
   [[ "$output" == *" ZD=$BATS_TEST_TMPDIR/res ORIG=/orig INJ=1" ]]
   f="$STATE/panes/$OTHER"
   [ "$(sed -n 's/^pid=//p' "$f")" = "$pid" ]
@@ -232,6 +234,7 @@ open(sys.argv[1], "w").write(os.ttyname(s)); time.sleep(120)' "$BATS_TEST_TMPDIR
   grep -q '^tty=' "$f"
   grep -q '^started=[0-9]' "$f"
   [ "$(stat -c %a "$STATE" 2>/dev/null || stat -f %Lp "$STATE")" = 700 ]
+  [ "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" = 600 ]
 }
 
 @test "pane: another shell, or none, says so and still becomes a shell" {

@@ -76,6 +76,8 @@ cmd_pane() {
     ''|*[!0-9A-Fa-f-]*) sh_sid= ;;
   esac
   [ "${#sh_sid}" -eq 36 ] || { say "not in an iTerm2 pane; plain shell"; exec "${SHELL:-/bin/sh}" -i; }
+  # 077 for the registration only: the shell below keeps the umask the pane started with
+  sh_um=$(umask)
   umask 077
   if mkdir -p "$STATE/panes" 2>/dev/null; then
     chmod 700 "$STATE" "$STATE/panes" 2>/dev/null
@@ -90,6 +92,7 @@ cmd_pane() {
   else
     say "cannot make $STATE; sessions cannot drive this pane"
   fi
+  umask "$sh_um"
   case ${SHELL##*/} in
     zsh)
       sh_rs=${PEER_CONSOLE_RESOURCES:-/Applications/iTerm.app/Contents/Resources}
