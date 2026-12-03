@@ -225,10 +225,11 @@ def tick(argv):
     notice_epoch, notice_state = (last[5], last[6]) if last else (0, "-")
     notice = None
     if state == "ok":
-        # A recovery, once free space is back above the floor plus a margin: the next low is news
-        # again. Short of the margin a disk hovering at the floor keeps its repeat timer.
-        recover = _recover_gb(cfg)
-        if free >= floor + recover * GB:
+        # A recovery from low, once free space is back above the floor plus a margin: the next low is
+        # news again. Short of the margin a disk hovering at the floor keeps its repeat timer. A
+        # falling notice's timer is not cleared here: a fill near the fall threshold flips between
+        # falling and ok, and clearing it would send a notice at every flip.
+        if notice_state == "low" and free >= floor + _recover_gb(cfg) * GB:
             notice_epoch, notice_state = 0, "-"
     else:
         message = _message(state, free, floor, fell, window)

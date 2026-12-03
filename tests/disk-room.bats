@@ -124,6 +124,15 @@ notices() { wc -l < "$NOTIFIED" | tr -d ' '; }
   [ "$(notices)" = 1 ]
 }
 
+@test "a fall that flips between falling and ok for two hours sends one notice" {
+  for i in 0 1 2 3 4 5 6 7 8 9 10 11; do
+    if [ $((i % 2)) = 0 ]; then free=120; else free=108; fi
+    tick "$((T0 + i * 600))" "$free" > /dev/null
+  done
+  [ "$(notices)" = 1 ]
+  [ "$(cut -f2 "$STATE/state")" = falling ]
+}
+
 @test "recovery needs the floor plus disk-room.recover-gb: 0 is the floor, a non-number is 5" {
   tick "$T0" 40 > /dev/null
   tick "$((T0 + 300))" 54 > /dev/null
