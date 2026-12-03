@@ -216,9 +216,11 @@ quotes) are invisible to `strings -a`; the rest are ASCII:
 - `useTaskIOMonitors` — "Use the new implementation of session input and
   output, which keeps sessions with heavy output from slowing down typing in
   other sessions?" Rolled out in stages: `NoSyncRolloutBucketUseTaskIOMonitors`
-  holds the install's rollout bucket, a number assigned per install, and `NoSyncTokenExecutionStatsFile`
-  names a stats file. The release notes call it an optional mode that processes
-  each session's output independently.
+  holds the install's rollout bucket, a number assigned per install, and
+  `NoSyncTokenExecutionStatsFile` names a stats file. It processes each
+  session's output independently and is on by default in beta builds and for
+  stable installs whose bucket is below 1 (3.7.8 release notes: "In beta
+  builds, and for a small share of everyone else"; source at tag v3.7.9).
 - `limitSessionsProcessingOutput` — "Limit how many sessions process output at
   once, as set by “Sessions processing output at once” in Settings > General >
   Magic?" Turn it off if you suspect the limit of causing a problem, such as a
