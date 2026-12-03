@@ -25,7 +25,8 @@ file rejects for the wait is bounded here by that limit. `pane_cleanup` and `pan
 the frame files with the wait file. The list and the quiet state never move. After a session,
 `run_session` takes the terminal back (`tcsetpgrp`: a SIGKILLed interactive shell cannot hand it
 back, and the pane's next fzf would stop), and `pane_scroll_away` moves to the bottom row and
-scrolls the session into the scrollback, so the picker opens on a clean screen with one figure.
+scrolls the session into the scrollback, so the picker opens on a clean screen with one figure,
+unless the session exited non-zero within 15 seconds: its error stays on screen.
 The screen tests hold the figure still from `setup`
 (`art-seconds 0`) and set 3 where they test the movement; the look tests make their own
 directory under `/tmp` (`CLAUDE_PEER_LOOK`), because the sandbox `HOME` is too long for a
