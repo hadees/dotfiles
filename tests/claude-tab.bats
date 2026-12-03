@@ -679,7 +679,8 @@ leave -" ]
   [ "$stderr" = "claude-tab: restored 2 into empty tabs, 2 in new tabs, 0 skipped; 1 empty tabs in other windows left alone; 0 empty tabs here matched no session (0 with no directory)" ]
   [ "$(grep -c 'write text' "$OSA_ALL")" -eq 4 ]
   grep -qF "write text \"cd -- '$BATS_TEST_TMPDIR/r1' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-1\"" "$OSA_ALL"
-  grep -qF "write text \"cd -- '$BATS_TEST_TMPDIR/r\\\"4' &&" "$OSA_ALL"
+  grep -qF "typeWhenReady(sid, \"cd -- '$BATS_TEST_TMPDIR/r\\\"4' &&" "$OSA_ALL"
+  ! grep -q activate "$OSA_ALL" || { echo "iTerm2 was activated"; false; }
   grep -qF 'is "/dev/ttys002"' "$OSA_ALL"
   grep -qF 'is "/dev/ttys007"' "$OSA_ALL"
   [ "$(grep -c 'create tab with default profile' "$OSA_ALL")" -eq 2 ]
@@ -1421,4 +1422,146 @@ assert to(sf) == {focus["uid"]} and to(hk) == {nxt["uid"]} and to(nxt) == {note[
 assert set(p["connections"]) <= set(o) and set(p["uidata"]) == set(o) and len(o) == 5
 PY
   [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+# --- tabs that never take focus, and `reopen` ---------------------------------
+
+# newtab_text <window id|new> <text> : the script the real code would feed
+# osascript, printed without running anything.
+newtab_text() {
+  sed -n '/^as_string()/p; /^osa_handlers()/,/^}/p; /^newtab_script()/,/^}/p' "$CT" > "$BATS_TEST_TMPDIR/newtab-fns.sh"
+  sh -c '. "$1"; newtab_script "$2" "$3"' _ "$BATS_TEST_TMPDIR/newtab-fns.sh" "$@"
+}
+
+@test "a new tab never activates iTerm2: the operator's session is remembered, then selected again right after the create" {
+  run newtab_text 7 "echo hi"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *activate* ]]
+  body=$(printf '%s\n' "$output" | sed -n '/^tell application "iTerm2"$/,$p')
+  line() { printf '%s\n' "$body" | grep -n -m1 -- "$1" | cut -d: -f1; }
+  remember=$(line 'my frontSession()'); create=$(line 'create tab'); reselect=$(line 'my reselectSession(frontId)'); typed=$(line 'my typeWhenReady(')
+  [ "$remember" -lt "$create" ]
+  [ "$create" -lt "$reselect" ]
+  [ "$reselect" -lt "$typed" ]
+  # session, then tab, then window, as focus_script does, and nothing else is selected
+  [ "$(printf '%s\n' "$output" | grep '^ *select ' | tr -d ' ' | tr '\n' ,)" = "selects,selectt,selectw," ]
+}
+
+@test "a new tab is typed into only after the session can take input, and a timeout types nothing" {
+  run newtab_text 7 "echo hi"
+  [ "$status" -eq 0 ]
+  # the only write is inside typeWhenReady, after shell integration's check and the tty fallback
+  [ "$(printf '%s\n' "$output" | grep -c 'write text')" -eq 1 ]
+  p=$(printf '%s\n' "$output" | grep -n 'is at shell prompt' | cut -d: -f1)
+  f=$(printf '%s\n' "$output" | grep -n 'ps -t' | cut -d: -f1)
+  g=$(printf '%s\n' "$output" | grep -n 'if ready then' | cut -d: -f1)
+  w=$(printf '%s\n' "$output" | grep -n 'write text' | cut -d: -f1)
+  [ "$p" -lt "$f" ] && [ "$f" -lt "$g" ] && [ "$g" -lt "$w" ]
+  # 50 tries of 0.2 s, and a false answer returns before the script says ok
+  [[ "$output" == *"delay 0.2"* ]]
+  [[ "$output" == *'if not (my typeWhenReady(sid, "echo hi", 50)) then return "notready"'* ]]
+  [[ "$output" == *"set sid to (id of current session of t)"* ]]
+}
+
+@test "restore: a new tab whose shell never came up is said so on stderr, counted skipped, and nothing is typed into it" {
+  restore_world
+  r=$(make_repo r1); saved_row "$HOME/.claude-personal" sid-1 "$r" r1
+  FAKE_WRITE=notready run --separate-stderr sh "$CT" restore "$SAVED"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"claude-tab: the new tab for r1 never reached a shell prompt in 10 s; typed nothing"* ]]
+  [[ "$stderr" == *"restored 0 into empty tabs, 0 in new tabs, 1 skipped"* ]]
+}
+
+# reopen_world : window 7 current, one live session (with a tty) in "alive",
+# and a repo "fresh" with none.
+reopen_world() {
+  restore_world
+  alive=$(make_repo alive); fresh=$(make_repo fresh)
+  live_pid
+  make_session "$HOME/.claude" "$LIVE" "$alive"
+  printf '%s 1 ttys010\n' "$LIVE" > "$PS_TABLE"
+}
+
+@test "reopen: a directory with a live session is skipped, the rest get a tab typed with cd and claude --continue" {
+  reopen_world
+  alive=$(cd "$alive" && pwd -P); fresh=$(cd "$fresh" && pwd -P)
+  run --separate-stderr sh "$CT" reopen "$alive" "$fresh"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s: already running\n%s: reopened' "$alive" "$fresh")" ]
+  [ "$(grep -c 'create tab with default profile' "$OSA_ALL")" -eq 1 ]
+  grep -qF "typeWhenReady(sid, \"cd -- '$fresh' && claude --continue\", 50)" "$OSA_ALL"
+  ! grep -q activate "$OSA_ALL" || { echo "iTerm2 was activated"; false; }
+  ! grep -q 'create window' "$OSA_ALL" || { echo "a window was created"; false; }
+  [ "$(grep -c 'whose id is 7' "$OSA_ALL")" -eq 1 ]
+}
+
+@test "reopen: a directory reached through a symlink is the same directory, and a session with no tty does not count as running" {
+  reopen_world
+  ln -s "$alive" "$BATS_TEST_TMPDIR/alias"
+  run sh "$CT" reopen "$BATS_TEST_TMPDIR/alias"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cd "$alive" && pwd -P): already running" ]
+  : > "$PS_TABLE"
+  run sh "$CT" reopen "$alive"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cd "$alive" && pwd -P): reopened" ]
+}
+
+@test "reopen: asking for the same directory twice opens one tab" {
+  reopen_world
+  p=$(cd "$fresh" && pwd -P)
+  run sh "$CT" reopen "$fresh" "$fresh"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s: reopened\n%s: already running' "$p" "$p")" ]
+  [ "$(grep -c 'create tab with default profile' "$OSA_ALL")" -eq 1 ]
+}
+
+@test "reopen: every failure is its own line and the exit is 1, while the others still open" {
+  reopen_world
+  p=$(cd "$fresh" && pwd -P)
+  run sh "$CT" reopen "$BATS_TEST_TMPDIR/nowhere" "$fresh"
+  [ "$status" -eq 1 ]
+  [ "$output" = "$(printf '%s: failed: not a directory\n%s: reopened' "$BATS_TEST_TMPDIR/nowhere" "$p")" ]
+  FAKE_WRITE=notready run sh "$CT" reopen "$fresh"
+  [ "$status" -eq 1 ]
+  [ "$output" = "$p: failed: the new tab never reached a shell prompt in 10 s; typed nothing" ]
+  FAKE_WRITE='' run sh "$CT" reopen "$fresh"
+  [ "$status" -eq 1 ]
+  [ "$output" = "$p: failed: iTerm2 opened no tab" ]
+  FAKE_RESTORE_TABS='' run sh "$CT" reopen "$fresh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == "$p: failed: no current iTerm2 window"* ]]
+}
+
+@test "reopen: everything already running exits 0 and opens nothing" {
+  reopen_world
+  run sh "$CT" reopen "$alive"
+  [ "$status" -eq 0 ]
+  ! grep -q 'create tab' "$OSA_ALL" || { echo "unexpected: create tab"; false; }
+}
+
+@test "reopen --window new: one new window, never activated, and the later directories go to a tab of it" {
+  reopen_world
+  r2=$(make_repo second)
+  FAKE_WRITE="ok 9" run sh "$CT" reopen --window new "$fresh" "$r2"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c 'create window with default profile' "$OSA_ALL")" -eq 1 ]
+  [ "$(grep -c 'create tab with default profile' "$OSA_ALL")" -eq 1 ]
+  grep -q 'whose id is 9' "$OSA_ALL"
+  ! grep -q activate "$OSA_ALL" || { echo "iTerm2 was activated"; false; }
+}
+
+@test "reopen refuses cleanly: usage, off macOS, no iTerm2" {
+  reopen_world
+  run sh "$CT" reopen
+  [ "$status" -eq 2 ]
+  run sh "$CT" reopen --window sideways "$fresh"
+  [ "$status" -eq 2 ]
+  run sh "$CT" reopen --bogus "$fresh"
+  [ "$status" -eq 2 ]
+  FAKE_OS=Linux run sh "$CT" reopen "$fresh"
+  [ "$status" -eq 2 ]
+  FAKE_PROCS="" run --separate-stderr sh "$CT" reopen "$fresh"
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "claude-tab: iTerm2 is not running" ]
 }

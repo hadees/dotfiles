@@ -39,6 +39,39 @@ in the summary, as are the empty tabs of other windows. A real run that finds
 an empty tab with no path lists again, three listings at most, one second
 apart, and says so; a dry run lists once.
 
+**A new tab never takes focus, and is typed into only when its shell is
+ready** (`osa_handlers` in `claude-tab`, copied into `worktabs`: they share no
+code). No script `activate`s iTerm2. Before each `create tab` or `create window`
+the session the operator is on is remembered by id (`frontSession`); right
+after the create it is selected again (`reselectSession`: session, tab, then
+window, as `focus_script` does), so the new tab opens behind and the front
+window stays in front inside iTerm2. Then `typeWhenReady` polls every 0.2 s,
+50 times (10 s), for shell integration's `is at shell prompt`, else a shell
+(`zsh`, `bash`, …) as the foreground process of the session's tty (`ps -t`,
+stat with `+`); it is the only `write text` in those scripts, so a timeout
+types nothing. Observed before this: a first `write text` into a tab whose
+shell had not started was dropped and the tab sat at a bare `-zsh`. The
+script answers `notready` and `restore` says `the new tab for <label> never
+reached a shell prompt in 10 s; typed nothing` and counts it skipped. Not run
+against a live iTerm2: whether `create window` itself pulls the app forward is
+unmeasured, and only the generated text is tested. `focus` and `next` keep
+`activate`: taking focus is their job.
+
+**`reopen [--window <current|new>] <dir>...`** (macOS) is the one command that
+brings a Claude session back per repository, with no saved file. Each
+directory is resolved with `pwd -P`; it is skipped when `list` shows a session
+of that cwd that has a tty (a headless one has no tab), else it opens a tab in
+the current window (`--window new`: one new window, the first directory in its
+first tab, the rest in tabs of it) and types `cd -- <dir> && claude --continue`,
+so the `claude` wrapper picks the directory's pinned profile. One stdout line
+per directory: `<dir>: reopened`, `<dir>: already running`, or `<dir>: failed:
+<why>` (not a directory, no current window, osascript refused, no tab, shell
+not ready in 10 s). Exit 0 when each is reopened or already running, else 1; 2
+for usage. With no conversation in that directory `claude --continue` does what
+Claude Code does: in print mode (2.1.334) it started a new one; the
+interactive case was not measured. Tests: the `reopen` and `never takes focus`
+tests in `tests/claude-tab.bats`.
+
 **Why by directory.** After a relaunch iTerm2 can bring a Claude Peers tab back
 with its Lead pane at a shell and its peer panes buried, each serving the
 directory iTerm2 saved for it. `restore` cannot see those panes: AppleScript

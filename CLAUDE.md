@@ -289,7 +289,7 @@ rule first.
 | `claude-peer-caduceus` | the Hermes pane's figure and glint, read from the installed Hermes |
 | `claude-peer-bar` | the bar (Lead, Ideas, Console, PRs[, Hermes]); the jobs record; the queue; the Ideas pane's launch, cap, guardrails and clock |
 | `claude-peer-ideas` | the Ideas pane's list and pick, `queue shape`, `ideas similar` |
-| `claude-tab` | `claude-tab` list, attention, next, focus, save, restore; `tabname` |
+| `claude-tab` | `claude-tab` list, attention, next, focus, save, restore, reopen; `tabname` |
 | `claude-tab-panel` | the needs-you list: its kinds, the tick, the server, the page |
 | `workboard` | the work board: cards, the who and inbox contracts, readers, server, page; read it before `workboard open` or any live look at the board |
 | `workboard-verbs` | what a session may write through the board, the MCP endpoint and `connect`, the LaunchAgent |

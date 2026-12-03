@@ -50,7 +50,7 @@ cat > "$OSA_SCRIPT"
 [ -z "${FAKE_OSA_FAIL:-}" ] || { echo "-1743: not authorised" >&2; exit 1; }
 case "$(cat "$OSA_SCRIPT")" in
   *"return out"*)          printf '%s\n' "${FAKE_MARKS:-}";;
-  *"orphans="*) printf 'orphans=%s\n' "${FAKE_ORPHANS:-0}"
+  *"orphans="*) printf 'orphans=%s unready=%s\n' "${FAKE_ORPHANS:-0}" "${FAKE_UNREADY:-}"
                 [ -z "${FAKE_OPENED:-}" ] || printf '%s\n' "$FAKE_OPENED";;
 esac
 exit 0
@@ -722,6 +722,64 @@ repo() { # dir — a fixture repo with one commit on main
   [[ "$output" == *'create window with profile "Scratch"'* ]]
   [[ "$output" == *'is "Scratch" then'* ]]
   [[ "$output" != *'"Workspace"'* ]]
+}
+
+@test "script: iTerm2 is never activated" {
+  entry a dir "$PROJ/one"
+  ws script
+  [ "$status" -eq 0 ]
+  [[ "$output" != *activate* ]]
+}
+
+@test "script: the operator's session is remembered before each create and selected again straight after" {
+  entry a dir "$PROJ/one"
+  ws script
+  [ "$status" -eq 0 ]
+  # The body of the script, below the handlers: remember, create (window, tab),
+  # reselect, then type. Line numbers of the first of each.
+  body=$(printf '%s\n' "$output" | sed -n '/^tell application "iTerm2"$/,$p' | tail -n +2)
+  line() { printf '%s\n' "$body" | grep -n -m1 -- "$1" | cut -d: -f1; }
+  remember=$(line 'my frontSession()')
+  win=$(line 'create window')
+  tabc=$(line 'create tab')
+  reselect=$(line 'my reselectSession(frontId)')
+  typed=$(line 'my typeWhenReady(')
+  [ -n "$remember" ] && [ -n "$reselect" ] && [ -n "$typed" ]
+  [ "$remember" -lt "$win" ]
+  [ "$remember" -lt "$tabc" ]
+  # Both creates sit between remembering and reselecting, which precedes typing.
+  [ "$win" -lt "$reselect" ]
+  [ "$tabc" -lt "$reselect" ]
+  [ "$reselect" -lt "$typed" ]
+  # One remember and one reselect per create site, not per script.
+  [ "$(printf '%s\n' "$body" | grep -c 'my frontSession()')" -eq 1 ]
+  # `select` of a window is what keeps it in front, and nothing activates the app.
+  [[ "$output" == *"select w"* ]]
+}
+
+@test "script: nothing is typed outside the handler that waits for the shell" {
+  entry a dir "$PROJ/one"
+  ws script
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | grep -c 'write text')" -eq 1 ]
+  # Within that handler the write comes after both readiness checks.
+  p=$(printf '%s\n' "$output" | grep -n 'is at shell prompt' | cut -d: -f1)
+  f=$(printf '%s\n' "$output" | grep -n 'ps -t' | cut -d: -f1)
+  w=$(printf '%s\n' "$output" | grep -n 'write text' | cut -d: -f1)
+  [ "$p" -lt "$f" ] && [ "$f" -lt "$w" ]
+  # `if ready then` guards it, and a timeout answers false, which the script reports.
+  [[ "$output" == *"if ready then"* ]]
+  [[ "$output" == *"if not (my typeWhenReady(sid, c, 50)) then set end of unready to n"* ]]
+}
+
+@test "start: an entry whose shell never came up is named on stderr and nothing else changes" {
+  entry a dir "$PROJ/one"; entry a window grp
+  entry b dir "$PROJ/two"; entry b window grp
+  FAKE_UNREADY="a" FAKE_OPENED="$(printf 'a\nb')" ws start
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"worktabs: a: its tab's shell was not ready after 10 s; typed nothing"* ]]
+  [[ "$output" != *"b: its tab's shell"* ]]
+  [[ "$output" == *"opened b -> window grp"* ]]
 }
 
 @test "start: warns about tabs carrying the profile but no tag" {

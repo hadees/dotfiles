@@ -94,6 +94,19 @@ yields the string "missing value", which would make every untagged session
 look tagged. The AppleScript **returns what it actually opened**, so a re-run
 that opens nothing says so instead of reporting the whole plan as if it had.
 
+**Opening tabs takes no focus.** The script never `activate`s iTerm2. Before
+each tab or window it creates it remembers the session the operator is on, and
+selects it again right after (session, tab, window), then types only once the
+new session's shell is ready: shell integration's `is at shell prompt`, else a
+shell as the foreground process of its tty, polled for 10 s. A shell that never
+comes up gets nothing typed; the tab stays, tagged, and its entry is named on
+the answer's first line (`orphans=<n> unready=<a,b>`), which `start` and `new`
+report as `worktabs: <entry>: its tab's shell was not ready after 10 s; typed
+nothing`. This is `claude-tab`'s code (`osa_handlers`, the same text; see
+`claude-tab.md` for what was observed and what is unmeasured, including whether
+`create window` pulls iTerm2 forward). `worktabs` and `claude-tab` share no
+file, so a change to one handler is made in both.
+
 Tabs are additionally **created with** a dedicated profile — `Workspace`, a
 dynamic profile `install` writes to `~/Library/Application Support/iTerm2/
 DynamicProfiles/workspace.json`. Two marks, two jobs: the tag says *which*
