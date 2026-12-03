@@ -120,6 +120,7 @@ teardown() {
     [ -x "$TMPHOME/bin/pane-sight" ]
     [ -x "$TMPHOME/bin/pane-read" ]
     [ -x "$TMPHOME/bin/pane-shot" ]
+    [ -x "$TMPHOME/bin/peer-console" ]
     [ -x "$TMPHOME/bin/lsof" ]
   else
     [ ! -e "$TMPHOME/.mackup.cfg" ]
@@ -133,6 +134,7 @@ teardown() {
     [ ! -e "$TMPHOME/bin/pane-sight" ]
     [ ! -L "$TMPHOME/bin/pane-read" ]
     [ ! -L "$TMPHOME/bin/pane-shot" ]
+    [ ! -e "$TMPHOME/bin/peer-console" ]
     [ ! -e "$TMPHOME/bin/lsof" ]
   fi
   # Repo-level, on every OS: iTerm2 reads the clone (PrefsCustomFolder), so a

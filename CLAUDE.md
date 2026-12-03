@@ -287,7 +287,7 @@ rule first.
 | `claude-peer-restore` | the entry record, the restored-pane check, the tab's Lead check |
 | `claude-peer-look` | the sleeper's motion: its timer, waking, and `look` with its trigger and lock |
 | `claude-peer-caduceus` | the Hermes pane's figure and glint, read from the installed Hermes |
-| `claude-peer-bar` | the bar (Lead, Ideas, Agents, PRs); the jobs record; the queue; the Ideas pane's launch, cap, guardrails and clock |
+| `claude-peer-bar` | the bar and its panes; the jobs record; the queue; the Ideas pane's launch, cap, guardrails and clock |
 | `claude-peer-ideas` | the Ideas pane's list and pick, `queue shape`, `ideas similar` |
 | `claude-tab` | `claude-tab` list, attention, next, focus, save, restore; `tabname` |
 | `claude-tab-panel` | the needs-you list: its kinds, the tick, the server, the page |
@@ -298,6 +298,7 @@ rule first.
 | `issue-practice` | the issue forms and labels, session stamp, origins, `gh` issue guard and private-details check |
 | `discussions` | the one writer of Discussions: private by default, `publish`, the link rule, the opt-in, a plan's parts and its local copy |
 | `pane-sight` | reading and picturing another pane, its scope gate and audit log, screen-heads-up |
+| `peer-console` | the Console pane's tool: run, stage, wait, the gate, the audit log |
 | `branchname` | the branch label a prompt or status line shows, the detached-slot base record |
 | `postbox` | cross-profile session mail, its hooks, the courier, the roll-call |
 | `remote-mcp` | bearer-token MCP servers, the tailnet forwarder |

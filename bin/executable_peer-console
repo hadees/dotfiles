@@ -1,0 +1,803 @@
+#!/bin/sh
+# peer-console — type into the Console pane of this tab and read what came back.
+#
+# Usage:
+#   peer-console pane                          the Console pane's own command
+#   peer-console run [--timeout S] [--quiet S] [--lines N] -- <command>
+#   peer-console stage --why <one line> -- <command>
+#   peer-console wait [--timeout S] [--quiet S] [--lines N]
+#   peer-console answer -- <text>
+#   peer-console interrupt
+#   peer-console read [--lines N]
+#   peer-console status [--line]
+#   peer-console banner <who> -- <why>
+#   peer-console here <dir>
+#
+# The first stdout line of run, stage, wait, answer and interrupt is a state line:
+# tab-separated key=value (state exit id dur lines why edited), then the output.
+# Exit codes: 0 done, staged, sent or printed; 1 the command exited non-zero; 2 usage
+# or not macOS; 3 refused by a gate; 4 no Console for this tab; 5 failed; 6 time
+# limit; 7 the pane waits on the operator; 8 a staged command was cleared.
+#
+# A Console is a terminal peer whose command, `claude-peer console`, runs `pane`: it
+# records which iTerm2 session it is and becomes the user's zsh with iTerm2's shell
+# integration on, so iTerm2 keeps prompt marks (state, command, exit status) for it.
+# A session finds its tab's Console through the Lead pane its pane hangs from; the
+# command is always an argument of this one (never stdin or a file), so denyguard and
+# the classifier read it. This is the sanctioned route and the record, not a sandbox.
+# `stage` types a command and never presses Return: that keypress is the operator's.
+#
+# To iTerm2 it sends variable gets, GetPrompt, ListPrompts, GetBuffer and SendText,
+# and nothing else. Inputs: the runtime from PEER_CONSOLE_PYTHON or iTerm2's own
+# install, PEER_CONSOLE_TIMEOUT (seconds an iTerm2 call may take, default 5),
+# PEER_CONSOLE_TICK (a multiplier on the poll and accept waits, for the tests) and
+# PEER_CONSOLE_RESOURCES (iTerm2's Resources directory, for the tests); none judges.
+
+usage() { sed -n '/^# Usage:/,/^#$/{ /^#$/d; s/^# \{0,1\}//p; }' "$0" >&2; exit 2; }
+say() { printf 'peer-console: %s\n' "$*" >&2; }
+
+STATE=$HOME/.local/state/peer-console
+SUPPORT="$HOME/Library/Application Support"
+
+# --- verbs that need no iTerm2 and no Python ----------------------------------------
+
+# here <dir>: for a hook. 0 when a registered Console with a live pid stands in <dir>,
+# else 1. Prints nothing, runs no program and asks iTerm2 nothing.
+cmd_here() {
+  [ $# -eq 1 ] || usage
+  hw=$(cd "$1" 2>/dev/null && pwd -P) || exit 1
+  for hf in "$STATE"/panes/*; do
+    [ -f "$hf" ] || continue
+    hp='' hd=''
+    while IFS='=' read -r hk hv; do
+      case $hk in pid) hp=$hv ;; dir) hd=$hv ;; esac
+    done < "$hf"
+    case $hp in ''|*[!0-9]*) continue ;; esac
+    kill -0 "$hp" 2>/dev/null || continue
+    hx=$(cd "$hd" 2>/dev/null && pwd -P) || continue
+    [ "$hx" = "$hw" ] && exit 0
+  done
+  exit 1
+}
+
+# banner <who> -- <why>: the two lines `stage` has the pane print above a staged command.
+cmd_banner() {
+  [ $# -ge 3 ] && [ "$2" = -- ] || usage
+  bw=$1; shift 2
+  printf '\033[7m STAGED by %s \033[0m %s\nEnter runs it · edit it · Ctrl-U clears it\n' "$bw" "$*"
+  exit 0
+}
+
+# pane: register this pane, then become the shell.
+cmd_pane() {
+  [ $# -eq 0 ] || usage
+  sh_sid=${ITERM_SESSION_ID#*:}
+  case $sh_sid in
+    ''|*[!0-9A-Fa-f-]*) sh_sid= ;;
+  esac
+  [ "${#sh_sid}" -eq 36 ] || { say "not in an iTerm2 pane; plain shell"; exec "${SHELL:-/bin/sh}" -i; }
+  umask 077
+  if mkdir -p "$STATE/panes" 2>/dev/null; then
+    chmod 700 "$STATE" "$STATE/panes" 2>/dev/null
+    for sh_f in "$STATE"/panes/*; do
+      [ -f "$sh_f" ] || continue
+      sh_p=
+      while IFS='=' read -r sh_k sh_v; do [ "$sh_k" = pid ] && sh_p=$sh_v; done < "$sh_f"
+      case $sh_p in ''|*[!0-9]*) rm -f "$sh_f"; continue ;; esac
+      kill -0 "$sh_p" 2>/dev/null || rm -f "$sh_f"
+    done
+    printf 'pid=%s\ntty=%s\ndir=%s\nstarted=%s\n' "$$" "$(tty 2>/dev/null)" "$(pwd -P)" "$(date +%s)" > "$STATE/panes/$sh_sid"
+  else
+    say "cannot make $STATE; sessions cannot drive this pane"
+  fi
+  case ${SHELL##*/} in
+    zsh)
+      sh_rs=${PEER_CONSOLE_RESOURCES:-/Applications/iTerm.app/Contents/Resources}
+      if [ -r "$sh_rs/.zshenv" ] && [ -r "$sh_rs/iterm2_shell_integration.zsh" ]; then
+        [ -z "${ZDOTDIR-}" ] || { IT2_ORIG_ZDOTDIR=$ZDOTDIR; export IT2_ORIG_ZDOTDIR; }
+        ZDOTDIR=$sh_rs ITERM_INJECT_SHELL_INTEGRATION=1
+        export ZDOTDIR ITERM_INJECT_SHELL_INTEGRATION
+      else
+        say "no shell integration for zsh (iTerm2's files are missing); sessions cannot drive this pane"
+      fi ;;
+    *) say "no shell integration for ${SHELL:-the shell}; sessions cannot drive this pane" ;;
+  esac
+  exec "${SHELL:-/bin/sh}" -i
+}
+
+# --- runtime ---------------------------------------------------------------------------
+
+need_macos() {
+  [ "$(uname -s 2>/dev/null)" = Darwin ] || { say "needs macOS: iTerm2 runs nowhere else"; exit 2; }
+}
+
+first_exe() { for f in "$@"; do [ -x "$f" ] && r=$f; done; printf '%s\n' "${r:-}"; }
+
+# The Python runtime that carries the iterm2 library (as pane-sight and open-as find it).
+find_py() {
+  fp=${PEER_CONSOLE_PYTHON:-}
+  [ -n "$fp" ] || fp=$(first_exe "$SUPPORT"/iTerm2/iterm2env/versions/*/bin/python3 "$SUPPORT"/iTerm2/uv/venvs/*/bin/python3)
+  [ -x "$fp" ] && printf '%s\n' "$fp"
+}
+
+# --- dispatch --------------------------------------------------------------------------
+
+[ $# -ge 1 ] || usage
+verb=$1; shift
+case $verb in
+  here) cmd_here "$@" ;;
+  banner) cmd_banner "$@" ;;
+  pane) cmd_pane "$@" ;;
+  run|stage|wait|answer|interrupt|read|status) ;;
+  *) usage ;;
+esac
+need_macos
+PY=$(find_py) || {
+  say "no Python runtime with the iterm2 library (iTerm2 > Scripts > Manage > Install Python Runtime, or set PEER_CONSOLE_PYTHON)"
+  exit 5
+}
+[ "$(defaults read com.googlecode.iterm2 EnableAPIServer 2>/dev/null </dev/null)" = 1 ] || {
+  say "iTerm2's API is off (Settings > General > Magic > Enable Python API)"
+  exit 5
+}
+# the shim's cookie clause (as pane-sight): a cookie older than the socket is stale, never exported
+ck=$HOME/.local/state/iterm2/api-cookie
+if [ -z "${ITERM2_COOKIE-}" ] && [ -r "$ck" ] && [ "$ck" -nt "$SUPPORT/iTerm2/private/socket" ]; then
+  read -r c k < "$ck"
+  [ -z "$k" ] || { ITERM2_COOKIE=$c ITERM2_KEY=$k; export ITERM2_COOKIE ITERM2_KEY; }
+fi
+exec "$PY" - "$verb" "$@" <<'PY'
+import asyncio, glob, hashlib, json, os, re, subprocess, sys, termios, time
+
+HOME = os.environ["HOME"]
+STATE = HOME + "/.local/state/peer-console"
+AUDIT = STATE + "/audit.log"
+PANE_READ = HOME + "/bin/pane-read"
+os.umask(0o077)
+
+
+def fenv(name, default):
+    try:
+        v = float(os.environ.get(name) or default)
+    except ValueError:
+        return default
+    return v if v > 0 else default
+
+
+LIMIT = fenv("PEER_CONSOLE_TIMEOUT", 5.0)
+TICK = fenv("PEER_CONSOLE_TICK", 1.0)
+ACCEPT = 10 * TICK
+SID_RE = re.compile(r"[0-9A-Fa-f-]{36}")
+CTRL = re.compile(r"[\x00-\x1f\x7f]")
+EDITING, RUNNING, FINISHED = 0, 1, 2
+CALLER = os.environ.get("CLAUDE_CODE_SESSION_ID") or "-"
+ctx = {"verb": "-", "console": "-"}
+EXEC = []
+RC = [0]
+
+WHY = {
+    "no-pane": "this command is not in an iTerm2 pane iTerm2 knows",
+    "caller-unbound": "this command does not run on the pane ITERM_SESSION_ID names",
+    "binding": "the Console is not the pane it registered as, or the caller is the Console itself",
+    "busy": "the Console is running something, or another call is sending",
+    "typing": "text is waiting at the Console's prompt: the operator is typing",
+    "staged": "a staged command waits at the Console's prompt; the operator's Enter, edit or Ctrl-U comes first",
+    "secret-prompt": "the Console's program is hiding what is typed; the operator answers it",
+    "question": "the Console's program is asking something and has gone quiet; answer it or tell the operator",
+    "not-own": "nothing of this session's is outstanding in the Console",
+    "not-accepted": "the command was typed but not accepted at the prompt; interrupt clears the line",
+    "no-console": "this tab has no Console pane",
+    "restored": "the Console of this repository was restored by iTerm2 and is not linked to this tab's Lead; reopen the tab",
+    "no-marks": "the Console keeps no prompt marks (shell integration is not on in it)",
+    "iterm2": "iTerm2 is not reachable or did not answer",
+    "audit": "the audit log cannot be written",
+    "banner": "the Console did not show the staging banner",
+    "unconfirmed": "the staged command did not show at the Console's prompt",
+    "send": "iTerm2 would not take the text",
+}
+
+
+def say(m):
+    print("peer-console: " + m, file=sys.stderr)
+
+
+def line(state, exit="-", id="-", dur=0, lines=0, why="-", edited="-"):
+    print("\t".join("%s=%s" % kv for kv in (("state", state), ("exit", exit), ("id", id), ("dur", dur),
+                                            ("lines", lines), ("why", why), ("edited", edited))), flush=True)
+
+
+def stop(code):
+    raise SystemExit(code)
+
+
+def audit(verb, result, detail="-", text=""):
+    row = "\t".join([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), verb, result, ctx["console"],
+                     CALLER, detail, CTRL.sub(" ", text)[:200] or "-"]) + "\n"
+    try:
+        os.makedirs(STATE, 0o700, exist_ok=True)
+        fd = os.open(AUDIT, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a") as f:
+            f.write(row)
+        return True
+    except OSError:
+        return False
+
+
+def refuse(why, code=3, extra="", text=""):
+    audit(ctx["verb"], "refused:" + why, "-", text)
+    line("refused" if code == 3 else "failed", why=why)
+    if extra:
+        print(extra, flush=True)
+    say(WHY.get(why, why))
+    stop(code)
+
+
+def fail(why, text=""):
+    audit(ctx["verb"], "failed:" + why, "-", text)
+    line("failed", why=why)
+    say(WHY.get(why, why))
+    stop(5)
+
+
+def bad_usage(m):
+    say(m)
+    stop(2)
+
+
+# --- arguments ------------------------------------------------------------------------
+
+def number(s, lo, hi, whole=False):
+    try:
+        v = int(s) if whole else float(s)
+    except ValueError:
+        bad_usage("not a number: " + s)
+    if not lo <= v <= hi:
+        bad_usage("%s is outside %g to %g" % (s, lo, hi))
+    return v
+
+
+def parse(verb, argv):
+    a = {"timeout": 90.0, "quiet": 20.0, "lines": None, "text": "", "why": "", "line": False}
+    allowed = {"run": ("--timeout", "--quiet", "--lines"), "wait": ("--timeout", "--quiet", "--lines"),
+               "stage": ("--why",), "read": ("--lines",)}.get(verb, ())
+    dashes = verb in ("run", "stage", "answer")
+    i = 0
+    while i < len(argv):
+        w = argv[i]
+        if w == "--" and dashes:
+            a["text"] = " ".join(argv[i + 1:])
+            i = len(argv)
+            break
+        if verb == "status" and w == "--line":
+            a["line"] = True
+        elif w in allowed and i + 1 < len(argv):
+            v = argv[i + 1]
+            i += 1
+            if w == "--timeout":
+                a["timeout"] = number(v, 0.001, 3600)
+            elif w == "--quiet":
+                a["quiet"] = number(v, 0.001, 3600)
+            elif w == "--lines":
+                a["lines"] = number(v, 1, 500 if verb == "read" else 2000, True)
+            else:
+                a["why"] = v
+        else:
+            bad_usage("usage: see the head of peer-console")
+        i += 1
+    if dashes and not a["text"].strip():
+        bad_usage("a command, or an answer, comes after --")
+    if verb == "stage" and not a["why"].strip():
+        bad_usage("stage needs --why <one line>")
+    if CTRL.search(a["text"]) or CTRL.search(a["why"]):
+        bad_usage("a newline or another control character cannot be sent")
+    if a["lines"] is None and verb != "read":
+        a["lines"] = 200
+    return a
+
+
+# --- iTerm2 -----------------------------------------------------------------------------
+
+class Unreachable(Exception):
+    pass
+
+
+async def call(coro):
+    try:
+        return await asyncio.wait_for(coro, LIMIT)
+    except asyncio.TimeoutError:
+        raise Unreachable("iTerm2 did not answer within %gs" % LIMIT)
+
+
+async def var(conn, sid, name):
+    """(value or None, whether iTerm2 knows the session): a variable get, never a set."""
+    r = (await call(rpc.async_variable(conn, session_id=sid, gets=[name]))).variable_response
+    if r.status != 0 or not r.values:
+        return None, False
+    try:
+        v = json.loads(r.values[0])
+    except ValueError:
+        v = None
+    return (v if isinstance(v, str) and v else None), True
+
+
+class P:
+    pass
+
+
+async def prompt(conn, cid, pid=None):
+    g = (await call(rpc.async_get_prompt(conn, cid, pid))).get_prompt_response
+    if g.status != 0 or not g.HasField("prompt_state"):
+        return None
+    p = P()
+    p.id = g.unique_prompt_id if g.HasField("unique_prompt_id") else "-"
+    p.state = g.prompt_state
+    p.command = g.command
+    p.exit = g.exit_status if g.HasField("exit_status") else "-"
+    p.out_start, p.out_end = g.output_range.start.y, g.output_range.end.y
+    p.prompt_start = g.prompt_range.start.y
+    return p
+
+
+def clean(s):
+    return s.replace("\0", " ").rstrip()
+
+
+def trim(ls):
+    ls = list(ls)
+    while ls and not ls[-1]:
+        ls.pop()
+    return ls
+
+
+async def screen(conn, cid):
+    r = (await call(rpc.async_get_screen_contents(conn, cid))).get_buffer_response
+    return trim(clean(c.text) for c in r.contents) if r.status == 0 else []
+
+
+async def finished_output(conn, cid, p):
+    """The lines from the mark's output start to the next prompt's start."""
+    start, end = p.out_start, p.out_end
+    ids = list((await call(rpc.async_list_prompts(conn, cid, p.id, None))).list_prompts_response.unique_prompt_id)
+    if p.id in ids and ids.index(p.id) + 1 < len(ids):
+        nx = await prompt(conn, cid, ids[ids.index(p.id) + 1])
+        if nx:
+            end = nx.prompt_start
+    if end <= start:
+        return []
+    wr = util.WindowedCoordRange(util.CoordRange(util.Point(0, start), util.Point(0, end)))
+    r = (await call(rpc.async_get_screen_contents(conn, cid, wr))).get_buffer_response
+    return trim(clean(c.text) for c in r.contents) if r.status == 0 else []
+
+
+def echo_off(tty):
+    """Echo off with canonical mode on: a program hiding what is typed (what stty -a reads)."""
+    try:
+        fd = os.open(tty, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    except OSError:
+        return False
+    try:
+        lf = termios.tcgetattr(fd)[3]
+        return not lf & termios.ECHO and bool(lf & termios.ICANON)
+    except termios.error:
+        return False
+    finally:
+        os.close(fd)
+
+
+QUESTION = re.compile(r"[?:]\s*$|\[y/n\]|\(yes/no", re.I)
+
+
+# --- the files ---------------------------------------------------------------------------
+
+def readkv(path):
+    d = {}
+    try:
+        with open(path) as f:
+            for l in f:
+                k, _, v = l.rstrip("\n").partition("=")
+                d[k] = v
+    except OSError:
+        return None
+    return d
+
+
+def registrations():
+    out = {}
+    for f in sorted(glob.glob(STATE + "/panes/*")):
+        cid = os.path.basename(f)
+        d = readkv(f)
+        if not SID_RE.fullmatch(cid) or not d:
+            continue
+        try:
+            os.kill(int(d["pid"]), 0)
+        except PermissionError:
+            pass
+        except (KeyError, ValueError, OSError):
+            continue
+        if d.get("tty") and d.get("dir"):
+            out[cid] = d
+    return out
+
+
+def read_rec(cid):
+    return readkv(STATE + "/runs/" + cid)
+
+
+def write_rec(cid, d):
+    os.makedirs(STATE + "/runs", 0o700, exist_ok=True)
+    with open(STATE + "/runs/" + cid, "w") as f:
+        f.write("".join("%s=%s\n" % kv for kv in d.items()))
+
+
+def drop_rec(cid):
+    try:
+        os.unlink(STATE + "/runs/" + cid)
+    except OSError:
+        pass
+
+
+class Lock:
+    """mkdir is the lock; one older than a minute is broken."""
+    def __init__(self, cid):
+        self.path = STATE + "/lock." + cid
+        self.held = False
+
+    def __enter__(self):
+        for _ in range(3):
+            try:
+                os.makedirs(STATE, 0o700, exist_ok=True)
+                os.mkdir(self.path, 0o700)
+                self.held = True
+                return self
+            except FileExistsError:
+                try:
+                    if time.time() - os.stat(self.path).st_mtime > 60:
+                        os.rmdir(self.path)
+                        continue
+                except OSError:
+                    continue
+                break
+            except OSError:
+                break
+        refuse("busy")
+
+    def __exit__(self, *e):
+        if self.held:
+            try:
+                os.rmdir(self.path)
+            except OSError:
+                pass
+
+
+def repo_id(d):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        c = subprocess.run(["git", "-C", d, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL).stdout.strip()
+        return os.path.realpath(c) if c else None
+    except OSError:
+        return None
+
+
+def own_tty():
+    """The terminal of the nearest ancestor that has one (at most 40 steps)."""
+    def ps(*args):
+        try:
+            return subprocess.run(["ps", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip()
+        except OSError:
+            return ""
+    pid = str(os.getpid())
+    for _ in range(40):
+        t = ps("-o", "tty=", "-p", pid)
+        if t and t not in ("?", "??"):
+            return "/dev/" + t.replace("/dev/", "", 1)
+        pid = ps("-o", "ppid=", "-p", pid)
+        if not pid.isdigit() or pid in ("0", "1"):
+            return None
+    return None
+
+
+# --- the gate --------------------------------------------------------------------------------
+
+class G:
+    pass
+
+
+async def gate(conn):
+    sid = os.environ.get("ITERM_SESSION_ID", "").split(":", 1)[-1]
+    if not SID_RE.fullmatch(sid):
+        refuse("no-pane", 4)
+    tty, known = await var(conn, sid, "tty")
+    if not known:
+        refuse("no-pane", 4)
+    if tty is None or own_tty() != tty:
+        refuse("caller-unbound")
+    parent, _ = await var(conn, sid, "parentSession.id")
+    lead = parent if parent and SID_RE.fullmatch(parent) else sid
+    regs = registrations()
+    cached = (open(STATE + "/by-lead/" + lead).readline().strip() if os.path.isfile(STATE + "/by-lead/" + lead) else "")
+    order = [c for c in [cached] if c in regs] + [c for c in regs if c != cached]
+    cid = None
+    for c in order:
+        p, known = await var(conn, c, "parentSession.id")
+        if known and p == lead:
+            cid = c
+            break
+    if cid is None:
+        mine = repo_id(os.getcwd())
+        for c, r in regs.items():
+            p, known = await var(conn, c, "parentSession.id")
+            if known and p is None and mine and repo_id(r["dir"]) == mine:
+                refuse("restored", 4)
+        refuse("no-console", 4)
+    ctx["console"] = cid
+    if cid == sid:
+        refuse("binding")
+    ctty, _ = await var(conn, cid, "tty")
+    if ctty != regs[cid]["tty"]:
+        fail("binding")
+    try:
+        os.makedirs(STATE + "/by-lead", 0o700, exist_ok=True)
+        with open(STATE + "/by-lead/" + lead, "w") as f:
+            f.write(cid + "\n")
+    except OSError:
+        pass
+    g = G()
+    g.cid, g.tty, g.dir = cid, regs[cid]["tty"], regs[cid]["dir"]
+    wt = os.path.basename(os.environ.get("CLAUDE_PEER_WORKTREE", "").rstrip("/"))
+    g.who = "Lead" if sid == lead else (wt[:1].upper() + wt[1:] if re.fullmatch(r"[A-Za-z0-9_.-]+", wt) else "a session")
+    return g
+
+
+async def empty_prompt(conn, g):
+    """The Console's last prompt, which must be editing and empty."""
+    p = await prompt(conn, g.cid)
+    if p is None:
+        fail("no-marks")
+    rec = read_rec(g.cid)
+    if p.state != EDITING:
+        refuse("busy", extra=("%s: %s" % (rec.get("who", "-"), rec.get("text", "-"))) if rec else "")
+    if p.command.strip():
+        refuse("staged" if rec and rec.get("kind") == "stage" else "typing")
+    return p
+
+
+async def send(conn, g, text):
+    r = await call(rpc.async_send_text(conn, g.cid, text, True))
+    if r.send_text_response.status != 0:
+        fail("send")
+
+
+def poll_wait(elapsed):
+    return (0.5 if elapsed < 10 * TICK else 2.0) * TICK
+
+
+# --- run, stage, wait ------------------------------------------------------------------------
+
+async def await_run(conn, g, rec, a, sent):
+    t0 = time.monotonic()
+    last_change, sig, edited = t0, None, "-"
+    while True:
+        el = time.monotonic() - t0
+        p = await prompt(conn, g.cid, rec["id"])
+        if p is None:
+            fail("no-marks")
+        dur = int(time.time() - float(rec["started"]))
+        st = "running"
+        if p.state == EDITING:
+            if rec["kind"] == "stage":
+                if not p.command.strip():
+                    drop_rec(g.cid)
+                    audit("done", "ok", "cleared dur=%d" % dur)
+                    line("cleared", id=rec["id"], dur=dur)
+                    stop(8)
+                st = "staged"
+            elif sent and el > ACCEPT:
+                refuse("not-accepted")
+        else:
+            if rec["kind"] == "stage" and edited == "-":
+                edited = "no" if p.command.strip() == rec["text"].strip() else "yes"
+            if p.state == FINISHED:
+                out = await finished_output(conn, g.cid, p)
+                drop_rec(g.cid)
+                code = 0 if p.exit in ("-", 0) else 1
+                audit("done", "ok", "exit=%s dur=%d lines=%d" % (p.exit, dur, len(out)))
+                line("finished", p.exit, p.id, dur, len(out), edited=edited)
+                if out:
+                    print("\n".join(out[-a["lines"]:]))
+                stop(code)
+            now = time.monotonic()
+            if echo_off(g.tty):
+                tail = await screen(conn, g.cid)
+                audit("done", "refused:secret-prompt", "dur=%d" % dur)
+                line("waiting", id=p.id, dur=dur, lines=len(tail), why="secret-prompt", edited=edited)
+                print("\n".join(tail[-a["lines"]:]))
+                stop(7)
+            scr = await screen(conn, g.cid)
+            h = hashlib.sha1("\n".join(scr).encode()).hexdigest()
+            if h != sig:
+                sig, last_change = h, now
+            if now - last_change >= a["quiet"] and scr and QUESTION.search(scr[-1]):
+                audit("done", "refused:question", "dur=%d" % dur)
+                line("waiting", id=p.id, dur=dur, lines=len(scr), why="question", edited=edited)
+                print("\n".join(scr[-a["lines"]:]))
+                stop(7)
+        if el >= a["timeout"]:
+            tail = await screen(conn, g.cid)
+            line(st, id=rec["id"], dur=dur, lines=len(tail), edited=edited)
+            print("\n".join(tail[-a["lines"]:]))
+            stop(6)
+        await asyncio.sleep(poll_wait(el))
+
+
+async def v_run(conn, a):
+    g = await gate(conn)
+    with Lock(g.cid):
+        p = await empty_prompt(conn, g)
+        if not audit("run", "ok", "sent", a["text"]):
+            fail("audit")
+        rec = {"kind": "run", "id": p.id, "caller": CALLER, "who": g.who, "started": int(time.time()),
+               "text": a["text"], "why": "-"}
+        write_rec(g.cid, rec)
+        try:
+            await send(conn, g, " " + a["text"] + "\n")
+        except SystemExit:
+            drop_rec(g.cid)
+            raise
+    await await_run(conn, g, {k: str(v) for k, v in rec.items()}, a, True)
+
+
+async def v_stage(conn, a):
+    g = await gate(conn)
+    why = re.sub(r"[^A-Za-z0-9 .,:;/_()@%+=-]", "?", a["why"][:120])
+    with Lock(g.cid):
+        p = await empty_prompt(conn, g)
+        if not audit("stage", "ok", "sent", a["text"]):
+            fail("audit")
+        await send(conn, g, " peer-console banner '%s' -- '%s'\n" % (g.who, why))
+        t0 = time.monotonic()
+        while True:
+            q = await prompt(conn, g.cid, p.id)
+            if q and q.state == FINISHED:
+                break
+            if time.monotonic() - t0 > ACCEPT:
+                fail("banner")
+            await asyncio.sleep(0.5 * TICK)
+        n = await prompt(conn, g.cid)
+        if n is None or n.state != EDITING or n.command.strip() or n.id == p.id:
+            fail("banner")
+        await send(conn, g, a["text"])
+        while True:
+            q = await prompt(conn, g.cid, n.id)
+            if q and q.state == EDITING and q.command.strip():
+                break
+            if time.monotonic() - t0 > 2 * ACCEPT:
+                fail("unconfirmed")
+            await asyncio.sleep(0.5 * TICK)
+        write_rec(g.cid, {"kind": "stage", "id": n.id, "caller": CALLER, "who": g.who,
+                          "started": int(time.time()), "text": a["text"], "why": why})
+    line("staged", id=n.id)
+    stop(0)
+
+
+async def v_wait(conn, a):
+    g = await gate(conn)
+    rec = read_rec(g.cid)
+    if not rec or rec.get("kind") not in ("run", "stage"):
+        refuse("not-own")
+    await await_run(conn, g, rec, a, False)
+
+
+# --- answer, interrupt, read, status ------------------------------------------------------------
+
+async def own_running(conn, g, states):
+    rec = read_rec(g.cid)
+    if not rec or rec.get("kind") != "run" or CALLER == "-" or rec.get("caller") != CALLER:
+        refuse("not-own")
+    p = await prompt(conn, g.cid, rec["id"])
+    if p is None or p.state not in states:
+        refuse("not-own")
+    return rec, p
+
+
+async def v_answer(conn, a):
+    g = await gate(conn)
+    with Lock(g.cid):
+        rec, p = await own_running(conn, g, (RUNNING,))
+        if echo_off(g.tty):
+            refuse("secret-prompt")
+        if not audit("answer", "ok", "sent", a["text"]):
+            fail("audit")
+        await send(conn, g, a["text"] + "\n")
+    line("sent", id=rec["id"])
+    stop(0)
+
+
+async def v_interrupt(conn, a):
+    g = await gate(conn)
+    with Lock(g.cid):
+        rec, p = await own_running(conn, g, (RUNNING, EDITING))
+        if not audit("interrupt", "ok", "sent"):
+            fail("audit")
+        await send(conn, g, "\x03")
+    line("sent", id=rec["id"])
+    stop(0)
+
+
+async def v_read(conn, a):
+    g = await gate(conn)
+    if not audit("read", "ok", "-"):
+        fail("audit")
+    EXEC.extend([PANE_READ, g.cid] + (["--lines", str(a["lines"])] if a["lines"] else []))
+
+
+def counts():
+    cut = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7 * 86400))
+    n = {"ok": 0, "refused": 0, "failed": 0}
+    try:
+        with open(AUDIT) as f:
+            for l in f:
+                c = l.split("\t")
+                if len(c) >= 3 and c[0] >= cut and c[1] != "done":
+                    k = c[2].split(":")[0]
+                    if k in n:
+                        n[k] += 1
+    except OSError:
+        pass
+    return n
+
+
+async def v_status(conn, a):
+    g = await gate(conn)
+    audit("status", "ok")
+    p = await prompt(conn, g.cid)
+    rec = read_rec(g.cid)
+    state = {EDITING: "editing", RUNNING: "running", FINISHED: "finished"}.get(p.state, "?") if p else "unavailable"
+    out = "%s %s" % (rec["kind"], rec["who"]) if rec else "none"
+    n = counts()
+    held = os.path.isdir(STATE + "/lock." + g.cid)
+    if a["line"]:
+        print("console %s, marks %s, %s, outstanding %s, %d ok, %d refused, %d failed" %
+              (g.cid[:8], "yes" if p else "no", state, out, n["ok"], n["refused"], n["failed"]))
+    else:
+        print("console:     %s\ndir:         %s\nmarks:       %s\nstate:       %s\noutstanding: %s%s\nlock:        %s\n"
+              "audit:       %d ok, %d refused, %d failed (7 days)" %
+              (g.cid, g.dir, "yes" if p else "no", state, out, (": " + rec["text"]) if rec else "",
+               "held" if held else "free", n["ok"], n["refused"], n["failed"]))
+    stop(0)
+
+
+# --- main ------------------------------------------------------------------------------------------
+
+VERBS = {"run": v_run, "stage": v_stage, "wait": v_wait, "answer": v_answer, "interrupt": v_interrupt,
+         "read": v_read, "status": v_status}
+verb = sys.argv[1]
+ctx["verb"] = verb
+args = parse(verb, sys.argv[2:])
+
+
+async def main(conn):
+    try:
+        await VERBS[verb](conn, args)
+    except SystemExit as e:
+        RC[0] = e.code
+    except Exception as e:
+        say("iTerm2 call failed: %s" % e)
+        audit(verb, "failed:iterm2")
+        line("failed", why="iterm2")
+        RC[0] = 5
+
+
+try:
+    import iterm2
+    from iterm2 import rpc, util
+    iterm2.run_until_complete(main)
+except Exception as e:
+    say("iTerm2 is not reachable: %s" % e)
+    line("failed", why="iterm2")
+    RC[0] = 5
+sys.stdout.flush()
+if EXEC and not RC[0]:
+    os.execv(EXEC[0], EXEC)
+sys.exit(RC[0])
+PY
