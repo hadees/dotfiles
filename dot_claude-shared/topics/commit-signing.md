@@ -3,16 +3,24 @@
 - Commits are signed with SSH-format signatures; there is no GPG keypair
   despite the `gpgsign` name. Which signer a machine uses is machine-local,
   and `git-doctor` names it in its `signing:`, `key:` and `signer:` lines.
-  Two are in use: an on-disk signing key (`key:` reads `private key on
-  disk`, the signer is `ssh-keygen`), which needs no app, agent or unlock;
-  and 1Password (`signer:` ends `op-ssh-sign`, the key a `.pub` selector),
-  which signs only while the app is unlocked.
-- On-disk key: a signature that fails is a fault, never a lock, and nothing
-  I unlock will clear it. `Couldn't load public key` with `No such file or
-  directory` means the key file is gone; `UNPROTECTED PRIVATE KEY FILE`
-  means its mode is wider than 0600; `invalid format` means the key and the
-  signer come from different setups (`git-doctor` says `MISMATCH`). Stop,
-  and report the error with `git-doctor`'s three lines.
+  Only a `key:` line reading `private key on disk, loads with no passphrase`
+  means a commit signs with no app, agent or unlock. Every other reading is
+  the unlock-and-retry path below: `public half only`, `literal public key`,
+  `private key on disk, but the agent ... holds the same key` (commits sign
+  through the agent and wait while it is locked), and `private key on disk
+  that does NOT load unattended`. The signer is `ssh-keygen` for the first,
+  `op-ssh-sign` (1Password, which signs only while the app is unlocked) for
+  a `.pub` selector.
+- On-disk key, `key:` reading `loads with no passphrase`: a signature that
+  fails is a fault, never a lock, and nothing I unlock will clear it.
+  `Couldn't load public key` with `No such file or directory` means the key
+  file is gone, or exists but is empty, truncated or not a key;
+  `UNPROTECTED PRIVATE KEY FILE` means its mode is wider than 0600;
+  `error: 1Password: invalid ssh public key` means `op-ssh-sign` was handed
+  an on-disk private key (`git-doctor` says `MISMATCH`), and it prints the
+  WHOLE PRIVATE KEY on stderr: never paste, quote or report that stderr.
+  Stop, and report only the first error line with `git-doctor`'s `key:` and
+  `signer:` lines.
 - 1Password signer: three connections fail independently: the `op` CLI to
   the app, `ssh` to the agent socket named in `~/.ssh/config`, and
   `op-ssh-sign`'s own link to the app. `op-ssh-sign` never reads
