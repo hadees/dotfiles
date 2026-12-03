@@ -65,7 +65,7 @@ both for the tests. The state is under `$HOME/.local/state/peer-console/` (direc
 
 The sanctioned route and the record, not a sandbox (`pane-sight.md` is the model): a
 session with Bash can call iTerm2's API itself. In order, for every verb but `banner`,
-`here`, `hook` and `settings`:
+`here`, `pane`, `hook` and `settings`:
 
 1. macOS and the runtime (exit 2, 5).
 2. The caller's pane is `ITERM_SESSION_ID`'s part after the colon, else exit 4 `no-pane`.
@@ -147,11 +147,10 @@ of `dot_claude-shared/topics/seeing-another-pane.md` (PR #303).
   refused by it. `status` shows `refused-net: <n> digests recorded, <m> runs refused`
   (14 days), or `refused-net: not wired` and a pointer to `settings` until `refused.tsv`
   exists.
-- **What it misses**: a reworded command; a command with a lone escaped or quoted separator
-  (`find … -exec rm {} \;`), read as a chain, so it records no argv digest;
-  a trailing `# comment`, which changes the words `run` compares; a lone quoted `'|'` or
-  escaped `\(`, read as an operator, so it records no argv digest;
-  a word the shell expands (`~`, `$VAR`, a glob, `$(…)`), hashed as typed by the hook
+- **What it misses**: a reworded command; a lone escaped or quoted operator character
+  (`\;`, `\(`, `'|'`), read as an operator, so only the whole-text digest is kept;
+  a trailing `# comment`, which changes the words `run` compares;
+  a word the shell expands (`~`, `$VAR`, a glob, backticks), hashed as typed by the hook
   but expanded before `run` sees it; and a refusal by a hook or a `deny` rule, for
   which the event never runs (https://code.claude.com/docs/en/hooks says so). Those rest on
   `denyguard` reading the `peer-console` call and on the rule text.
