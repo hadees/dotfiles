@@ -108,7 +108,7 @@ repo (Keychain / the tool's own config dir):
 | wrangler | `wrangler auth create <profile>` (browser OAuth as that Cloudflare account) | `~/Library/Preferences/.wrangler/config/<profile>.toml` (macOS) / `~/.config/.wrangler/config/` |
 | tailnet | `tailnet install <name> && tailnet up <name>` (browser login as that Tailscale account) | `~/.local/state/tailnet/<name>/` — the daemon's node key and its proxy port |
 | tailnet mount | nothing of its own — ssh keys stay in 1Password's agent; optional one-time `/etc/synthetic.conf` entry for a fixed absolute path | overlay supplies `tailnet-mount.<name>.*`; rclone comes from the package lists |
-| git signing | nothing — 1Password's SSH agent holds the key | 1Password |
+| git signing | nothing — an on-disk signing key on a mac that has one (see "An on-disk signing key (mac)"), else 1Password's SSH agent holds the key | the key file, else 1Password |
 | `~/.extra` secrets | `op signin` once; chezmoi reads them at apply | 1Password; the file is regenerated (0600) |
 
 ## What goes where
@@ -206,7 +206,9 @@ name would orphan the one GitHub already knows. The order matters:
    `<principal> namespaces="git" ssh-ed25519 <blob>`;
 5. `dotfiles`.
 
-A key that signs before it is registered makes commits that show Unverified.
+Do not run `dotfiles` between creating the key and registering it as a Signing
+Key: the template switches to the key as soon as the file exists, so commits
+would be signed by an unregistered key and show Unverified.
 The key title is world-readable (GitHub lists an account's signing keys to
 anyone), so it names no machine.
 
@@ -219,10 +221,16 @@ last include wins. `git-doctor`'s `key:` line says which one the cwd signs
 with.
 
 Rollback: move the key file aside and run `dotfiles`; the template falls back
-to 1Password. Retirement: delete the key on the account, add
-`valid-before="YYYYMMDD"` to its fragment line (do not delete the line), remove
-the two files, run `dotfiles`. GitHub keeps commits it already verified as
-verified.
+to 1Password. Retirement: delete the key on the account, add `valid-before` to
+its fragment line (do not delete the line), remove the two files, run
+`dotfiles`. GitHub keeps commits it already verified as verified. Options in
+`allowed_signers` are joined by a comma, never a space: with a space
+`ssh-keygen` rejects the whole line and every commit that key signed then fails
+`git verify-commit`. The full line:
+
+```
+<principal> namespaces="git",valid-before="YYYYMMDD" ssh-ed25519 <blob>
+```
 
 ### GitHub account per owner — the credential pins (load-bearing)
 
