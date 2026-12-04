@@ -230,12 +230,20 @@ class _Pipe:
         return msg
 
 
+def _by_version(paths):
+    """Oldest first by the directory name's numbers, so 3.10 sorts after 3.9."""
+    def key(p):
+        name = os.path.basename(os.path.dirname(os.path.dirname(p)))
+        return [int(x) if x.isdigit() else -1 for x in re.split(r"[.\-]", name)], name
+    return sorted(paths, key=key)
+
+
 def _runtime():
     py = os.environ.get("WORKBOARD_PANE_PYTHON")
     if not py:
         support = os.path.expanduser("~/Library/Application Support/iTerm2")
-        for p in sorted(glob.glob(support + "/iterm2env/versions/*/bin/python3")) + \
-                sorted(glob.glob(support + "/uv/venvs/*/bin/python3")):
+        for p in _by_version(glob.glob(support + "/iterm2env/versions/*/bin/python3")) + \
+                _by_version(glob.glob(support + "/uv/venvs/*/bin/python3")):
             if os.access(p, os.X_OK):
                 py = p  # the last one wins: uv/venvs over iterm2env
     return py if py and os.access(py, os.X_OK) else None

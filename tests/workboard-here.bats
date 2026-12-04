@@ -558,6 +558,17 @@ PY
   [ ! -s "$WB_RELAY_LOG.pid" ] && [ ! -e "$HOME/Library" ]
 }
 
+@test "the runtime lookup takes iTerm2's newest Python by version, not by text (3.10 after 3.9)" {
+  local base="$BATS_TEST_TMPDIR/fakeh/Library/Application Support/iTerm2/iterm2env/versions" v
+  for v in 3.9.6 3.10.4; do
+    mkdir -p "$base/$v/bin" && printf '#!/bin/sh\n' >"$base/$v/bin/python3" && chmod +x "$base/$v/bin/python3"
+  done
+  run env -u WORKBOARD_PANE_PYTHON HOME="$BATS_TEST_TMPDIR/fakeh" $WB_PY -c \
+    'import sys; sys.path.insert(0, sys.argv[1]); import pane; print(pane._runtime())' "$WORKBOARD_LIBEXEC"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$base/3.10.4/bin/python3" ]
+}
+
 @test "a helper file that is not there is runtime-missing too, never a link in the answer" {
   rm "$WORKBOARD_LIBEXEC/pane_iterm.py"
   start_board

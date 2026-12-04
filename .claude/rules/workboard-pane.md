@@ -45,8 +45,8 @@ always reaped.
 **After a denied or unanswered approval** (`permission-denied` or `timeout` once the helper has been
 asked to prepare) the server starts no job for a backoff unless the request carries
 `X-Workboard-Retry: 1`, which only the page's click sends. That stops the page's own focus from
-popping an approval sheet every few seconds; it does not stop a local program that sends the header
-itself, which is the same-user limit this guard has everywhere (`workboard.md`). Do not tick
+popping an approval sheet every few seconds. `/here/claim` is open TCP, so any local program of any
+user can send the header and start a job; the backoff is a courtesy to the operator, not a guard. Do not tick
 "remember" on a denial in iTerm2: a remembered Cancel is saved too.
 
 `workboard status` prints the `pane:` line from the counters (`_counts` in `pane.py`): job and
