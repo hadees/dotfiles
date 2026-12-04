@@ -90,7 +90,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		if zero "$remote_sha" || ! git cat-file -e "$remote_sha" 2>/dev/null; then
 			range="$local_sha --not --remotes=$remote"
 		else
-			range="$remote_sha..$local_sha"
+			# Not remote_sha..local_sha: a merge of the default branch would then
+			# re-scan commits the remote already holds on another branch.
+			range="$local_sha --not $remote_sha --remotes=$remote"
 		fi
 		commits=$(git rev-list $range) || {
 			echo "pre-push: cannot list the commits ${local_ref#refs/*/} would publish; refusing." >&2
