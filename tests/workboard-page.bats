@@ -240,6 +240,15 @@ JS
   [ "$output" = '[{"X-Workboard":"1"},{"X-Workboard":"1","X-Workboard-Retry":"1"}]' ]
 }
 
+@test "the page styles the hint line under a dead board by type, so the Retry link after it does not unstyle it" {
+  grep -qF '#dead div:last-of-type' "$PAGE"
+  ! grep -qF '#dead div:last-child' "$PAGE"
+}
+
+@test "the sleeper page reads its label again when the address's fragment changes" {
+  grep -qF 'addEventListener("hashchange"' "$WB_ROOT/dot_local/share/workboard/pane.html"
+}
+
 @test "the page is not an executable, and nothing in this file wrote a __pycache__" {
   # the mode git records, not the filesystem's: WSL's drvfs marks every file executable
   [[ "$(git -C "$WB_ROOT" ls-files -s -- dot_local/share/workboard/board.html)" == 100644* ]]

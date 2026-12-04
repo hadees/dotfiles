@@ -33,9 +33,10 @@ function labelOf() {
   try { s = decodeURIComponent(m[1]); } catch (e) { return ""; }
   return s.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g, "").slice(0, 60);
 }
-const repo = labelOf();
+let repo = labelOf();
 const sub = document.getElementById("sub");
 document.getElementById("repo").textContent = repo || "…";
+window.addEventListener("hashchange", function () { repo = labelOf(); document.getElementById("repo").textContent = repo || "…"; });
 function say(t) { sub.textContent = t; }
 let outstanding = false, retryMode = false, stall = 0;
 function stalled() { retryMode = true; say("Check iTerm2 for an approval; click to retry."); }

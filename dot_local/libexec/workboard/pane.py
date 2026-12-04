@@ -6,7 +6,7 @@
 A wake-up starts at most one helper (`pane_iterm.py`, protocol `workboard-pane/1`, line-delimited
 JSON on private pipes) that finds the showing Board pane through iTerm2 and navigates that exact pane.
 The link goes down the helper's stdin only. This file imports no `iterm2`, spawns nothing when it is
-loaded (the CLI loads plug-ins too) and keeps no state on disk. The rule is in `workboard.md`.
+loaded (the CLI loads plug-ins too) and keeps no state on disk. The rule is in `workboard-pane.md`.
 """
 import glob
 import html
