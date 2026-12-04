@@ -12,6 +12,8 @@ bats_require_minimum_version 1.5.0
 load helpers/workboard
 
 setup() {
+  # node is resolved to its real binary before wb_setup sandboxes HOME: an asdf shim exits 126 without it
+  NODE_REAL="$(node -p process.execPath 2>/dev/null)" || NODE_REAL=''
   wb_setup
   PAGE="$WB_ROOT/dot_local/share/workboard/board.html"
 }
@@ -160,8 +162,130 @@ PY
   [ "$status" -eq 0 ]
 }
 
+@test "a Board pane's way back: the page returns to the sleeper once, then shows a Retry, and clears the mark on data" {
+  has 'store.get("wb-pane") === "1"'
+  has 'store.get("wb-pane-retry")'
+  has 'location.replace("/here")'
+  has 'id="retry" href="/here" hidden'
+  has 'store.set("wb-pane-retry", "")'
+}
+
+@test "the sleeper page: one file, no resource from outside, textContent only, the art marker once, a bare wake-up" {
+  local sleeper="$WB_ROOT/dot_local/share/workboard/pane.html"
+  [ -f "$sleeper" ]
+  run grep -nE 'https?:|(^|[^<*])//' "$sleeper"
+  [ "$status" -eq 1 ]
+  run grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval' "$sleeper"
+  [ "$status" -eq 1 ]
+  grep -qF textContent "$sleeper"
+  [ "$(grep -cF '<!--workboard:art-->' "$sleeper")" -eq 1 ]
+  [ "$(grep -cF 'workboard:token' "$sleeper")" -eq 0 ]
+  grep -qF '"/here/claim"' "$sleeper"
+  grep -qF 'body: "{}"' "$sleeper"
+  grep -qF '"X-Workboard": "1"' "$sleeper"
+  grep -qF 'sessionStorage.setItem' "$sleeper"
+  grep -qF '"wb-pane", "1"' "$sleeper"
+  grep -qF "Finding this tab's board" "$sleeper"
+  grep -qF 'Check iTerm2 for an approval; click to retry.' "$sleeper"
+  # no timer polls the server: the only repeating call there could be is setInterval
+  run grep -nF 'setInterval' "$sleeper"
+  [ "$status" -eq 1 ]
+}
+
+@test "the sleeper page's script is valid JavaScript" {
+  command -v node >/dev/null 2>&1 && node --version >/dev/null 2>&1 || skip "node not installed"
+  $WB_PY - "$WB_ROOT/dot_local/share/workboard/pane.html" "$BATS_TEST_TMPDIR/pane.js" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+open(sys.argv[2], "w").write(re.search(r"<script>(.*?)</script>", text, re.S).group(1))
+PY
+  run node --check "$BATS_TEST_TMPDIR/pane.js"
+  [ "$status" -eq 0 ]
+}
+
+@test "the sleeper page: a focus that gets busy after a stall keeps retry mode, so the next click carries X-Workboard-Retry" {
+  [ -n "$NODE_REAL" ] || skip "node not installed"
+  $WB_PY - "$WB_ROOT/dot_local/share/workboard/pane.html" "$BATS_TEST_TMPDIR/pane.js" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+open(sys.argv[2], "w").write(re.search(r"<script>(.*?)</script>", text, re.S).group(1))
+PY
+  cat > "$BATS_TEST_TMPDIR/drive.js" <<'JS'
+const vm = require("vm"), fs = require("fs");
+const timers = [], calls = [], on = {};
+const el = () => ({ textContent: "" });
+const ctx = {
+  location: { hash: "#r=fixture-repo" },
+  sessionStorage: { setItem() {} },
+  document: { getElementById: el, addEventListener: (t, f) => { on["document." + t] = f; } },
+  window: { addEventListener: (t, f) => { on["window." + t] = f; } },
+  setTimeout: (f) => timers.push(f),
+  clearTimeout() {},
+  fetch: (url, opts) => {
+    calls.push(opts.headers);
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ state: calls.length === 1 ? "busy" : "queued" }) });
+  },
+};
+const settle = () => new Promise((r) => setImmediate(r));
+(async () => {
+  vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), ctx);
+  timers[0]();                      // the 15-second wait runs out: "click to retry"
+  on["window.focus"](); await settle(); // a focus meets the server's backoff: busy
+  on["document.click"](); await settle();
+  console.log(JSON.stringify(calls));
+})();
+JS
+  run "$NODE_REAL" "$BATS_TEST_TMPDIR/drive.js" "$BATS_TEST_TMPDIR/pane.js"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[{"X-Workboard":"1"},{"X-Workboard":"1","X-Workboard-Retry":"1"}]' ]
+}
+
+@test "the sleeper page: with no label, a busy answer to its own queued job keeps the wait and its approval hint" {
+  [ -n "$NODE_REAL" ] || skip "node not installed"
+  $WB_PY - "$WB_ROOT/dot_local/share/workboard/pane.html" "$BATS_TEST_TMPDIR/pane.js" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+open(sys.argv[2], "w").write(re.search(r"<script>(.*?)</script>", text, re.S).group(1))
+PY
+  cat > "$BATS_TEST_TMPDIR/drive.js" <<'JS'
+const vm = require("vm"), fs = require("fs");
+const timers = [], on = {}, els = {};
+let n = 0;
+const ctx = {
+  location: { hash: "" },
+  sessionStorage: { setItem() {} },
+  document: { getElementById: (id) => (els[id] = els[id] || { textContent: "" }), addEventListener: (t, f) => { on["document." + t] = f; } },
+  window: { addEventListener: (t, f) => { on["window." + t] = f; } },
+  setTimeout: (f) => timers.push(f),
+  clearTimeout: (id) => { if (id) timers[id - 1] = null; },
+  fetch: () => { n++; return Promise.resolve({ ok: true, json: () => Promise.resolve({ state: n === 1 ? "queued" : "busy" }) }); },
+};
+const settle = () => new Promise((r) => setImmediate(r));
+(async () => {
+  vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), ctx);
+  await settle();                       // the load's wake: queued
+  on["window.focus"](); await settle(); // a focus during its own job: busy
+  timers.forEach((f) => f && f());      // every wait still armed runs out
+  console.log(els.sub.textContent);
+})();
+JS
+  run "$NODE_REAL" "$BATS_TEST_TMPDIR/drive.js" "$BATS_TEST_TMPDIR/pane.js"
+  [ "$status" -eq 0 ]
+  [ "$output" = "Check iTerm2 for an approval; click to retry." ]
+}
+
+@test "the page styles the hint line under a dead board by type, so the Retry link after it does not unstyle it" {
+  grep -qF '#dead div:last-of-type' "$PAGE"
+  ! grep -qF '#dead div:last-child' "$PAGE"
+}
+
+@test "the sleeper page reads its label again when the address's fragment changes" {
+  grep -qF 'addEventListener("hashchange"' "$WB_ROOT/dot_local/share/workboard/pane.html"
+}
+
 @test "the page is not an executable, and nothing in this file wrote a __pycache__" {
   # the mode git records, not the filesystem's: WSL's drvfs marks every file executable
   [[ "$(git -C "$WB_ROOT" ls-files -s -- dot_local/share/workboard/board.html)" == 100644* ]]
+  [[ "$(git -C "$WB_ROOT" ls-files -s -- dot_local/share/workboard/pane.html)" == 100644* ]]
   wb_no_pycache
 }

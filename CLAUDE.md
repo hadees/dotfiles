@@ -295,6 +295,7 @@ rule first.
 | `workboard-verbs` | what a session may write through the board, the MCP endpoint and `connect`, the LaunchAgent |
 | `workboard-bots` | the `bot` card, the `bots` key, the bots' extra GitHub lists |
 | `workboard-ideas` | the `idea` card (a Discussion), the `ideas` key, its request and cost |
+| `workboard-pane` | the Board pane's /here sleeper and wake-up |
 | `issue-practice` | the issue forms and labels, session stamp, origins, `gh` issue guard and private-details check |
 | `discussions` | the one writer of Discussions: private by default, `publish`, the link rule, the opt-in, a plan's parts and its local copy |
 | `pane-sight` | reading and picturing another pane, its scope gate and audit log, screen-heads-up |
