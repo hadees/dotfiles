@@ -56,3 +56,8 @@ the final navigation, not that the page has loaded.
 Tests: `tests/workboard-here.bats` (the real `board.py` and `pane.py` over the stub modules, step 0's
 stand-in behind a relay that logs the messages and puts a real directory in its candidate),
 `tests/workboard-pane-contract.bats`, and `tests/workboard-page.bats` (both pages as text).
+
+**The way back.** A Board page with no usable key returns to `/here` once (`wb-pane-retry`), then
+shows a Retry; successful data clears the mark. A keyless `/b/` with no mark is as it was. A spent
+`/enter` link is still 403 with its sentence, as text to a plain client and as a page to a browser
+(`Accept: text/html`) that carries the same way back.

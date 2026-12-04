@@ -22,7 +22,7 @@ tool deploys on macOS only** (`.chezmoiignore`).
 
 **What exists today.** The read side, tested alone and together in
 `tests/workboard-e2e.bats`, and the plug-ins `verbs`, `mcp_endpoint` and
-`service` (`workboard-verbs.md`), tested alone and in `tests/workboard-e2e-writes.bats`, and `pane` (`workboard-pane.md`). Nothing has
+`service` (`workboard-verbs.md`), tested alone and in `tests/workboard-e2e-writes.bats`; `pane`. Nothing has
 run live. `notice` does not exist.
 
 ## What a card is
@@ -270,13 +270,6 @@ reloads it. Needs you draws a card only through a `needs` entry and counts
 `needs.length`. The trial length is **a constant of 7 in the page**: the board has no such field, so it is wrong when `workboard.trial-days` is set
 otherwise. Seen only in headless Chrome on the fixture board: not the light
 scheme, a click or the silent states.
-
-## The Board pane
-
-`workboard-pane.md` has the sleeper and its wake-up. **The way back.** A Board page with no usable key returns to `/here` once (`wb-pane-retry`), then
-shows a Retry; successful data clears the mark. A keyless `/b/` with no mark is as it was. A spent
-`/enter` link is still 403 with its sentence, as text to a plain client and as a page to a browser
-(`Accept: text/html`) that carries the same way back.
 
 ## Verbs and the plug-in interface
 
