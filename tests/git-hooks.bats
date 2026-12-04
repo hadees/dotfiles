@@ -350,6 +350,23 @@ push_repo() {
   [ "$status" -eq 0 ]
 }
 
+@test "pre-push: merging main does not re-scan a WIP commit already on the remote's main" {
+  # Incident 2026-12-04: a topic branch merged origin/main, which carried a
+  # teammate's already-pushed "WIP:" commit; the push of the topic was refused.
+  repo=$(push_repo)
+  git -C "$repo" checkout -q -b topic
+  echo t > "$repo/t"; git -C "$repo" add t; git -C "$repo" commit -q -m "feat: topic work"
+  git -C "$repo" push -q origin topic
+  git -C "$repo" checkout -q main
+  echo y >> "$repo/f"; git -C "$repo" add f
+  git -C "$repo" commit -q -m "WIP: teammate's, already on main"
+  GIT_PUSH_CHECK=0 git -C "$repo" push -q origin main
+  git -C "$repo" checkout -q topic
+  git -C "$repo" merge -q --no-edit main
+  run git -C "$repo" push -q origin topic
+  [ "$status" -eq 0 ]
+}
+
 @test "pre-push: a new branch is scanned without walking the whole history" {
   repo=$(push_repo)
   git -C "$repo" checkout -q -b topic
