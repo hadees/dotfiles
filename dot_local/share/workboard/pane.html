@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1a1a1a; color: #d3d0c8; font: 14px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
+  body { display: flex; }
+  #wrap { margin: auto; display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; justify-content: center; padding: 20px; cursor: pointer; }
+  #figure { margin: 0; white-space: pre; line-height: 1; font: inherit; }
+  #words { min-width: 0; }
+  #sub { opacity: .6; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+<pre id="figure"><!--workboard:art--></pre>
+<div id="words"><div>&#x273B; <b>Board</b> &middot; <span id="repo"></span></div><div id="sub"></div></div>
+</div>
+<script>
+"use strict";
+/* the sleeper: a wake-up asks the board server to have iTerm2 open this pane's own board; nothing comes back to this page */
+const store = {
+  set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* no storage: nothing is remembered */ } },
+};
+store.set("wb-pane", "1");
+/* the address's r is only a label, bounded and stripped of controls; it grants nothing and is never sent back */
+function labelOf() {
+  const m = /^#r=(.*)$/.exec(location.hash);
+  if (!m) return "";
+  let s = "";
+  try { s = decodeURIComponent(m[1]); } catch (e) { return ""; }
+  return s.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g, "").slice(0, 60);
+}
+const repo = labelOf();
+const sub = document.getElementById("sub");
+document.getElementById("repo").textContent = repo || "…";
+function say(t) { sub.textContent = t; }
+let outstanding = false, retryMode = false, stall = 0;
+function stalled() { retryMode = true; say("Check iTerm2 for an approval; click to retry."); }
+function wake(click) {
+  if (outstanding) return;
+  outstanding = true;
+  const headers = { "X-Workboard": "1" };
+  if (click && retryMode) headers["X-Workboard-Retry"] = "1";
+  clearTimeout(stall);
+  fetch("/here/claim", { method: "POST", headers: headers, body: "{}", cache: "no-store" })
+    .then(function (r) { return r.ok ? r.json() : { state: "refused" }; })
+    .then(function (d) {
+      if (d.state === "queued" || (d.state === "busy" && repo)) {
+        retryMode = false;
+        say(repo ? "Opening this tab's board…" : "Finding this tab's board…");
+        stall = setTimeout(stalled, 15000);
+      } else {
+        retryMode = true;
+        say(d.state === "busy" ? "Another board is being found. Click to try again."
+                               : "The board did not take the request. Click to retry.");
+      }
+    })
+    .catch(function () { retryMode = true; say("The board server did not answer. Click to retry."); })
+    .then(function () { outstanding = false; });
+}
+say(repo ? "Opening this tab's board…" : "Finding this tab's board…");
+/* a load with a label is the helper's own navigation: it waits, and wakes only on a focus or a click */
+if (repo) stall = setTimeout(stalled, 15000); else wake(false);
+window.addEventListener("focus", function () { wake(false); });
+document.addEventListener("click", function () { wake(true); });
+</script>
+</body>
+</html>

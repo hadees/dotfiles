@@ -160,8 +160,50 @@ PY
   [ "$status" -eq 0 ]
 }
 
+@test "a Board pane's way back: the page returns to the sleeper once, then shows a Retry, and clears the mark on data" {
+  has 'store.get("wb-pane") === "1"'
+  has 'store.get("wb-pane-retry")'
+  has 'location.replace("/here")'
+  has 'id="retry" href="/here" hidden'
+  has 'store.set("wb-pane-retry", "")'
+}
+
+@test "the sleeper page: one file, no resource from outside, textContent only, the art marker once, a bare wake-up" {
+  local sleeper="$WB_ROOT/dot_local/share/workboard/pane.html"
+  [ -f "$sleeper" ]
+  run grep -nE 'https?:|(^|[^<*])//' "$sleeper"
+  [ "$status" -eq 1 ]
+  run grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval' "$sleeper"
+  [ "$status" -eq 1 ]
+  grep -qF textContent "$sleeper"
+  [ "$(grep -cF '<!--workboard:art-->' "$sleeper")" -eq 1 ]
+  [ "$(grep -cF 'workboard:token' "$sleeper")" -eq 0 ]
+  grep -qF '"/here/claim"' "$sleeper"
+  grep -qF 'body: "{}"' "$sleeper"
+  grep -qF '"X-Workboard": "1"' "$sleeper"
+  grep -qF 'sessionStorage.setItem' "$sleeper"
+  grep -qF '"wb-pane", "1"' "$sleeper"
+  grep -qF "Finding this tab's board" "$sleeper"
+  grep -qF 'Check iTerm2 for an approval; click to retry.' "$sleeper"
+  # no timer polls the server: the only repeating call there could be is setInterval
+  run grep -nF 'setInterval' "$sleeper"
+  [ "$status" -eq 1 ]
+}
+
+@test "the sleeper page's script is valid JavaScript" {
+  command -v node >/dev/null 2>&1 && node --version >/dev/null 2>&1 || skip "node not installed"
+  $WB_PY - "$WB_ROOT/dot_local/share/workboard/pane.html" "$BATS_TEST_TMPDIR/pane.js" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+open(sys.argv[2], "w").write(re.search(r"<script>(.*?)</script>", text, re.S).group(1))
+PY
+  run node --check "$BATS_TEST_TMPDIR/pane.js"
+  [ "$status" -eq 0 ]
+}
+
 @test "the page is not an executable, and nothing in this file wrote a __pycache__" {
   # the mode git records, not the filesystem's: WSL's drvfs marks every file executable
   [[ "$(git -C "$WB_ROOT" ls-files -s -- dot_local/share/workboard/board.html)" == 100644* ]]
+  [[ "$(git -C "$WB_ROOT" ls-files -s -- dot_local/share/workboard/pane.html)" == 100644* ]]
   wb_no_pycache
 }

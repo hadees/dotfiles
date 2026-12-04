@@ -22,8 +22,9 @@ tool deploys on macOS only** (`.chezmoiignore`).
 
 **What exists today.** The read side, tested alone and together in
 `tests/workboard-e2e.bats`, and the plug-ins `verbs`, `mcp_endpoint` and
-`service` (`workboard-verbs.md`), tested alone and in `tests/workboard-e2e-writes.bats`. Nothing has
-run live. `notice` and `pane` do not exist.
+`service` (`workboard-verbs.md`), tested alone and in `tests/workboard-e2e-writes.bats`, and `pane`,
+the server half of the Board pane (its own section below). Nothing has
+run live. `notice` does not exist.
 
 ## What a card is
 
@@ -270,6 +271,71 @@ reloads it. Needs you draws a card only through a `needs` entry and counts
 `needs.length`. The trial length is **a constant of 7 in the page**: the board has no such field, so it is wrong when `workboard.trial-days` is set
 otherwise. Seen only in headless Chrome on the fixture board: not the light
 scheme, a click or the silent states.
+
+## The Board pane: the sleeper and its wake-up
+
+`pane.py` serves what a Board pane (an iTerm2 browser peer whose fixed address is
+`http://127.0.0.1:<port>/here`) shows before it has a board, and makes iTerm2 navigate that pane
+to its own tab's repository. The helper that talks to iTerm2 is `pane_iterm.py` (not this part;
+protocol `workboard-pane/1`, the fixture `tests/fixtures/workboard/pane-bridge.json`). The page
+cannot ask for a repository and is never handed a link: **the wake-up carries no capability.**
+
+| Route | Does |
+| --- | --- |
+| `GET /here` | the sleeper page (`pane.html`), the board's own CSP, `no-store`, no referrer, no marker, nothing of the board |
+| `POST /here/claim` | needs `X-Workboard: 1`; the body is exactly `{}` (any field is 400). `202 {"state":"queued"}` starts one helper job, `202 {"state":"busy"}` does not. No other answer varies by repository or carries a URL, redirect or CORS header. `OPTIONS` stays unsupported |
+
+**The sleeper** is `claude-peer art --slot board --frame asleep --z all --truecolor`, run under a
+3 s limit (64 KiB cap), turned into escaped spans and cached 60 s, drawn again on the next request
+after that, so a changed figure shows on both surfaces without a copy. Only the art's own glyphs and
+its SGR words (reset, bold, dim, 8-bit and 24-bit colour) pass; anything else is `art-failed`, and
+the page keeps its header with one fixed sentence, never another figure. The page sets
+`sessionStorage["wb-pane"]`, posts a wake-up on a load with no label, on focus and on a click, and
+sends none while one is outstanding or on a timer. Its address's `#r=` is a bounded display label
+(set by the helper's first, harmless navigation, which is also what asks iTerm2 for its approval);
+it grants nothing and no body ever carries it.
+
+**The job**, one at a time and at least five seconds apart (`WORKBOARD_PANE_COOLDOWN`), started only
+by a valid wake-up, never at load (the CLI loads plug-ins too): the helper is
+`<runtime> -I -B pane_iterm.py` beside `pane.py`, the runtime `WORKBOARD_PANE_PYTHON` else iTerm2's
+own install (`iterm2env/versions/*` or `uv/venvs/*`, as `open-as` finds it), on private pipes,
+never downloaded or installed. In order: `resolve` (the port), the helper's `candidate` (the
+showing Board's session, its Lead and the Lead's directory); the server matches that directory to
+the longest known worktree by whole path components and needs a known repository with a profile
+(else `not-on-board` and an `abort`); `prepare` with the repository's display name only; after
+`ready`, and only then, `ctx.ask("url", {"cwd": <worktree>}, profile=<the repository's>)` with no
+ask proof, so the link is that profile's own and the repository's `workboard.<owner/repo>.view`
+decides the starting filter as it does for `workboard url`: **a repository whose view is a set or
+`all` shows that wider view in its Board pane**; `navigate` sends the link down the helper's stdin
+and nothing else sees it. The approval may take longer than the link lives (60 s), which is why the
+link is made after `ready`; the TTL is not raised. Bounds are the helper's (`WORKBOARD_PANE_SCALE`
+scales them for tests): 20 s to the candidate, 610 s to `ready`, 10 s to `done`, 620 s all told.
+A helper that ends without an event, or sends anything the protocol does not allow, is
+`protocol-error`; a missing runtime or helper file is `runtime-missing`. The child is always
+reaped, and its pipes close on a restart or re-exec, which ends it.
+
+**After a denied or unanswered approval** (`permission-denied` or `timeout` once the helper has been
+asked to prepare) the server starts no job for 10 minutes (`WORKBOARD_PANE_BACKOFF`) unless the
+request carries `X-Workboard-Retry: 1`, which only the page's click sends. That stops the page's own
+focus from popping an approval sheet every 5 s; it does not stop a local program that sends the
+header itself, which is the same-user limit this guard has everywhere (above). Do not tick
+"remember" on a denial in iTerm2: a remembered Cancel is saved too.
+
+**What it counts** (`workboard status`, the `pane:` line; also `pane_<name>` in the tally): `claims`
+(jobs started), `busy`, `resolved`, `prepared`, `paired` (iTerm2 accepted the final navigation: not
+that the page has loaded) and one counter per failure word: `not-shown`, `no-tab`, `no-answer`,
+`unsupported`, `permission-denied`, `timeout`, `stale-binding`, `bad-url`, `protocol-error` (the
+helper's) and `runtime-missing`, `not-on-board`, `link-failed`, `art-failed`, `refused` (a refused
+request). Never a payload, directory, profile, link or message.
+
+**The way back.** A Board page with no usable key returns to `/here` once (`wb-pane-retry`), then
+shows a Retry; successful data clears the mark. A keyless `/b/` with no mark is as it was. A spent
+`/enter` link is still 403 with its sentence, as text to a plain client and as a page to a browser
+(`Accept: text/html`) that carries the same way back.
+
+Tests: `tests/workboard-here.bats` (the real `board.py` and `pane.py` over the stub modules, step 0's
+stand-in behind a relay that logs the messages and puts a real directory in its candidate),
+`tests/workboard-page.bats` (both pages as text).
 
 ## Verbs and the plug-in interface
 
