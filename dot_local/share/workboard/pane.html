@@ -49,7 +49,8 @@ function wake(click) {
     .then(function (r) { return r.ok ? r.json() : { state: "refused" }; })
     .then(function (d) {
       if (d.state === "queued" || (d.state === "busy" && repo)) {
-        retryMode = false;
+        /* only a queued request lifts retry mode: after a busy answer the next click must still send the retry header */
+        if (d.state === "queued") retryMode = false;
         say(repo ? "Opening this tab's board…" : "Finding this tab's board…");
         stall = setTimeout(stalled, 15000);
       } else {

@@ -12,6 +12,8 @@ bats_require_minimum_version 1.5.0
 load helpers/workboard
 
 setup() {
+  # node is resolved to its real binary before wb_setup sandboxes HOME: an asdf shim exits 126 without it
+  NODE_REAL="$(node -p process.execPath 2>/dev/null)" || NODE_REAL=''
   wb_setup
   PAGE="$WB_ROOT/dot_local/share/workboard/board.html"
 }
@@ -199,6 +201,43 @@ open(sys.argv[2], "w").write(re.search(r"<script>(.*?)</script>", text, re.S).gr
 PY
   run node --check "$BATS_TEST_TMPDIR/pane.js"
   [ "$status" -eq 0 ]
+}
+
+@test "the sleeper page: a focus that gets busy after a stall keeps retry mode, so the next click carries X-Workboard-Retry" {
+  [ -n "$NODE_REAL" ] || skip "node not installed"
+  $WB_PY - "$WB_ROOT/dot_local/share/workboard/pane.html" "$BATS_TEST_TMPDIR/pane.js" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+open(sys.argv[2], "w").write(re.search(r"<script>(.*?)</script>", text, re.S).group(1))
+PY
+  cat > "$BATS_TEST_TMPDIR/drive.js" <<'JS'
+const vm = require("vm"), fs = require("fs");
+const timers = [], calls = [], on = {};
+const el = () => ({ textContent: "" });
+const ctx = {
+  location: { hash: "#r=fixture-repo" },
+  sessionStorage: { setItem() {} },
+  document: { getElementById: el, addEventListener: (t, f) => { on["document." + t] = f; } },
+  window: { addEventListener: (t, f) => { on["window." + t] = f; } },
+  setTimeout: (f) => timers.push(f),
+  clearTimeout() {},
+  fetch: (url, opts) => {
+    calls.push(opts.headers);
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ state: calls.length === 1 ? "busy" : "queued" }) });
+  },
+};
+const settle = () => new Promise((r) => setImmediate(r));
+(async () => {
+  vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), ctx);
+  timers[0]();                      // the 15-second wait runs out: "click to retry"
+  on["window.focus"](); await settle(); // a focus meets the server's backoff: busy
+  on["document.click"](); await settle();
+  console.log(JSON.stringify(calls));
+})();
+JS
+  run "$NODE_REAL" "$BATS_TEST_TMPDIR/drive.js" "$BATS_TEST_TMPDIR/pane.js"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[{"X-Workboard":"1"},{"X-Workboard":"1","X-Workboard-Retry":"1"}]' ]
 }
 
 @test "the page is not an executable, and nothing in this file wrote a __pycache__" {
