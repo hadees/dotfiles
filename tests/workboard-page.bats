@@ -240,6 +240,40 @@ JS
   [ "$output" = '[{"X-Workboard":"1"},{"X-Workboard":"1","X-Workboard-Retry":"1"}]' ]
 }
 
+@test "the sleeper page: with no label, a busy answer to its own queued job keeps the wait and its approval hint" {
+  [ -n "$NODE_REAL" ] || skip "node not installed"
+  $WB_PY - "$WB_ROOT/dot_local/share/workboard/pane.html" "$BATS_TEST_TMPDIR/pane.js" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+open(sys.argv[2], "w").write(re.search(r"<script>(.*?)</script>", text, re.S).group(1))
+PY
+  cat > "$BATS_TEST_TMPDIR/drive.js" <<'JS'
+const vm = require("vm"), fs = require("fs");
+const timers = [], on = {}, els = {};
+let n = 0;
+const ctx = {
+  location: { hash: "" },
+  sessionStorage: { setItem() {} },
+  document: { getElementById: (id) => (els[id] = els[id] || { textContent: "" }), addEventListener: (t, f) => { on["document." + t] = f; } },
+  window: { addEventListener: (t, f) => { on["window." + t] = f; } },
+  setTimeout: (f) => timers.push(f),
+  clearTimeout: (id) => { if (id) timers[id - 1] = null; },
+  fetch: () => { n++; return Promise.resolve({ ok: true, json: () => Promise.resolve({ state: n === 1 ? "queued" : "busy" }) }); },
+};
+const settle = () => new Promise((r) => setImmediate(r));
+(async () => {
+  vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), ctx);
+  await settle();                       // the load's wake: queued
+  on["window.focus"](); await settle(); // a focus during its own job: busy
+  timers.forEach((f) => f && f());      // every wait still armed runs out
+  console.log(els.sub.textContent);
+})();
+JS
+  run "$NODE_REAL" "$BATS_TEST_TMPDIR/drive.js" "$BATS_TEST_TMPDIR/pane.js"
+  [ "$status" -eq 0 ]
+  [ "$output" = "Check iTerm2 for an approval; click to retry." ]
+}
+
 @test "the page styles the hint line under a dead board by type, so the Retry link after it does not unstyle it" {
   grep -qF '#dead div:last-of-type' "$PAGE"
   ! grep -qF '#dead div:last-child' "$PAGE"

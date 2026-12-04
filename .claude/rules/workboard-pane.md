@@ -10,7 +10,7 @@ paths:
 
 `pane.py` serves what a Board pane (an iTerm2 browser peer whose fixed address is
 `http://127.0.0.1:<port>/here`) shows before it has a board, and makes iTerm2 navigate that pane
-to its own tab's repository. The helper that talks to iTerm2 is `pane_iterm.py` (protocol
+to its own tab's repository. The helper that talks to iTerm2 is `pane_iterm.py`, not built yet (until it is, a wake-up ends `runtime-missing`; protocol
 `workboard-pane/1`, the fixture `tests/fixtures/workboard/pane-bridge.json`). The page cannot ask
 for a repository and is never handed a link: **the wake-up carries no capability.**
 

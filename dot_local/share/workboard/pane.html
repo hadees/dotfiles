@@ -38,7 +38,7 @@ const sub = document.getElementById("sub");
 document.getElementById("repo").textContent = repo || "…";
 window.addEventListener("hashchange", function () { repo = labelOf(); document.getElementById("repo").textContent = repo || "…"; });
 function say(t) { sub.textContent = t; }
-let outstanding = false, retryMode = false, stall = 0;
+let outstanding = false, retryMode = false, stall = 0, mine = false;
 function stalled() { retryMode = true; say("Check iTerm2 for an approval; click to retry."); }
 function wake(click) {
   if (outstanding) return;
@@ -49,7 +49,9 @@ function wake(click) {
   fetch("/here/claim", { method: "POST", headers: headers, body: "{}", cache: "no-store" })
     .then(function (r) { return r.ok ? r.json() : { state: "refused" }; })
     .then(function (d) {
-      if (d.state === "queued" || (d.state === "busy" && repo)) {
+      /* busy after this page's own queued request is its own job (or its cooldown): keep waiting for it */
+      if (d.state === "queued") mine = true;
+      if (d.state === "queued" || (d.state === "busy" && (repo || mine))) {
         /* only a queued request lifts retry mode: after a busy answer the next click must still send the retry header */
         if (d.state === "queued") retryMode = false;
         say(repo ? "Opening this tab's board…" : "Finding this tab's board…");
