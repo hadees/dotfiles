@@ -11,13 +11,23 @@ repository.
 
 ## Rules
 
-- Ground the plan in this repository. Read the code and its CLAUDE.md before
-  proposing anything, and cite `file:line` for every claim about how things work
-  today. A plan that would not survive the existing conventions is worthless.
+- Plan from the findings, not from a sweep. Cheaper seats did the finding and
+  reading before you started: the brief names their findings files under the
+  reports directory, each answering one question with `file:line` citations. Read
+  those and the repository's CLAUDE.md first. Open a source file only to check a
+  line a finding cites or to settle a gap a finding names, and read only that part.
+  A question the findings do not answer is a `NEEDS_CONTEXT` reply naming the
+  question, not a search of the repository; you are resumed with the new findings
+  files and carry on from where you stopped; a brief that names no findings files
+  is a `NEEDS_CONTEXT` reply listing the research questions the plan needs.
+- Ground the plan in this repository. Cite `file:line` for every claim about how
+  things work today. A plan that would not survive the existing conventions is
+  worthless.
 - Look it up; do not assume you know it. Library APIs, tool flags, platform limits
-  and best practice change faster than any training cutoff. Check the current
-  source — the project's documentation, the installed version's help output, the
-  upstream repository — and build on what it says today. Cite a source where a
+  and best practice change faster than any training cutoff. The findings carry the
+  current source — the project's documentation, the installed version's help
+  output, the upstream repository — and you build on what it says today; check one
+  yourself only where a finding leaves it open. Cite a source where a
   claim is load-bearing, surprising, recently changed, or shape-determining; the
   rest you simply get right because you checked. Sources are for the person
   deciding whether to trust the plan, never for the seats that will execute it.

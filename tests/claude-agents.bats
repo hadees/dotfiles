@@ -306,7 +306,7 @@ shared_templates() {
 # moved into a shared fragment (sha256 of everything after the frontmatter).
 # plan-gpt's one permitted difference is the marked block below, so a change to
 # the shared body that is meant to reach both seats means updating this pin.
-FABLE_BODY_SHA256=9fd7fed31a527b164b743bf469ae569351a54843860167f4576d896bc4d3417c
+FABLE_BODY_SHA256=357e26dc8ba5022f7cbe5af0b4a4eb910fe572edc008bec81a5c14747e8e0ab7
 GPT_BLOCK_START='<!-- gpt-assumptions:start -->'
 GPT_BLOCK_END='<!-- gpt-assumptions:end -->'
 
@@ -332,6 +332,17 @@ raw_body() {
   # Remove exactly the block, flatten the way body() does, normalise only the seat name.
   [ "$(raw_body "$RENDERED/plan-gpt.md" | sed "/$GPT_BLOCK_START/,/$GPT_BLOCK_END/d" | tr '\n' ' ' | tr -s ' ')" \
     = "$(body "$RENDERED/plan-fable.md" | sed 's/plan-fable/plan-gpt/g')" ]
+}
+
+@test "both rendered planners plan from the findings files, and a gap is NEEDS_CONTEXT, not a sweep (#312)" {
+  local f b
+  for f in plan-fable plan-gpt; do
+    b="$(body "$RENDERED/$f.md" | tr '\n' ' ' | tr -s ' ')"
+    grep -qF 'Plan from the findings, not from a sweep.' <<< "$b" || { echo "$f: no findings-first rule"; false; }
+    grep -qF 'Open a source file only to check a line a finding cites' <<< "$b" || { echo "$f: no cited-line limit"; false; }
+    grep -qF 'is a `NEEDS_CONTEXT` reply naming the question, not a search of the repository' <<< "$b" || { echo "$f: no gap rule"; false; }
+    ! grep -qF 'Read the code and its CLAUDE.md before proposing anything' <<< "$b" || { echo "$f: still told to read the code first"; false; }
+  done
 }
 
 @test "both rendered planners ask what each step needs" {
