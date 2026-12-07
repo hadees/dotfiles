@@ -347,6 +347,7 @@ raw_body() {
     grep -qF "The report gives the helpers' token totals the brief states." <<< "$b" || { echo "$f: no token totals"; false; }
     ! grep -qF 'Settle the ones the repository, the installed tools or research can settle' <<< "$b" || { echo "$f: still settles gaps from the repository"; false; }
   done
+  grep -qF 'No helpers ran' "$ROOT/dot_config/claude-peer/contexts/30-plan.ctx" || { echo "30-plan.ctx no longer tells the planner no helpers ran"; false; }
 }
 
 @test "the delegation topic tells the orchestrator to name the findings files and their token totals in the planner's brief (#312)" {
