@@ -38,7 +38,7 @@
 - **A big plan is a pipeline, not one long run of one seat.** You run the
   planner's cheap research helpers first (`scout-haiku` for code sweeps, a
   Sonnet or Haiku general agent for the web and any reference sources), one
-  question each, each writing a findings file, named in its brief with its
+  question each, each reply filed as findings, named in its brief with its
   token total; it plans from those files and the refined brief, never from
   raw transcripts, and its
   report gives their token totals. Before I see the plan, a critic pass by a
