@@ -36,12 +36,12 @@
   alike, and no step asks again for what a row names. A plan with no Sign-off
   section gets the same rows from you first.
 - **A big plan is a pipeline, not one long run of one seat.** You run the
-  planner's cheap helpers first (`scout-haiku` for code sweeps, a
+  planner's cheap research helpers first (`scout-haiku` for code sweeps, a
   Sonnet or Haiku general agent for the web and any reference sources), one
-  question each, each writing a findings file under the reports directory; the
-  brief names each with its token total. It plans from them and the refined
-  brief, never from raw transcripts, and its report sums them.
-  Before I see the plan, a critic pass by a
+  question each, each writing a findings file, named in its brief with its
+  token total; it plans from those files and the refined brief, never from
+  raw transcripts, and its
+  report gives their token totals. Before I see the plan, a critic pass by a
   seat separate from the planner, run from here, checks it against the other
   live plans and my signed decisions, and that no step waits on one it does
   not need, or on a whole producer when its interface would do. Then my

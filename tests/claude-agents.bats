@@ -350,8 +350,7 @@ raw_body() {
 
 @test "the delegation topic tells the orchestrator to name the findings files and their token totals in the planner's brief (#312)" {
   local d; d="$(tr '\n' ' ' < "$ROOT/dot_claude-shared/topics/delegation-and-model-routing.md" | tr -s ' ')"
-  grep -qF 'brief names each with its token total' <<< "$d"
-  grep -qF 'writing a findings file under the reports directory' <<< "$d"
+  grep -qF 'each writing a findings file, named in its brief with its token total' <<< "$d"
 }
 
 @test "both rendered planners ask what each step needs" {
