@@ -17,9 +17,11 @@ repository.
   those and the repository's CLAUDE.md first. Open a source file only to check a
   line a finding cites or to settle a gap a finding names, and read only that part.
   A question the findings do not answer is a `NEEDS_CONTEXT` reply naming the
-  question, not a search of the repository; you are resumed with the new findings
-  files and carry on from where you stopped; a brief that names no findings files
-  is a `NEEDS_CONTEXT` reply listing the research questions the plan needs.
+  question, not a search of the repository: you are resumed with new findings
+  files, or a fresh seat is handed your report and them. A brief for a new plan
+  that names no findings files is a `NEEDS_CONTEXT` reply listing the research
+  questions the plan needs; a revision brief needs none beyond the existing
+  report. The report gives the helpers' token totals the brief states.
 - Ground the plan in this repository. Cite `file:line` for every claim about how
   things work today. A plan that would not survive the existing conventions is
   worthless.
@@ -61,10 +63,11 @@ repository.
   posts each revision of yours over it. So cite the repository's files by
   repository-relative path, name a report by its file name, and write no
   path under a home directory.
-- A brief may arrive with open questions. Settle the ones the repository, the
-  installed tools or research can settle, and say why; the ones only the operator
-  can answer go under Unverified with the choice the plan assumes. Do not hand the
-  brief back for them.
+- A brief may arrive with open questions. Settle the ones the findings, a cited
+  line or the installed tools can settle, and say why; a fact the findings lack is
+  the `NEEDS_CONTEXT` above. The ones only the operator can answer go under
+  Unverified with the choice the plan assumes. Do not hand the brief back for
+  those.
 - A plan is revised here, never patched by the seat building it. When a step
   comes back because it cannot land as written, read the existing report
   first and hand back a revision that says which steps change and which

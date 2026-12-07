@@ -306,7 +306,7 @@ shared_templates() {
 # moved into a shared fragment (sha256 of everything after the frontmatter).
 # plan-gpt's one permitted difference is the marked block below, so a change to
 # the shared body that is meant to reach both seats means updating this pin.
-FABLE_BODY_SHA256=357e26dc8ba5022f7cbe5af0b4a4eb910fe572edc008bec81a5c14747e8e0ab7
+FABLE_BODY_SHA256=5cce4a9438908f1da60d939efc2385832fdb5f34fc0a0909cc53141b56b5577c
 GPT_BLOCK_START='<!-- gpt-assumptions:start -->'
 GPT_BLOCK_END='<!-- gpt-assumptions:end -->'
 
@@ -342,6 +342,9 @@ raw_body() {
     grep -qF 'Open a source file only to check a line a finding cites' <<< "$b" || { echo "$f: no cited-line limit"; false; }
     grep -qF 'is a `NEEDS_CONTEXT` reply naming the question, not a search of the repository' <<< "$b" || { echo "$f: no gap rule"; false; }
     ! grep -qF 'Read the code and its CLAUDE.md before proposing anything' <<< "$b" || { echo "$f: still told to read the code first"; false; }
+    grep -qF 'a revision brief needs none beyond the existing report' <<< "$b" || { echo "$f: a revision would be handed back"; false; }
+    grep -qF "The report gives the helpers' token totals the brief states." <<< "$b" || { echo "$f: no token totals"; false; }
+    ! grep -qF 'Settle the ones the repository, the installed tools or research can settle' <<< "$b" || { echo "$f: still settles gaps from the repository"; false; }
   done
 }
 
