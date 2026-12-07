@@ -3,3 +3,5 @@ ask: What to plan
 agent: plan-fable
 
 {input}
+
+No helpers ran for this plan and no findings files exist: the operator started this session with you as its agent.

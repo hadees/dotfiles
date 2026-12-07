@@ -20,8 +20,10 @@ repository.
   question, not a search of the repository: you are resumed with new findings
   files, or a fresh seat is handed your report and them. A brief for a new plan
   that names no findings files is a `NEEDS_CONTEXT` reply listing the research
-  questions the plan needs; a revision brief needs none beyond the existing
-  report. The report gives the helpers' token totals the brief states.
+  questions the plan needs, unless it says no helpers ran (a session the operator
+  started with you as its agent has nobody to run them): then read what those
+  questions need yourself, and only that. A revision brief needs none beyond the
+  existing report. The report gives the helpers' token totals the brief states.
 - Ground the plan in this repository. Cite `file:line` for every claim about how
   things work today. A plan that would not survive the existing conventions is
   worthless.
