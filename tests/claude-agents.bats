@@ -306,7 +306,7 @@ shared_templates() {
 # moved into a shared fragment (sha256 of everything after the frontmatter).
 # plan-gpt's one permitted difference is the marked block below, so a change to
 # the shared body that is meant to reach both seats means updating this pin.
-FABLE_BODY_SHA256=9fd7fed31a527b164b743bf469ae569351a54843860167f4576d896bc4d3417c
+FABLE_BODY_SHA256=b4e209db3b6cd5449f62d4ce7ee51dd88d5a7be1482a2b916309abf31806ab59
 GPT_BLOCK_START='<!-- gpt-assumptions:start -->'
 GPT_BLOCK_END='<!-- gpt-assumptions:end -->'
 
@@ -332,6 +332,27 @@ raw_body() {
   # Remove exactly the block, flatten the way body() does, normalise only the seat name.
   [ "$(raw_body "$RENDERED/plan-gpt.md" | sed "/$GPT_BLOCK_START/,/$GPT_BLOCK_END/d" | tr '\n' ' ' | tr -s ' ')" \
     = "$(body "$RENDERED/plan-fable.md" | sed 's/plan-fable/plan-gpt/g')" ]
+}
+
+@test "both rendered planners plan from the findings files, and a gap is NEEDS_CONTEXT, not a sweep (#312)" {
+  local f b
+  for f in plan-fable plan-gpt; do
+    b="$(body "$RENDERED/$f.md" | tr '\n' ' ' | tr -s ' ')"
+    grep -qF 'Plan from the findings, not from a sweep.' <<< "$b" || { echo "$f: no findings-first rule"; false; }
+    grep -qF 'Open a source file only to check a line a finding cites' <<< "$b" || { echo "$f: no cited-line limit"; false; }
+    grep -qF 'is a `NEEDS_CONTEXT` reply naming the question, not a search of the repository' <<< "$b" || { echo "$f: no gap rule"; false; }
+    ! grep -qF 'Read the code and its CLAUDE.md before proposing anything' <<< "$b" || { echo "$f: still told to read the code first"; false; }
+    grep -qF 'A revision brief needs none beyond the existing report' <<< "$b" || { echo "$f: a revision would be handed back"; false; }
+    grep -qF 'unless it says no helpers ran' <<< "$b" || { echo "$f: a direct session would be handed back"; false; }
+    grep -qF "The report gives the helpers' token totals the brief states." <<< "$b" || { echo "$f: no token totals"; false; }
+    ! grep -qF 'Settle the ones the repository, the installed tools or research can settle' <<< "$b" || { echo "$f: still settles gaps from the repository"; false; }
+  done
+  grep -qF 'No helpers ran' "$ROOT/dot_config/claude-peer/contexts/30-plan.ctx" || { echo "30-plan.ctx no longer tells the planner no helpers ran"; false; }
+}
+
+@test "the delegation topic tells the orchestrator to name the findings files and their token totals in the planner's brief (#312)" {
+  local d; d="$(tr '\n' ' ' < "$ROOT/dot_claude-shared/topics/delegation-and-model-routing.md" | tr -s ' ')"
+  grep -qF 'each reply filed as findings, named in its brief with its token total' <<< "$d"
 }
 
 @test "both rendered planners ask what each step needs" {
