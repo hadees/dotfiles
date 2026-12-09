@@ -33,8 +33,9 @@ branch is not up to date with the base branch"), and exits non-zero. Never
     gh pr merge <n> --merge --delete-branch
 
 `update-branch` merges main into the head; wait for its checks to go green,
-then merge in a call of its own (the merge guard refuses `--auto` and a merge
-chained behind a checks waiter). The ruleset requires an up-to-date branch,
+then merge in a call of its own, once the checks are seen green on that head
+(an overlay that grants merges through an `autoMode.allow` entry may refuse
+`--auto` or a merge chained behind `gh pr checks --watch`). The ruleset requires an up-to-date branch,
 so each merge makes every other open pull request stale, and
 several green pull requests land one CI run (as long as its slowest job, WSL or
 macOS, about a quarter of an hour) apart.

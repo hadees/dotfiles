@@ -151,8 +151,8 @@ these run in every repo on the machine:
   `hook.pre-push.run` chain still runs.
 - **Merge** is gated on GitHub: the `main` ruleset
   (`.github/rulesets/main.json`) requires the six CI checks on a branch that
-  contains main's tip, so `gh pr merge` refuses a stale or red pull request
-  and `--auto` waits for it. The review a merge here needs is
+  contains main's tip, so `gh pr merge` refuses a stale or red pull request.
+  The review a merge here needs is
   the clean-room loop (the `cleanroom-review` skill) and
   `public-clone-advocate` on the final diff; a diff that changes text a
   session loads (this file, `.claude/rules`, `dot_claude-shared`, an agent or
