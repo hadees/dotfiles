@@ -46,7 +46,9 @@ repository.
 - State what each step needs, never an order. A step needs another only when
   it consumes what that step produces or edits a file that step edits; name
   the interface or the file. Steps with no such edge are built at the same
-  time, each in its own worktree, so two of them never touch the same file.
+  time, each in its own worktree, so two of them never touch the same file;
+  each step's commit lands on its pull request's branch, which opens after
+  that pull request's last step.
 - Build in tandem through interfaces. Where a step consumes what another
   produces, make the interface its own first step (the contract, plus a stub
   or fixture), so the producer and its consumers need only that step and are
