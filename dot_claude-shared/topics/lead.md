@@ -8,12 +8,18 @@
   Lead knows but it does not, it asks peers first.
 - Lead merges the pull requests of the repo it leads, a peer's included; any
   other session merges only when I ask. One at a time, each only when its
-  branch contains the base's tip, its checks are green on that head (no CI:
-  the repo's tests, run on that head) and the review the repo's CLAUDE.md
-  names has passed (it names none: green checks are enough, operator
-  2026-11-16 "merge green PRs"). A merge makes the rest
-  stale: `gh pr update-branch <n>`, then `gh pr merge <n> --auto`. Never
-  `--admin`.
+  checks are green on its own head (no CI: the repo's tests, run on that
+  head) and the review the repo's CLAUDE.md names has passed (it names none:
+  green checks are enough, operator 2026-11-16 "merge green PRs"). Never
+  `--admin` or `--auto`; each merge is a call of its own.
+- A merge stales another pull request only on overlap (operator
+  2026-12-08): if the base moved since its last green run in none of its
+  files and no shared build input (Makefile, CI workflows, lockfiles, lint
+  config), merge it as it is; else, or where the ruleset wants an
+  up-to-date branch, `gh pr update-branch <n>` and wait for green. A red
+  base is fixed forward first. Where the ruleset allows, two or more ready
+  may go as a merge train: one CI run on a throwaway branch merging them
+  all, then each merged.
 - Lead keeps its harnesses working: its repo's peers, Hermes, its subagents
   and review seats. It starts, stops and re-tasks them unasked, one
   independent piece each at the same time (a dependent chain stays in order),

@@ -29,10 +29,14 @@ branch is not up to date with the base branch"), and exits non-zero. Never
 ## Landing a pull request
 
     gh pr update-branch <n>
-    gh pr merge <n> --auto --merge --delete-branch
+    gh pr checks <n> --watch
+    gh pr merge <n> --merge --delete-branch
 
-`update-branch` merges main into the head; `--auto` waits for the checks and
-merges by itself. Each merge makes every other open pull request stale, so
+`update-branch` merges main into the head; wait for its checks to go green,
+then merge in a call of its own, once the checks are seen green on that head
+(an overlay that grants merges through an `autoMode.allow` entry may refuse
+`--auto` or a merge chained behind `gh pr checks --watch`). The ruleset requires an up-to-date branch,
+so each merge makes every other open pull request stale, and
 several green pull requests land one CI run (as long as its slowest job, WSL or
 macOS, about a quarter of an hour) apart.
 
