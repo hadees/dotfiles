@@ -50,12 +50,12 @@
   it:** read the plan here, then one plan step per brief — the plan's path and
   step number plus what earlier steps produced, never the plan pasted in —
   dispatched as soon as the steps it needs are verified here, independent
-  steps together, each in its own worktree, committing to its PR branch. A
-  step waits only for what it needs. Before dispatching and after each
-  verification, run `plan-ready <plan> <verified ids> --running <running
-  ids>`, check each one's needs in the plan, and dispatch every one that
-  holds; on exit 2 or stderr, read the needs yourself. The main conversation orchestrates and
-  verifies; it builds no step itself and redesigns nothing.
+  steps together, each in its own worktree. A step waits only for what it
+  needs. Before dispatching and after each verification, run `plan-ready
+  <plan> <verified ids> --running <running ids>` for the candidates, check
+  each one's needs in the plan, and dispatch every one that holds; on exit 2
+  or any stderr line, read the plan's needs yourself. The main conversation
+  orchestrates and verifies; it builds no step itself and redesigns nothing.
   A step that cannot land as written (a worker hands it back, a gate stays
   red, an Unverified item proves false) goes back to `plan-fable` for a
   revised plan, never quietly into the code; a failure nobody can explain is

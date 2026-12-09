@@ -171,7 +171,7 @@ PY
     '**Every seat reports the same way**' '**Do not change what is being researched.**' \
     '**I am never a step.**' 'Never hand me steps to run or type' 'Ask for that go once' \
     'no step asks again for what a row names' 'the steps it needs are verified here' \
-    'independent steps together' 'each in its own worktree' 'committing to its PR branch' 'A step waits only for what it needs' \
+    'independent steps together' 'each in its own worktree' 'A step waits only for what it needs' \
     'spawn every step that is ready'; do
     grep -qF -- "$p" <<< "$exp" || { echo "always loaded: no '$p'"; false; }
   done
