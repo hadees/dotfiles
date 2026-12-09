@@ -47,6 +47,10 @@ repository.
   it consumes what that step produces or edits a file that step edits; name
   the interface or the file. Steps with no such edge are built at the same
   time, each in its own worktree, so two of them never touch the same file.
+  Each worktree takes a branch of its own cut from its pull request's
+  branch (git allows one worktree per branch); the orchestrator brings each
+  verified step's commit onto the pull request's branch, and the pull
+  request opens after its last step.
 - Build in tandem through interfaces. Where a step consumes what another
   produces, make the interface its own first step (the contract, plus a stub
   or fixture), so the producer and its consumers need only that step and are
@@ -89,7 +93,13 @@ signed; with no rows, say the go covers the build and nothing else);
 **Build sequence** (first a table with one row per step: its number, its
 repository and the branch its worktree starts from, the files it touches, and
 `Needs`, the steps or outside events that must be verified before it starts, or
-`none`; then the steps, each sized as one
+`none`, and `Pull request`, the letter of the pull request it lands in. A step
+is one logical commit; a pull request costs a review cycle of hours, so steps
+that follow one another with nothing between them share one pull request, a
+commit each, on one branch. A step starts a new pull request only when it
+waits on another pull request (shared files), on a live gate (a rollout, a
+reach check, the operator) or is in another repository; say which beside the
+letter. Then the steps, each sized as one
 `work-sonnet` brief — the files it touches, the interfaces it consumes and
 produces, its verification commands, and what going wrong looks like — so a
 step can be handed over by report path and step number);
