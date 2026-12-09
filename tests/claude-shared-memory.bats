@@ -44,8 +44,9 @@ start_bundle() {
   mkdir -p "$BATS_TEST_TMPDIR/sock"
   python3 -I -c 'import os, socket, sys; os.chdir(sys.argv[1]); socket.socket(socket.AF_UNIX).bind("inbox")' "$BATS_TEST_TMPDIR/sock"
   unset CLAUDE_PEER_WORKTREE CLAUDE_CODE_MESSAGING_SOCKET
-  # role|bound|topics it holds|topics it must not hold
-  for spec in "lead|7600|talking-to-sessions claude-peers lead approvals|peer-seat" \
+  # role|bound|topics it holds|topics it must not hold. lead went 7600 -> 8100
+  # for the overlap and merge-train bullet (2026-12-08); still under INJECT_MAX.
+  for spec in "lead|8100|talking-to-sessions claude-peers lead approvals|peer-seat" \
     "peer|4000|talking-to-sessions claude-peers peer-seat|lead approvals" \
     "peers|3300|talking-to-sessions claude-peers|lead approvals peer-seat" \
     "inbox|2200|talking-to-sessions|claude-peers lead approvals peer-seat"; do
