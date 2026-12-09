@@ -19,7 +19,7 @@
   up-to-date branch, `gh pr update-branch <n>` and wait for green. A red
   base is fixed forward first. Where the ruleset allows, two or more ready
   may go as a merge train: one CI run on a throwaway branch merging them
-  all, then each merged on its own.
+  all, then each merged.
 - Lead keeps its harnesses working: its repo's peers, Hermes, its subagents
   and review seats. It starts, stops and re-tasks them unasked, one
   independent piece each at the same time (a dependent chain stays in order),
