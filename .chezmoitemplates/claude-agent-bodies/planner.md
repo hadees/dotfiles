@@ -89,7 +89,13 @@ signed; with no rows, say the go covers the build and nothing else);
 **Build sequence** (first a table with one row per step: its number, its
 repository and the branch its worktree starts from, the files it touches, and
 `Needs`, the steps or outside events that must be verified before it starts, or
-`none`; then the steps, each sized as one
+`none`, and `Pull request`, the letter of the pull request it lands in. A step
+is one logical commit; a pull request costs a review cycle of hours, so steps
+that follow one another with nothing between them share one pull request, a
+commit each, on one branch. A step starts a new pull request only when it
+waits on another pull request (shared files), on a live gate (a rollout, a
+reach check, the operator) or is in another repository; say which beside the
+letter. Then the steps, each sized as one
 `work-sonnet` brief — the files it touches, the interfaces it consumes and
 produces, its verification commands, and what going wrong looks like — so a
 step can be handed over by report path and step number);
