@@ -19,8 +19,10 @@ export const githubOwners =
   (...owners: string[]) =>
   ({ host, pathname }: { host: string; pathname: string }) => {
     if (host !== "github.com") return false;
-    const first = pathname.split("/")[1]?.toLowerCase();
-    return owners.some((o) => o.toLowerCase() === first);
+    // Org settings live under /orgs/<owner> and /organizations/<owner>.
+    const [, first, second] = pathname.toLowerCase().split("/");
+    const owner = first === "orgs" || first === "organizations" ? second : first;
+    return owners.some((o) => o.toLowerCase() === owner);
   };
 
 // Match links opened from an app, by bundle id (Slack: com.tinyspeck.slackmacgap,
