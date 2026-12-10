@@ -104,6 +104,14 @@ route() {
   [ "${lines[4]}" = "https://gitlab.com/octo-work-org/repo -> Google Chrome:Personal Profile" ]
 }
 
+@test "finicky: githubOwners() reads the owner after /orgs/ and /organizations/" {
+  route "https://github.com/organizations/octo-work-org/settings/copilot" "https://github.com/orgs/Octo-Work-Org/people" "https://github.com/orgs/someone-else/people"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "https://github.com/organizations/octo-work-org/settings/copilot -> Google Chrome:Work Profile" ]
+  [ "${lines[1]}" = "https://github.com/orgs/Octo-Work-Org/people -> Google Chrome:Work Profile" ]
+  [ "${lines[2]}" = "https://github.com/orgs/someone-else/people -> Google Chrome:Personal Profile" ]
+}
+
 @test "finicky: work rules are tried before personal rules" {
   # Both fragments claim github.com/octo-work-org; the composer orders work first.
   route "https://github.com/octo-work-org/repo"
