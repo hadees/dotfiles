@@ -12,12 +12,12 @@
   head) and the review the repo's CLAUDE.md names has passed (it names none:
   green checks are enough, operator 2026-11-16 "merge green PRs"). Never
   `--admin` or `--auto`; each merge is a call of its own.
-- A merge stales another pull request only on overlap (operator
-  2026-12-08): if the base moved since its last green run in none of its
-  files and no shared build input (Makefile, CI workflows, lockfiles, lint
-  config), merge it as it is; else, or where the ruleset wants an
-  up-to-date branch, `gh pr update-branch <n>` and wait for green. A red
-  base is fixed forward first. Where the ruleset allows, two or more ready
+- A merge stales another pull request only via a build input (operator
+  2026-12-11): if the base moved since its last green run in no Makefile,
+  CI workflow, lockfile, lint or type config, merge it as it is, shared
+  plain files too (main's push CI catches a break; without push CI they
+  count); else, or where the ruleset wants an up-to-date branch, `gh pr
+  update-branch <n>` and wait for green. A red base is fixed forward first. Where the ruleset allows, two or more ready
   may go as a merge train: one CI run on a throwaway branch merging them
   all, then each merged.
 - Lead keeps its harnesses working: its repo's peers, Hermes, its subagents
