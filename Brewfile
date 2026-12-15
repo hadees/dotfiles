@@ -209,6 +209,7 @@ cask 'ngrok'
 cask 'obsidian' # Knowledge base on top of a local folder of Markdown files
 cask 'openaudible' # Audible audiobook manager and converter
 cask 'openscad@snapshot' # Programmable solid 3D CAD modeller (development snapshot build)
+cask 'openusage' # Menu bar tracker for AI coding tool usage (Claude Code, Codex, Cursor, Copilot)
 cask 'opera'
 cask 'plex' # Plex media player
 cask 'postico'
@@ -236,6 +237,7 @@ cask 'vagrant'
 cask 'virtualbox'
 cask 'visual-studio-code'
 cask 'vlc'
+cask 'vorssaint' # Menu bar toolkit: keep-awake, system monitor and per-app volume mixer
 cask 'hadees/tap/xpra' # Screen and application forwarding for remote X11 apps; installs the xpra command
 cask 'xquartz'
 cask 'xscreensaver'
