@@ -1,0 +1,88 @@
+#!/bin/zsh -f
+# gh-pin-token: which GitHub account a gh invocation belongs to, from the
+# `credential.<url>.username` pins in git config, and that account's token.
+# The one implementation behind gh() in ~/.functions and the claude-gh shim, so
+# a script and the shell can never disagree. It is a small script on purpose:
+# the shim runs on every gh call a Claude Code session's scripts make, and
+# sourcing ~/.functions for that costs hundreds of milliseconds.
+#
+#   gh-pin-token token <gh arguments...>   prints the token; exit 0
+#                                          exit 1: no pin applies, nothing printed
+#                                          exit 2: pinned, but no stored token (warns on stderr)
+#   gh-pin-token pinned <owner>            prints the account; exit 0 when pinned, else 1
+#
+# An owner named in the arguments outranks the cwd's origin remote (see the
+# comment above gh() in dot_functions for why). No account or org names live
+# here: the pins are machine-local git config an overlay supplies.
+# CLAUDE_GH_REAL, when the shim sets it, names the gh binary for the token
+# lookup, so that call skips the shim; otherwise `gh` on PATH is used.
+
+typeset -A owners
+local key val owner acct arg seg slug url tok skip=0
+# One git call reads the pins and the origin remote. Unscoped `git config` is
+# required: --global does not traverse the include that defines the pins.
+while IFS=' ' read -r key val; do
+	if [[ $key == remote.origin.url ]]; then
+		url=$val
+		continue
+	fi
+	owner=${key#credential.https://github.com/}
+	owner=${owner%.username}
+	[[ -n $owner && -n $val ]] && owners[$owner]=$val
+done < <(command git config --get-regexp '^(credential\.https://github\.com/.*\.username|remote\.origin\.url)$' 2>/dev/null)
+
+if [[ $1 == pinned ]]; then
+	[[ -n ${owners[$2]-} ]] && { print -r -- ${owners[$2]}; exit 0 }
+	exit 1
+fi
+[[ $1 == token ]] || { print -ru2 -- 'usage: gh-pin-token token <gh args>... | pinned <owner>'; exit 64 }
+shift
+(( $#owners )) || exit 1
+
+# Every slash- and colon-delimited segment of every target-shaped argument is a
+# candidate, so `<org>`, `<org>/<repo>`, `orgs/<org>`, `<host>:<org>/<repo>` and
+# full URLs all match. First hit wins. Local paths are skipped so a file
+# argument that happens to contain a pinned owner's name cannot hijack the
+# account. So is free text: an argument containing whitespace and the value of
+# --title, --body, --label and --search, as `--opt value` or `--opt=value`.
+# Short options are not skipped: one letter means different things under
+# different subcommands (-R carries a target). A bare leading slash is not
+# skipped: `gh api /repos/<owner>/<repo>` is a documented endpoint form.
+for arg in "$@"; do
+	(( skip )) && { skip=0; continue }
+	[[ $arg == (--title|--body|--label|--search) ]] && { skip=1; continue }
+	[[ $arg == (--title|--body|--label|--search)=* || $arg == *[[:space:]]* ]] && continue
+	[[ $arg == (.|..)/* || -e $arg ]] && continue
+	for seg in ${(s./.)${${arg%.git}//:/\/}}; do
+		if [[ -n ${owners[${(L)seg}]-} ]]; then
+			acct=${owners[${(L)seg}]}
+			break 2
+		fi
+	done
+done
+
+# Otherwise the cwd's origin owner, parsed positionally from ssh, scp-alias or
+# https URL shapes and lowercased, so a repo named after a pinned owner can
+# never hijack the lookup. (git_origin_slug and gh_account_for_cwd in
+# dot_functions do the same for the shell's other callers; a test keeps the
+# two agreeing.)
+if [[ -z $acct ]]; then
+	url=${url%/}
+	url=${url%.git}
+	case $url in
+		(*://*) slug=${url#*://*/};;
+		(*:*) slug=${url#*:};;
+	esac
+	slug=${(L)slug}
+	[[ $slug == */* ]] && acct=${owners[${slug%%/*}]-}
+fi
+[[ -n $acct ]] || exit 1
+
+tok="$(${CLAUDE_GH_REAL:-gh} auth token --user "$acct" 2>/dev/null)"
+if [[ -z $tok ]]; then
+	# Running on silently would use whichever account happens to be active,
+	# the wrong-account failure the pins exist to prevent.
+	print -ru2 -- "gh: no token for pinned account '$acct'; running as the active account"
+	exit 2
+fi
+print -r -- $tok

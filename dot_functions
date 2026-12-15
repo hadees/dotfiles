@@ -3061,17 +3061,20 @@ function gh_public_text() {
 # a one-line gitconfig change; this function needs no edit. A machine with no
 # such pins gets plain `gh` behaviour.
 #
-# An explicit org/owner in the arguments outranks the cwd's origin remote:
-# org-scoped commands (`gh repo list <org>`, `gh api orgs/<org>`) name their
-# target, and the repo you happen to be standing in says nothing about it.
-# Without this, `gh repo list <work-org>` run from a personal repo queries as
-# the personal account — not an org member, so it silently sees only public
-# repos.
+# The pin lookup and the token pick are ~/.local/libexec/gh-pin/gh-pin-token,
+# which the claude-gh shim (claude-gh.md) calls too, so a script in a session
+# and this function can never disagree. It prefers an explicit org/owner in
+# the arguments to the cwd's origin remote: org-scoped commands (`gh repo list
+# <org>`, `gh api orgs/<org>`) name their target, and the repo you happen to be
+# standing in says nothing about it. Without this, `gh repo list <work-org>`
+# run from a personal repo queries as the personal account — not an org
+# member, so it silently sees only public repos. What stays here is the
+# session's guards and `gh dash`.
 function gh() {
 	emulate -L zsh;
 	[[ $1 == auth ]] && { command gh "$@"; return; };
-	local -A gh_owners;
-	local key val owner acct arg seg dash_repo dash_host;
+	local pin=$HOME/.local/libexec/gh-pin/gh-pin-token;
+	local tok dash_repo dash_host;
 
 	# `gh dash` (the gh-dash extension) finds its repo through go-gh, which
 	# skips an origin whose host is an ssh alias rather than github.com and
@@ -3091,15 +3094,7 @@ function gh() {
 		fi;
 	fi;
 
-	# Unscoped `git config` is required here: --global does not traverse the
-	# include that defines these pins, so it returns nothing.
-	while IFS=' ' read -r key val; do
-		owner=${key#credential.https://github.com/};
-		owner=${owner%.username};
-		[[ -n $owner && -n $val ]] && gh_owners[$owner]=$val;
-	done < <(command git config --get-regexp \
-		'^credential\.https://github\.com/.*\.username' 2>/dev/null);
-	(( ${#gh_owners} )) || { command gh "$@"; return; };
+	[[ -x $pin ]] || { command gh "$@"; return; };
 
 	# A session's create in a pinned owner's repository meets the private-details
 	# check (issues, pull requests and discussions) and the stamp guard (issues,
@@ -3111,7 +3106,7 @@ function gh() {
 		local gh_target gh_owner gh_asked=0 gh_status=0 gh_public_status=0 gh_how='' gh_title='' gh_body='';
 		gh_target="$(gh_issue_target "$@")";
 		gh_owner=${gh_target%%/*};
-		if [[ -n $gh_target && -n ${gh_owners[$gh_owner]} ]]; then
+		if [[ -n $gh_target ]] && "$pin" pinned "$gh_owner" >/dev/null; then
 			[[ $2 == (create|new) && ( $1 != discussion || $2 == create ) ]] && { gh_private_check "$gh_target" || gh_asked=1; };
 			[[ $1 == issue && $2 == (create|new) ]] && { gh_issue_stamp "$gh_owner" "$@" || gh_status=64; };
 			gh_public_text "$gh_target" "$@" || (( gh_status )) || gh_status=$gh_public_status;
@@ -3124,45 +3119,7 @@ function gh() {
 		fi;
 	fi;
 
-	# Every `/`- and `:`-delimited segment of every target-shaped argument is
-	# a candidate, so `<org>`, `<org>/<repo>`, `orgs/<org>`, `<host>:<org>/<repo>`
-	# and full URLs all match. First hit wins. Local paths are skipped so a
-	# file argument that happens to contain a pinned owner's name (e.g.
-	# `gh gist create ./notes/<org>.md`) cannot hijack the account. So is free
-	# text: an argument containing whitespace (a target never does; a title or
-	# body does) and the value of --title, --body, --label and --search, as
-	# `--opt value` or `--opt=value`. Short options are not skipped: one letter
-	# means different things under different subcommands (-R carries a target).
-	local skip=0;
-	for arg in "$@"; do
-		(( skip )) && { skip=0; continue; };
-		[[ $arg == (--title|--body|--label|--search) ]] && { skip=1; continue; };
-		[[ $arg == (--title|--body|--label|--search)=* || $arg == *[[:space:]]* ]] && continue;
-		# Skip filesystem-path arguments only: ./ or ../ relative forms and
-		# anything that actually exists. A bare leading / must NOT be
-		# skipped — `gh api /repos/<owner>/<repo>` is a documented endpoint
-		# form and its owner segment has to outrank the cwd.
-		[[ $arg == (.|..)/* || -e $arg ]] && continue;
-		for seg in ${(s./.)${${arg%.git}//:/\/}}; do
-			if [[ -n ${gh_owners[${(L)seg}]} ]]; then
-				acct=${gh_owners[${(L)seg}]};
-				break 2;
-			fi;
-		done;
-	done;
-
-	[[ -n $acct ]] || acct="$(gh_account_for_cwd)";
-
-	[[ -n $acct ]] || { command gh "$@"; return; };
-	local tok;
-	tok="$(command gh auth token --user "$acct" 2>/dev/null)";
-	if [[ -z $tok ]]; then
-		# Running on silently would use whichever account happens to be
-		# active — the exact wrong-account failure the pins exist to prevent.
-		print -ru2 -- "gh: no token for pinned account '$acct'; running as the active account";
-		command gh "$@";
-		return;
-	fi;
+	tok="$("$pin" token "$@")" || { command gh "$@"; return; };
 	GH_TOKEN="$tok" command gh "$@";
 }
 

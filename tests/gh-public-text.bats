@@ -9,6 +9,10 @@
 setup() {
   export HOME="$BATS_TEST_TMPDIR/home"
   mkdir -p "$HOME"
+  # The pin helper gh() calls, deployed where gh() looks for it.
+  mkdir -p "$HOME/.local/libexec/gh-pin"
+  cp "$BATS_TEST_DIRNAME/../dot_local/libexec/gh-pin/executable_gh-pin-token" "$HOME/.local/libexec/gh-pin/gh-pin-token"
+  chmod +x "$HOME/.local/libexec/gh-pin/gh-pin-token"
   export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig"
   export GIT_CONFIG_SYSTEM=/dev/null
   export GIT_CONFIG_NOSYSTEM=1

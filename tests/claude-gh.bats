@@ -2,10 +2,10 @@
 
 # The claude-gh shim (dot_local/libexec/claude-gh/) is a `gh` that claude()
 # puts first on a session's PATH, so a script gets the account gh() picks from
-# the credential pins. The real dot_functions is deployed to a fake HOME, the
-# shim first on PATH ahead of a stub gh that records every call; all pins are
-# fixtures (see CLAUDE.md). The PATH entry itself is tested in
-# tests/claude-profiles.bats.
+# the credential pins. The shim and the pin helper it shares with gh() are
+# deployed to a fake HOME, the shim first on PATH ahead of a stub gh that
+# records every call; all pins are fixtures (see CLAUDE.md). The PATH entry
+# itself is tested in tests/claude-profiles.bats.
 
 bats_require_minimum_version 1.5.0
 
@@ -19,8 +19,9 @@ setup() {
   SHIMDIR="$HOME/.local/libexec/claude-gh"
   mkdir -p "$SHIMDIR" "$BATS_TEST_TMPDIR/bin"
   cp "$BATS_TEST_DIRNAME/../dot_local/libexec/claude-gh/executable_gh" "$SHIMDIR/gh"
-  cp "$BATS_TEST_DIRNAME/../dot_functions" "$HOME/.functions"
-  chmod +x "$SHIMDIR/gh"
+  mkdir -p "$HOME/.local/libexec/gh-pin"
+  cp "$BATS_TEST_DIRNAME/../dot_local/libexec/gh-pin/executable_gh-pin-token" "$HOME/.local/libexec/gh-pin/gh-pin-token"
+  chmod +x "$SHIMDIR/gh" "$HOME/.local/libexec/gh-pin/gh-pin-token"
 
   git config --file "$GIT_CONFIG_GLOBAL" credential.https://github.com/octo-work-org.username work-acct
   git config --file "$GIT_CONFIG_GLOBAL" credential.https://github.com/octo-personal.username personal-acct
@@ -83,8 +84,8 @@ make_repo() {
   [ "$output" = "GH_TOKEN=UNSET args: pr list" ]
 }
 
-@test "claude-gh: no readable ~/.functions passes straight through" {
-  rm "$HOME/.functions"
+@test "claude-gh: no pin helper passes straight through" {
+  rm "$HOME/.local/libexec/gh-pin/gh-pin-token"
   repo=$(make_repo 'git@github.com:octo-work-org/some-repo.git')
   cd "$repo"
   run gh pr list
@@ -109,7 +110,7 @@ make_repo() {
   [ "$output" = "GH_TOKEN=UNSET args: auth status" ]
 }
 
-@test "claude-gh: CLAUDECODE set still runs none of gh()'s session guards" {
+@test "claude-gh: CLAUDECODE set runs none of gh()'s session guards (the shim never calls gh())" {
   repo=$(make_repo 'git@github.com:octo-work-org/some-repo.git')
   cd "$repo"
   # In a pinned owner's repo, gh() with CLAUDECODE would ask `gh api` for the
@@ -137,4 +138,32 @@ make_repo() {
   run -127 --separate-stderr env PATH="$SHIMDIR:/usr/bin:/bin" "$SHIMDIR/gh" pr list
   [ "$output" = "" ]
   [ "$stderr" = "claude-gh: no gh on PATH" ]
+}
+
+@test "claude-gh: the pin helper agrees with gh_account_for_cwd on every origin shape" {
+  for url in 'git@github.com:octo-work-org/r.git' 'https://github.com/Octo-Personal/R' 'ssh://git@github.com/octo-work-org/r.git' \
+    'github-alias:octo-personal/r.git' 'git@github.com:somebody-else/r.git' '/some/local/path'; do
+    repo=$(make_repo "$url")
+    cd "$repo"
+    want=$(zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; gh_account_for_cwd" || true)
+    got=$("$HOME/.local/libexec/gh-pin/gh-pin-token" token pr list || true)
+    [ "$got" = "${want:+tok-$want}" ] || { echo "$url: shim '$got', gh_account_for_cwd '$want'"; false; }
+    rm -rf "$repo"
+  done
+}
+
+@test "claude-gh: per-call overhead stays far below sourcing ~/.functions (0.7 s)" {
+  [ -n "${EPOCHREALTIME-}" ] || skip "needs bash 5's EPOCHREALTIME"
+  repo=$(make_repo 'git@github.com:octo-work-org/some-repo.git')
+  cd "$repo"
+  start=$EPOCHREALTIME
+  for _ in 1 2 3 4 5 6 7 8 9 10; do "$BATS_TEST_TMPDIR/bin/gh" pr list >/dev/null; done
+  plain=$EPOCHREALTIME
+  for _ in 1 2 3 4 5 6 7 8 9 10; do gh pr list >/dev/null; done
+  shim=$EPOCHREALTIME
+  # Milliseconds per call added by the shim; about 30 on a laptop, so the
+  # bound is loose enough for a loaded CI runner and still catches a source.
+  over=$(awk -v a="$start" -v b="$plain" -v c="$shim" 'BEGIN { printf "%d", ((c - b) - (b - a)) / 10 * 1000 }')
+  echo "overhead ${over} ms per call"
+  [ "$over" -lt 250 ]
 }
