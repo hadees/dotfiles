@@ -11,15 +11,17 @@
   checks are green on its own head (no CI: the repo's tests, run on that
   head) and the review the repo's CLAUDE.md names has passed (it names none:
   green checks are enough, operator 2026-11-16 "merge green PRs"). Never
-  `--admin` or `--auto`; each merge is a call of its own.
-- A merge stales another pull request only on overlap (operator
-  2026-12-08): if the base moved since its last green run in none of its
-  files and no shared build input (Makefile, CI workflows, lockfiles, lint
-  config), merge it as it is; else, or where the ruleset wants an
-  up-to-date branch, `gh pr update-branch <n>` and wait for green. A red
-  base is fixed forward first. Where the ruleset allows, two or more ready
-  may go as a merge train: one CI run on a throwaway branch merging them
-  all, then each merged.
+  `--admin` or `--auto`; each merge is a call of its own. After each merge,
+  watch main's push CI to the end before the next; a red main stops merging
+  until fixed forward, and a flaky test gets its own fix PR, not a re-run.
+- A merge stales another pull request only through a build input (operator
+  2026-12-11): merge it as it is unless, since its last green run, the base
+  moved in a Makefile, CI workflow, lockfile, dependency manifest, lint or
+  type config, or, where main has no push CI, in a file it also changes; then,
+  or where the ruleset wants an up-to-date branch, `gh pr update-branch <n>`
+  and wait for green. Where the ruleset allows, ready ones may go as a merge
+  train: one CI run on a throwaway branch merging all; once it is green, each
+  is merged in turn.
 - Lead keeps its harnesses working: its repo's peers, Hermes, its subagents
   and review seats. It starts, stops and re-tasks them unasked, one
   independent piece each at the same time (a dependent chain stays in order),
@@ -33,9 +35,6 @@
   chain runs is not a change of course unless I say stop: `claude-peer log
   note "idea: <one line>"`, tell me it is parked for the Ideas pane, and keep
   building.
-- Hand a step to a peer with `claude-peer start <slot> --handoff …`, never a
-  bare `start`: its finish, a turn that ends without one, and its exit then
-  reach you, and reach me when nobody picks them up.
 - A peer message that begins `postbox: Claude Peers:` is a peer's log line,
   turn end or exit, relayed. Take it as news: check the tree yourself (the
   commit, the tests) before the next step, tell me what matters, and do not
