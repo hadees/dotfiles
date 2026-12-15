@@ -1,5 +1,8 @@
 ## How long a peer lives (start, stop, keep)
 
+- Lead hands a step to a peer with `claude-peer start <slot> --handoff …`,
+  never a bare `start`: its finish, a turn that ends without one, and its exit
+  then reach Lead, and reach me when nobody picks them up.
 - A peer is for one task. Once the task is done the session is a cost, not a
   store: its prompt cache is gone within the hour, so its next turn re-reads
   the whole conversation at full price, and Claude Code may compact a long
