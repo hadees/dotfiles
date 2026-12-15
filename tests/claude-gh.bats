@@ -14,7 +14,7 @@ setup() {
   export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig"
   export GIT_CONFIG_SYSTEM=/dev/null
   export GIT_CONFIG_NOSYSTEM=1
-  unset GH_PIN_HELPER GH_TOKEN GH_REPO GH_ISSUE_STAMP GH_PRIVATE_CHECK GH_STUB_EXIT CLAUDE_CODE_SESSION_ID
+  unset GH_PIN_HELPER GH_TOKEN GITHUB_TOKEN GH_PIN_CHECKED GH_REPO GH_ISSUE_STAMP GH_PRIVATE_CHECK GH_STUB_EXIT CLAUDE_CODE_SESSION_ID
   export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
   SHIMDIR="$HOME/.local/libexec/claude-gh"
   mkdir -p "$SHIMDIR" "$BATS_TEST_TMPDIR/bin"
@@ -141,8 +141,9 @@ make_repo() {
   [ "$stderr" = "claude-gh: no gh on PATH" ]
 }
 
-# git_origin_slug in dot_functions is `gh-pin-token slug`; the shell contract
-# (callers: claude(), the doctors, wrangler, tailnet) is tested through it.
+# git_origin_slug in dot_functions and `gh-pin-token slug` parse the same way;
+# the shell contract (callers: claude(), the doctors, wrangler, tailnet) is
+# tested through the function, and the first test checks the script agrees.
 slug_of() {
   run zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; cd '$1'; git_origin_slug \"\${@:2}\"" zsh "$@"
 }
@@ -153,6 +154,8 @@ slug_of() {
     slug_of "$(make_repo "$url")"
     [ "$status" -eq 0 ]
     [ "$output" = "octo-work-org/r" ] || { echo "$url -> $output"; false; }
+    run "$HOME/.local/libexec/gh-pin/gh-pin-token" slug "$url"
+    [ "$output" = "octo-work-org/r" ] || { echo "gh-pin-token: $url -> $output"; false; }
   done
 }
 
@@ -174,17 +177,29 @@ slug_of() {
   [ "$status" -eq 1 ]
 }
 
-@test "git_origin_slug: without the helper it says so on stderr, and defined_trace names it" {
+@test "without the helper: git_origin_slug still parses, gh() says so, defined_trace names it" {
   rm "$HOME/.local/libexec/gh-pin/gh-pin-token"
+  unset GH_PIN_HELPER
   repo=$(make_repo 'git@github.com:octo-work-org/r.git')
-  run -1 --separate-stderr zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; cd '$repo'; git_origin_slug"
-  [ -z "$output" ]
-  [[ "$stderr" == "git_origin_slug: "*"gh-pin-token is not deployed; run dotfiles" ]]
-  run zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; defined_trace git_origin_slug"
-  [[ "$output" == "MISSING gh-pin-token — "*"is not deployed"* ]]
+  run zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; cd '$repo'; git_origin_slug"
+  [ "$status" -eq 0 ]
+  [ "$output" = "octo-work-org/r" ]
+  run --separate-stderr zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; cd '$repo'; gh pr list"
+  [[ "$stderr" == "gh: "*"gh-pin-token is not deployed, so no account is pinned; run dotfiles" ]]
+  run zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; defined_trace gh_account_for_cwd gh_issue_target"
+  [[ "$output" == "MISSING gh-pin-token — "*"so gh pins no account"* ]]
 }
 
-@test "claude-gh: per-call overhead stays far below sourcing ~/.functions (0.7 s)" {
+@test "claude-gh: an explicit GITHUB_TOKEN, or GH_PIN_CHECKED from gh(), passes straight through" {
+  repo=$(make_repo 'git@github.com:octo-work-org/some-repo.git')
+  cd "$repo"
+  GITHUB_TOKEN=theirs run gh pr list
+  [ "$output" = "GH_TOKEN=UNSET args: pr list" ]
+  GH_PIN_CHECKED=1 run gh pr list
+  [ "$output" = "GH_TOKEN=UNSET args: pr list" ]
+}
+
+@test "claude-gh: per-call overhead stays far below sourcing ~/.functions" {
   [ -n "${EPOCHREALTIME-}" ] || skip "needs bash 5's EPOCHREALTIME"
   repo=$(make_repo 'git@github.com:octo-work-org/some-repo.git')
   cd "$repo"

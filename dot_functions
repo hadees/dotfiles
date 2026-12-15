@@ -297,17 +297,23 @@ function gh_account_for_cwd() {
 # supported remote shape and says nothing about the real host, so routing is by
 # owner name. With an argument, the slug of that URL instead of the origin's
 # (git-doctor traces a rewritten or push URL, whose owner can be another).
-# The parse is `gh-pin-token slug`, the script the gh() wrapper and the
-# claude-gh shim use for the same repo, so all three agree (claude-gh.md);
-# GH_PIN_HELPER names another copy of it (the tests'). Without the script it
-# says so on stderr and returns 1, and the doctors' `defined:` line names it.
+# gh-pin-token parses an origin the same way for gh() and the claude-gh shim;
+# tests/claude-gh.bats checks the two agree on every origin shape. This copy
+# stays inline so routing never depends on that script being deployed.
 function git_origin_slug() {
-	local pin=${GH_PIN_HELPER:-$HOME/.local/libexec/gh-pin/gh-pin-token};
-	if [[ ! -x $pin ]]; then
-		print -ru2 -- "git_origin_slug: ${pin/#$HOME/~} is not deployed; run dotfiles";
-		return 1;
-	fi;
-	"$pin" slug "$@";
+	local url=${1-} slug;
+	[[ -n $url ]] || url="$(command git config --get remote.origin.url 2>/dev/null)";
+	[[ -n $url ]] || return 1;
+	url=${url%/};
+	url=${url%.git};
+	case $url in
+		(*://*) slug=${url#*://*/};;  # https://host/owner/repo
+		(*:*)   slug=${url#*:};;      # [user@]host:owner/repo (ssh, incl. aliases)
+		(*)     return 1;;            # local path or something else — no owner
+	esac;
+	slug=${(L)slug};
+	[[ $slug == */* ]] || return 1;
+	print -r -- "$slug";
 }
 
 # For the doctors: are the helper functions a wrapper (and the doctor itself)
@@ -332,10 +338,10 @@ function defined_trace() {
 		print -r -- "MISSING ${missing[*]} — a shell snapshot or partial source dropped them; source ~/.functions again";
 		return 0;
 	fi;
-	# git_origin_slug is a call to this script: without it every account reads
-	# as "no pin matched", the confident wrong answer this line exists to stop.
-	if [[ ${*} == *git_origin_slug* && ! -x $pin ]]; then
-		print -r -- "MISSING gh-pin-token — ${pin/#$HOME/~} is not deployed, so no origin resolves; run dotfiles";
+	# gh() picks its account through this script: without it gh runs as the
+	# active login, the confident wrong answer this line exists to stop.
+	if [[ ${*} == *gh_issue_target* && ! -x $pin ]]; then
+		print -r -- "MISSING gh-pin-token — ${pin/#$HOME/~} is not deployed, so gh pins no account; run dotfiles";
 		return 0;
 	fi;
 	print -r -- "ok ($# helpers)";
@@ -3097,7 +3103,11 @@ function gh() {
 		fi;
 	fi;
 
-	[[ -x $pin ]] || { command gh "$@"; return; };
+	if [[ ! -x $pin ]]; then
+		print -ru2 -- "gh: ${pin/#$HOME/~} is not deployed, so no account is pinned; run dotfiles";
+		command gh "$@";
+		return;
+	fi;
 
 	# A session's create in a pinned owner's repository meets the private-details
 	# check (issues, pull requests and discussions) and the stamp guard (issues,
@@ -3122,7 +3132,8 @@ function gh() {
 		fi;
 	fi;
 
-	tok="$("$pin" token "$@")" || { command gh "$@"; return; };
+	# GH_PIN_CHECKED: the claude-gh shim, if it is the gh found, skips a second lookup.
+	tok="$("$pin" token "$@")" || { GH_PIN_CHECKED=1 command gh "$@"; return; };
 	GH_TOKEN="$tok" command gh "$@";
 }
 

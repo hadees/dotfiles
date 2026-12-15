@@ -30,9 +30,11 @@ session's processes get it. The shim is zsh:
 
 - It finds the real gh: the first `gh` on `PATH` that is not the shim, by `-ef`.
   None: `claude-gh: no gh on PATH`, exit 127.
-- With `GH_TOKEN` set, `gh auth ...`, or no helper deployed, it `exec`s the real
-  gh with arguments, stdin and cwd untouched. An explicit `GH_TOKEN` wins here,
-  unlike in `gh()`, which replaces it where a pin matches.
+- With `GH_TOKEN` or `GITHUB_TOKEN` set, `GH_PIN_CHECKED` set (by `gh()`, whose
+  own lookup found no token, so the lookup and its warning run once), `gh
+  auth ...`, or no helper deployed, it `exec`s the real gh with arguments,
+  stdin and cwd untouched. An explicit token wins here, unlike in `gh()`,
+  which replaces it where a pin matches.
 - Otherwise it asks the helper (with `CLAUDE_GH_REAL` set to the real gh, so
   the helper's `auth token` call never comes back through the shim), exports
   the token it prints and `exec`s the real gh. No pin, or no token: the real gh
@@ -44,13 +46,12 @@ session's processes get it. The shim is zsh:
 the guard behaviour it had before the shim. Those guards stay on `gh` typed in
 the session's shell. `gh dash`'s `GH_REPO` hint is `gh()`'s too.
 
-**`git_origin_slug` is `gh-pin-token slug`.** `dot_functions` keeps the name and
-contract (lowercase `owner/repo` of the origin, or of an argument URL; exit 1
-for a local path or no origin), so `gh_account_for_cwd`, `claude()` and the
-doctors are unchanged, and the token path reads the origin through the same
-code. Without the script `git_origin_slug` says so on stderr and returns 1, and
-the doctors' `defined:` line reads `MISSING gh-pin-token`. `GH_PIN_HELPER`
-names another copy of the script for `git_origin_slug`, `gh()` and the shim;
+**`git_origin_slug` stays inline in `dot_functions`**, so `claude()`'s profile
+pin and the doctors never depend on the script being deployed; the script
+parses an origin the same way, and `tests/claude-gh.bats` checks both on every
+origin shape. Without the script `gh()` warns on stderr and runs as the active
+login, and `gh-doctor`'s `defined:` line reads `MISSING gh-pin-token`.
+`GH_PIN_HELPER` names another copy of the script for `gh()` and the shim;
 `tests/setup_suite.bash` sets it to the tracked source, because the tests fake
 `HOME`.
 
