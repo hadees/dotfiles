@@ -218,6 +218,8 @@ that plants a healthy stub proxy; `tests/claude-proxy.bats` meets the lines.
 
 **The same block puts a `node` wrapper first on `PATH` when `asdf` exists**, so hooks skip a missing pin: `claude-plugin-node.md`.
 
+**It also puts a `gh` shim first on `PATH` when the shim is deployed**, so a session's scripts get the repo's account: `claude-gh.md`.
+
 **Each profile must be logged in once** with `claude auth login`; credentials
 live in the macOS Keychain and cannot be copied between profiles — verified,
 copying `.claude.json` does not carry a session.

@@ -1,0 +1,25 @@
+#!/usr/bin/env -S zsh -f
+# claude-gh: a `gh` that claude() puts first on the PATH of every Claude Code
+# session, so a script, hook or subprocess (which never sees the gh() shell
+# function) still gets the account the repo owner's credential pin names.
+#
+# The account logic is gh-pin-token, a port of gh()'s own lookup; this script
+# only execs the real gh with the token it prints. The session-only guards of
+# gh() (issue stamp, private-details, public-text) are deliberately not
+# applied: a script keeps the guard behaviour it had. An explicit GH_TOKEN or
+# GITHUB_TOKEN, a call from gh() that already looked (GH_PIN_CHECKED),
+# `gh auth`, no helper, or no pin passes straight through to the real gh.
+
+self=$0:A
+real=
+for d in $path; do
+	[[ -f $d/gh && -x $d/gh && ! $d/gh -ef $self ]] && { real=$d/gh; break; }
+done
+[[ -n $real ]] || { print -ru2 -- 'claude-gh: no gh on PATH'; exit 127; }
+
+pin=$HOME/.local/libexec/gh-pin/gh-pin-token
+if [[ -z ${GH_TOKEN-}${GITHUB_TOKEN-}${GH_PIN_CHECKED-} && $1 != auth && -x $pin ]]; then
+	# The helper runs the real gh for its token lookup, never this script.
+	tok=$(CLAUDE_GH_REAL=$real $pin token "$@") && export GH_TOKEN=$tok
+fi
+exec $real "$@"

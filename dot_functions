@@ -297,6 +297,9 @@ function gh_account_for_cwd() {
 # supported remote shape and says nothing about the real host, so routing is by
 # owner name. With an argument, the slug of that URL instead of the origin's
 # (git-doctor traces a rewritten or push URL, whose owner can be another).
+# gh-pin-token parses an origin the same way for the claude-gh shim;
+# tests/claude-gh.bats checks the two agree on every origin shape. Nothing in
+# this file calls that script, so routing never depends on it being deployed.
 function git_origin_slug() {
 	local url=${1-} slug;
 	[[ -n $url ]] || url="$(command git config --get remote.origin.url 2>/dev/null)";
@@ -617,6 +620,13 @@ function claude() {
 		# there anyway. Only with asdf, so any other PATH is left untouched.
 		if (( $+commands[asdf] )) && [[ -x $HOME/.local/libexec/claude-plugin-node/node ]]; then
 			path=("$HOME/.local/libexec/claude-plugin-node" ${path:#"$HOME/.local/libexec/claude-plugin-node"});
+		fi;
+		# A script, hook or subprocess of the session never sees the gh() shell
+		# function, so it runs gh as whichever login is active. A gh
+		# first on PATH gives it the pinned login (claude-gh.md); only this
+		# session's processes get it.
+		if [[ -x $HOME/.local/libexec/claude-gh/gh ]]; then
+			path=("$HOME/.local/libexec/claude-gh" ${path:#"$HOME/.local/libexec/claude-gh"});
 		fi;
 		exec command claude "$@";
 	)
@@ -3060,6 +3070,13 @@ function gh_public_text() {
 # Without this, `gh repo list <work-org>` run from a personal repo queries as
 # the personal account — not an org member, so it silently sees only public
 # repos.
+#
+# The claude-gh shim's helper (gh-pin-token, claude-gh.md) is a port of the
+# lookup below for a session's scripts, which never see this function.
+# Nothing here calls it, so the account and the session's guards never depend
+# on a second file being deployed; tests/claude-gh.bats checks the two agree.
+# GH_PIN_CHECKED tells the shim, when it is the gh found, that this function
+# already looked and has no token to give, so it does not look (or warn) again.
 function gh() {
 	emulate -L zsh;
 	[[ $1 == auth ]] && { command gh "$@"; return; };
@@ -3092,7 +3109,7 @@ function gh() {
 		[[ -n $owner && -n $val ]] && gh_owners[$owner]=$val;
 	done < <(command git config --get-regexp \
 		'^credential\.https://github\.com/.*\.username' 2>/dev/null);
-	(( ${#gh_owners} )) || { command gh "$@"; return; };
+	(( ${#gh_owners} )) || { GH_PIN_CHECKED=1 command gh "$@"; return; };
 
 	# A session's create in a pinned owner's repository meets the private-details
 	# check (issues, pull requests and discussions) and the stamp guard (issues,
@@ -3146,14 +3163,14 @@ function gh() {
 
 	[[ -n $acct ]] || acct="$(gh_account_for_cwd)";
 
-	[[ -n $acct ]] || { command gh "$@"; return; };
+	[[ -n $acct ]] || { GH_PIN_CHECKED=1 command gh "$@"; return; };
 	local tok;
 	tok="$(command gh auth token --user "$acct" 2>/dev/null)";
 	if [[ -z $tok ]]; then
 		# Running on silently would use whichever account happens to be
 		# active — the exact wrong-account failure the pins exist to prevent.
 		print -ru2 -- "gh: no token for pinned account '$acct'; running as the active account";
-		command gh "$@";
+		GH_PIN_CHECKED=1 command gh "$@";
 		return;
 	fi;
 	GH_TOKEN="$tok" command gh "$@";
