@@ -23,6 +23,7 @@
   differ. The pre-wrapper remedy still works and is the fallback when the
   wrapper genuinely is not there (`gh-doctor` says `wrapper: gh` is not a
   function, or the command runs through `sh`/`bash -c`, a script file, or a
-  hook, none of which source `.functions`) or when it is broken:
+  hook outside a Claude Code session, none of which source `.functions`;
+  inside one, `claude()`'s `gh` shim pins them) or when it is broken:
   `GH_TOKEN=$(gh auth token --user <acct>) command gh …`. Keep it for
   that, not while the wrapper is fine.

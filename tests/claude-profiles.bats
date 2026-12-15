@@ -534,6 +534,30 @@ plugin_node_dir() {
   [ "$(printf '%s' "$output" | tr ':' '\n' | grep -cxF "$PLUGIN_NODE_DIR")" -eq 1 ]
 }
 
+gh_shim_dir() {
+  GH_SHIM_DIR="$HOME/.local/libexec/claude-gh"
+  mkdir -p "$GH_SHIM_DIR"
+  printf '#!/bin/sh\n' > "$GH_SHIM_DIR/gh"
+  chmod +x "$GH_SHIM_DIR/gh"
+}
+
+@test "claude: a launch from inside a session leaves one occurrence of the gh shim directory first" {
+  gh_shim_dir
+  printf '#!/bin/sh\necho "$PATH"\n' > "$BATS_TEST_TMPDIR/bin/claude"
+  PATH="/usr/local/sbin:$GH_SHIM_DIR:$PATH"
+  run zsh -c "source '$DOTFUNCTIONS'; claude"
+  [ "$status" -eq 0 ]
+  [ "${output%%:*}" = "$GH_SHIM_DIR" ]
+  [ "$(printf '%s' "$output" | tr ':' '\n' | grep -cxF "$GH_SHIM_DIR")" -eq 1 ]
+}
+
+@test "claude: PATH is byte-identical when the gh shim is absent" {
+  printf '#!/bin/sh\necho "$PATH"\n' > "$BATS_TEST_TMPDIR/bin/claude"
+  run zsh -c "source '$DOTFUNCTIONS'; claude"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$PATH" ]
+}
+
 @test "claude: an already-set cache TTL beats the default" {
   printf '#!/bin/sh\necho "SUB=${CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL-UNSET}"\n' \
     > "$BATS_TEST_TMPDIR/bin/claude"
