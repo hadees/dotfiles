@@ -618,6 +618,13 @@ function claude() {
 		if (( $+commands[asdf] )) && [[ -x $HOME/.local/libexec/claude-plugin-node/node ]]; then
 			path=("$HOME/.local/libexec/claude-plugin-node" ${path:#"$HOME/.local/libexec/claude-plugin-node"});
 		fi;
+		# A script, hook or subprocess of the session never sees the gh() shell
+		# function, so it runs gh as whichever login is active. A gh
+		# first on PATH hands it to gh() (claude-gh.md); only this session's
+		# processes get it.
+		if [[ -x $HOME/.local/libexec/claude-gh/gh ]]; then
+			path=("$HOME/.local/libexec/claude-gh" ${path:#"$HOME/.local/libexec/claude-gh"});
+		fi;
 		exec command claude "$@";
 	)
 }

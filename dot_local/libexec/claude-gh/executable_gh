@@ -1,0 +1,28 @@
+#!/bin/zsh -f
+# claude-gh: a `gh` that claude() puts first on the PATH of every Claude Code
+# session, so a script, hook or subprocess (which never sees the gh() shell
+# function) still gets the account the repo owner's credential pin names.
+#
+# It runs the one implementation, gh() in ~/.functions, and nothing of its own.
+# CLAUDECODE is emptied for that call so gh()'s session-only guards (issue
+# stamp, private-details, public-text) do not run: this adds account pinning
+# only, and a script keeps the guard behaviour it had. An explicit GH_TOKEN, or
+# no ~/.functions, passes straight through to the real gh.
+
+self=$0:A
+real=
+for d in $path; do
+	[[ -f $d/gh && -x $d/gh && ! $d/gh -ef $self ]] && { real=$d/gh; break; }
+done
+[[ -n $real ]] || { print -ru2 -- 'claude-gh: no gh on PATH'; exit 127; }
+
+if [[ -n ${GH_TOKEN-} || ! -r $HOME/.functions ]]; then
+	exec $real "$@"
+fi
+
+source "$HOME/.functions"
+# gh()'s own `command gh` must reach the real gh, never this script again.
+keep=()
+for d in $path; do [[ $d -ef $self:h ]] || keep+=($d); done
+path=($keep)
+CLAUDECODE= gh "$@"
