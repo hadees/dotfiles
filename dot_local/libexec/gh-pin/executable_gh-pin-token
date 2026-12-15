@@ -1,26 +1,25 @@
 #!/usr/bin/env -S zsh -f
 # gh-pin-token: which GitHub account a gh invocation belongs to, from the
 # `credential.<url>.username` pins in git config, and that account's token.
-# The one implementation behind gh() in ~/.functions and the claude-gh shim, so
-# a script and the shell can never disagree. It is a small script on purpose:
+# The claude-gh shim's half of the account pick: a port of the lookup in gh()
+# (dot_functions), which keeps its own and never calls this script, so the
+# shell's account and guards do not depend on this file being deployed.
+# tests/claude-gh.bats checks the two agree. It is a small script on purpose:
 # the shim runs on every gh call a Claude Code session's scripts make, and
 # sourcing ~/.functions for that costs hundreds of milliseconds.
 #
 #   gh-pin-token token <gh arguments...>   prints the token; exit 0
 #                                          exit 1: no pin applies, nothing printed
 #                                          exit 2: pinned, but no stored token (warns on stderr)
-#   gh-pin-token pinned <owner>            prints the account; exit 0 when pinned, else 1
 #   gh-pin-token slug [url]                prints the lowercase owner/repo of the
 #                                          origin remote, or of the URL given;
 #                                          exit 1 for a local path or no origin
 #
 # An owner named in the arguments outranks the cwd's origin remote (see the
 # comment above gh() in dot_functions for why). `slug` parses an origin the way
-# git_origin_slug in dot_functions does. That function does not call this
-# script: it keeps its own inline copy, so routing never depends on this script
-# being deployed, and tests/claude-gh.bats checks the two agree. `token` reads
-# the origin through the same code as `slug`. No account or org names live
-# here: the pins are machine-local git config an overlay supplies.
+# git_origin_slug in dot_functions does, and `token` reads the origin through
+# the same code. No account or org names live here: the pins are machine-local
+# git config an overlay supplies.
 # CLAUDE_GH_REAL, when the shim sets it, names the gh binary for the token
 # lookup, so that call skips the shim; otherwise `gh` on PATH is used.
 
@@ -66,11 +65,7 @@ while IFS=' ' read -r key val; do
 	[[ -n $owner && -n $val ]] && owners[$owner]=$val
 done < <(command git config --get-regexp '^(credential\.https://github\.com/.*\.username|remote\.origin\.url)$' 2>/dev/null)
 
-if [[ $1 == pinned ]]; then
-	[[ -n ${owners[$2]-} ]] && { print -r -- ${owners[$2]}; exit 0 }
-	exit 1
-fi
-[[ $1 == token ]] || { print -ru2 -- 'usage: gh-pin-token token <gh args>... | pinned <owner>'; exit 64 }
+[[ $1 == token ]] || { print -ru2 -- 'usage: gh-pin-token token <gh args>... | slug [url]'; exit 64 }
 shift
 (( $#owners )) || exit 1
 

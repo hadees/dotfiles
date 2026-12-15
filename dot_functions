@@ -297,9 +297,9 @@ function gh_account_for_cwd() {
 # supported remote shape and says nothing about the real host, so routing is by
 # owner name. With an argument, the slug of that URL instead of the origin's
 # (git-doctor traces a rewritten or push URL, whose owner can be another).
-# gh-pin-token parses an origin the same way for gh() and the claude-gh shim;
-# tests/claude-gh.bats checks the two agree on every origin shape. This copy
-# stays inline so routing never depends on that script being deployed.
+# gh-pin-token parses an origin the same way for the claude-gh shim;
+# tests/claude-gh.bats checks the two agree on every origin shape. Nothing in
+# this file calls that script, so routing never depends on it being deployed.
 function git_origin_slug() {
 	local url=${1-} slug;
 	[[ -n $url ]] || url="$(command git config --get remote.origin.url 2>/dev/null)";
@@ -329,19 +329,13 @@ function git_origin_slug() {
 # cannot quietly go stale.
 function defined_trace() {
 	emulate -L zsh;
-	local f pin=${GH_PIN_HELPER:-$HOME/.local/libexec/gh-pin/gh-pin-token};
+	local f;
 	local -a missing;
 	for f in "$@"; do
 		(( $+functions[$f] )) || missing+=("$f");
 	done;
 	if (( ${#missing} )); then
 		print -r -- "MISSING ${missing[*]} — a shell snapshot or partial source dropped them; source ~/.functions again";
-		return 0;
-	fi;
-	# gh() picks its account through this script: without it gh runs as the
-	# active login, the confident wrong answer this line exists to stop.
-	if [[ ${*} == *gh_issue_target* && ! -x $pin ]]; then
-		print -r -- "MISSING gh-pin-token — ${pin/#$HOME/~} is not deployed, so gh pins no account; run dotfiles";
 		return 0;
 	fi;
 	print -r -- "ok ($# helpers)";
@@ -629,8 +623,8 @@ function claude() {
 		fi;
 		# A script, hook or subprocess of the session never sees the gh() shell
 		# function, so it runs gh as whichever login is active. A gh
-		# first on PATH hands it to gh() (claude-gh.md); only this session's
-		# processes get it.
+		# first on PATH gives it the pinned login (claude-gh.md); only this
+		# session's processes get it.
 		if [[ -x $HOME/.local/libexec/claude-gh/gh ]]; then
 			path=("$HOME/.local/libexec/claude-gh" ${path:#"$HOME/.local/libexec/claude-gh"});
 		fi;
@@ -3070,20 +3064,24 @@ function gh_public_text() {
 # a one-line gitconfig change; this function needs no edit. A machine with no
 # such pins gets plain `gh` behaviour.
 #
-# The pin lookup and the token pick are ~/.local/libexec/gh-pin/gh-pin-token,
-# which the claude-gh shim (claude-gh.md) calls too, so a script in a session
-# and this function can never disagree. It prefers an explicit org/owner in
-# the arguments to the cwd's origin remote: org-scoped commands (`gh repo list
-# <org>`, `gh api orgs/<org>`) name their target, and the repo you happen to be
-# standing in says nothing about it. Without this, `gh repo list <work-org>`
-# run from a personal repo queries as the personal account — not an org
-# member, so it silently sees only public repos. What stays here is the
-# session's guards and `gh dash`.
+# An explicit org/owner in the arguments outranks the cwd's origin remote:
+# org-scoped commands (`gh repo list <org>`, `gh api orgs/<org>`) name their
+# target, and the repo you happen to be standing in says nothing about it.
+# Without this, `gh repo list <work-org>` run from a personal repo queries as
+# the personal account — not an org member, so it silently sees only public
+# repos.
+#
+# The claude-gh shim's helper (gh-pin-token, claude-gh.md) is a port of the
+# lookup below for a session's scripts, which never see this function.
+# Nothing here calls it, so the account and the session's guards never depend
+# on a second file being deployed; tests/claude-gh.bats checks the two agree.
+# GH_PIN_CHECKED tells the shim, when it is the gh found, that this function
+# already looked and has no token to give, so it does not look (or warn) again.
 function gh() {
 	emulate -L zsh;
 	[[ $1 == auth ]] && { command gh "$@"; return; };
-	local pin=${GH_PIN_HELPER:-$HOME/.local/libexec/gh-pin/gh-pin-token};
-	local tok dash_repo dash_host;
+	local -A gh_owners;
+	local key val owner acct arg seg dash_repo dash_host;
 
 	# `gh dash` (the gh-dash extension) finds its repo through go-gh, which
 	# skips an origin whose host is an ssh alias rather than github.com and
@@ -3103,13 +3101,15 @@ function gh() {
 		fi;
 	fi;
 
-	if [[ ! -x $pin ]]; then
-		# Only a machine with a pin loses anything; one with none gets plain gh, unremarked.
-		[[ -n "$(command git config --get-regexp '^credential\.https://github\.com/.*\.username$' 2>/dev/null)" ]] \
-			&& print -ru2 -- "gh: ${pin/#$HOME/~} is not deployed, so no account is pinned; run dotfiles";
-		command gh "$@";
-		return;
-	fi;
+	# Unscoped `git config` is required here: --global does not traverse the
+	# include that defines these pins, so it returns nothing.
+	while IFS=' ' read -r key val; do
+		owner=${key#credential.https://github.com/};
+		owner=${owner%.username};
+		[[ -n $owner && -n $val ]] && gh_owners[$owner]=$val;
+	done < <(command git config --get-regexp \
+		'^credential\.https://github\.com/.*\.username' 2>/dev/null);
+	(( ${#gh_owners} )) || { GH_PIN_CHECKED=1 command gh "$@"; return; };
 
 	# A session's create in a pinned owner's repository meets the private-details
 	# check (issues, pull requests and discussions) and the stamp guard (issues,
@@ -3121,7 +3121,7 @@ function gh() {
 		local gh_target gh_owner gh_asked=0 gh_status=0 gh_public_status=0 gh_how='' gh_title='' gh_body='';
 		gh_target="$(gh_issue_target "$@")";
 		gh_owner=${gh_target%%/*};
-		if [[ -n $gh_target ]] && "$pin" pinned "$gh_owner" >/dev/null; then
+		if [[ -n $gh_target && -n ${gh_owners[$gh_owner]} ]]; then
 			[[ $2 == (create|new) && ( $1 != discussion || $2 == create ) ]] && { gh_private_check "$gh_target" || gh_asked=1; };
 			[[ $1 == issue && $2 == (create|new) ]] && { gh_issue_stamp "$gh_owner" "$@" || gh_status=64; };
 			gh_public_text "$gh_target" "$@" || (( gh_status )) || gh_status=$gh_public_status;
@@ -3134,8 +3134,45 @@ function gh() {
 		fi;
 	fi;
 
-	# GH_PIN_CHECKED: the claude-gh shim, if it is the gh found, skips a second lookup.
-	tok="$("$pin" token "$@")" || { GH_PIN_CHECKED=1 command gh "$@"; return; };
+	# Every `/`- and `:`-delimited segment of every target-shaped argument is
+	# a candidate, so `<org>`, `<org>/<repo>`, `orgs/<org>`, `<host>:<org>/<repo>`
+	# and full URLs all match. First hit wins. Local paths are skipped so a
+	# file argument that happens to contain a pinned owner's name (e.g.
+	# `gh gist create ./notes/<org>.md`) cannot hijack the account. So is free
+	# text: an argument containing whitespace (a target never does; a title or
+	# body does) and the value of --title, --body, --label and --search, as
+	# `--opt value` or `--opt=value`. Short options are not skipped: one letter
+	# means different things under different subcommands (-R carries a target).
+	local skip=0;
+	for arg in "$@"; do
+		(( skip )) && { skip=0; continue; };
+		[[ $arg == (--title|--body|--label|--search) ]] && { skip=1; continue; };
+		[[ $arg == (--title|--body|--label|--search)=* || $arg == *[[:space:]]* ]] && continue;
+		# Skip filesystem-path arguments only: ./ or ../ relative forms and
+		# anything that actually exists. A bare leading / must NOT be
+		# skipped — `gh api /repos/<owner>/<repo>` is a documented endpoint
+		# form and its owner segment has to outrank the cwd.
+		[[ $arg == (.|..)/* || -e $arg ]] && continue;
+		for seg in ${(s./.)${${arg%.git}//:/\/}}; do
+			if [[ -n ${gh_owners[${(L)seg}]} ]]; then
+				acct=${gh_owners[${(L)seg}]};
+				break 2;
+			fi;
+		done;
+	done;
+
+	[[ -n $acct ]] || acct="$(gh_account_for_cwd)";
+
+	[[ -n $acct ]] || { GH_PIN_CHECKED=1 command gh "$@"; return; };
+	local tok;
+	tok="$(command gh auth token --user "$acct" 2>/dev/null)";
+	if [[ -z $tok ]]; then
+		# Running on silently would use whichever account happens to be
+		# active — the exact wrong-account failure the pins exist to prevent.
+		print -ru2 -- "gh: no token for pinned account '$acct'; running as the active account";
+		GH_PIN_CHECKED=1 command gh "$@";
+		return;
+	fi;
 	GH_TOKEN="$tok" command gh "$@";
 }
 

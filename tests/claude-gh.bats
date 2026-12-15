@@ -2,10 +2,11 @@
 
 # The claude-gh shim (dot_local/libexec/claude-gh/) is a `gh` that claude()
 # puts first on a session's PATH, so a script gets the account gh() picks from
-# the credential pins. The shim and the pin helper it shares with gh() are
-# deployed to a fake HOME, the shim first on PATH ahead of a stub gh that
-# records every call; all pins are fixtures (see CLAUDE.md). The PATH entry
-# itself is tested in tests/claude-profiles.bats.
+# the credential pins. The shim and its pin helper are deployed to a fake
+# HOME, the shim first on PATH ahead of a stub gh that records every call; all
+# pins are fixtures (see CLAUDE.md). gh() carries its own lookup and calls
+# neither, so the "parity" test checks the two agree. The PATH entry itself is
+# tested in tests/claude-profiles.bats.
 
 bats_require_minimum_version 1.5.0
 
@@ -14,7 +15,7 @@ setup() {
   export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig"
   export GIT_CONFIG_SYSTEM=/dev/null
   export GIT_CONFIG_NOSYSTEM=1
-  unset GH_PIN_HELPER GH_TOKEN GITHUB_TOKEN GH_PIN_CHECKED GH_REPO GH_ISSUE_STAMP GH_PRIVATE_CHECK GH_STUB_EXIT CLAUDE_CODE_SESSION_ID
+  unset GH_TOKEN GITHUB_TOKEN GH_PIN_CHECKED GH_REPO GH_ISSUE_STAMP GH_PRIVATE_CHECK GH_STUB_EXIT CLAUDE_CODE_SESSION_ID
   export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
   SHIMDIR="$HOME/.local/libexec/claude-gh"
   mkdir -p "$SHIMDIR" "$BATS_TEST_TMPDIR/bin"
@@ -27,13 +28,17 @@ setup() {
   git config --file "$GIT_CONFIG_GLOBAL" credential.https://github.com/octo-personal.username personal-acct
   git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
 
-  # Stub gh: answers the token lookup, logs every call, and otherwise reports
-  # the GH_TOKEN it was given. `cat` echoes stdin; GH_STUB_EXIT sets the status.
+  # Stub gh: answers the token lookup (GH_STUB_NO_TOKEN: it has none), logs
+  # every call, and otherwise reports the GH_TOKEN it was given. `cat` echoes
+  # stdin; GH_STUB_EXIT sets the status.
   CALLS="$BATS_TEST_TMPDIR/calls"
   cat > "$BATS_TEST_TMPDIR/bin/gh" <<STUB
 #!/bin/sh
 echo "\$*" >> "$CALLS"
-if [ "\$1" = auth ] && [ "\$2" = token ] && [ "\$3" = --user ]; then echo "tok-\$4"; exit 0; fi
+if [ "\$1" = auth ] && [ "\$2" = token ] && [ "\$3" = --user ]; then
+  [ -z "\${GH_STUB_NO_TOKEN-}" ] || exit 1
+  echo "tok-\$4"; exit 0
+fi
 if [ "\$1" = cat ]; then cat; exit 0; fi
 echo "GH_TOKEN=\${GH_TOKEN-UNSET} args: \$*"
 exit "\${GH_STUB_EXIT:-0}"
@@ -41,6 +46,7 @@ STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
   # The shim first, as claude() leaves it; git and zsh from the system dirs.
   export PATH="$SHIMDIR:$BATS_TEST_TMPDIR/bin:$PATH"
+  DOTFUNCTIONS="$BATS_TEST_DIRNAME/../dot_functions"
 }
 
 # A repo whose origin is $1; prints its path.
@@ -145,7 +151,7 @@ make_repo() {
 # the shell contract (callers: claude(), the doctors, wrangler, tailnet) is
 # tested through the function, and the first test checks the script agrees.
 slug_of() {
-  run zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; cd '$1'; git_origin_slug \"\${@:2}\"" zsh "$@"
+  run zsh -c "source '$DOTFUNCTIONS'; cd '$1'; git_origin_slug \"\${@:2}\"" zsh "$@"
 }
 
 @test "git_origin_slug: owner/repo, lowercased and .git stripped, from every origin shape" {
@@ -177,29 +183,73 @@ slug_of() {
   [ "$status" -eq 1 ]
 }
 
-# setup's pins are why gh() speaks here; the next test takes them away.
-@test "without the helper: git_origin_slug still parses, gh() says so where a pin exists, defined_trace names it" {
+# gh() calls nothing under ~/.local/libexec, so a missing or broken helper
+# costs the shell neither its account nor its guards.
+@test "without the helper: gh() pins the account and keeps its session guards" {
   rm "$HOME/.local/libexec/gh-pin/gh-pin-token"
-  unset GH_PIN_HELPER
+  git config --file "$GIT_CONFIG_GLOBAL" gh.octo-work-org.issue-stamp true
   repo=$(make_repo 'git@github.com:octo-work-org/r.git')
-  run zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; cd '$repo'; git_origin_slug"
+  run --separate-stderr zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; gh pr list"
   [ "$status" -eq 0 ]
-  [ "$output" = "octo-work-org/r" ]
-  run --separate-stderr zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; cd '$repo'; gh pr list"
-  [[ "$stderr" == "gh: "*"gh-pin-token is not deployed, so no account is pinned; run dotfiles" ]]
-  run zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; defined_trace gh_account_for_cwd gh_issue_target"
-  [[ "$output" == "MISSING gh-pin-token — "*"so gh pins no account"* ]]
+  [ "$output" = "GH_TOKEN=tok-work-acct args: pr list" ]
+  [ "$stderr" = "" ] || { echo "stderr: $stderr"; false; }
+  : > "$CALLS"
+  CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=test-session run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; gh issue create --title t --body b"
+  [ "$status" -eq 64 ]
+  ! grep -q '^issue create' "$CALLS" || { echo 'the unstamped create ran'; false; }
 }
 
-@test "without the helper and with no pins: gh() is plain gh, and says nothing" {
-  rm "$HOME/.local/libexec/gh-pin/gh-pin-token"
-  unset GH_PIN_HELPER
-  repo=$(make_repo 'git@github.com:octo-work-org/r.git')
-  : > "$GIT_CONFIG_GLOBAL"
-  run --separate-stderr zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; cd '$repo'; gh pr list"
+# The account pick exists twice: in gh() and in the shim's helper. Each row is
+# the token expected, an origin and a command line; gh() (no shim on PATH) and
+# the shim (no function) must both give the stub that token.
+@test "parity: gh() and the shim pick the same token for every argument and origin shape" {
+  work='git@github.com:octo-work-org/some-repo.git'
+  mine='git@github.com:octo-personal/some-repo.git'
+  while IFS='|' read -r want origin line; do
+    [ -n "$want" ] || continue
+    repo=$(make_repo "$origin")
+    mkdir -p "$repo/notes/octo-work-org"
+    touch "$repo/notes/octo-work-org/x.md"
+    cd "$repo"
+    run env -u CLAUDECODE PATH="${PATH#"$SHIMDIR:"}" zsh -c "source '$DOTFUNCTIONS'; gh $line"
+    fn=$output
+    run zsh -c "gh $line"
+    [ "$fn" = "$output" ] || { echo "$origin | gh $line: gh() -> $fn, shim -> $output"; false; }
+    [[ "$output" == "GH_TOKEN=$want args: "* ]] || { echo "$origin | gh $line -> $output, wanted $want"; false; }
+  done <<CASES
+tok-work-acct|$work|pr list
+tok-personal-acct|$mine|pr list
+tok-work-acct|https://github.com/OCTO-WORK-ORG/r.git|pr list
+tok-work-acct|github-alias:octo-work-org/r|pr list
+UNSET|git@github.com:somebody-else/some-repo.git|pr list
+UNSET|git@github.com:somebody-else/octo-work-org.git|pr list
+UNSET|/some/local/path.git|pr list
+tok-work-acct|$mine|repo list octo-work-org
+tok-work-acct|$mine|api orgs/octo-work-org
+tok-work-acct|$mine|api /repos/Octo-Work-Org/r
+tok-work-acct|$mine|pr list --repo octo-work-org/other
+tok-work-acct|$mine|pr list -R github-alias:octo-work-org/r.git
+tok-work-acct|$mine|pr view https://github.com/octo-work-org/r/pull/3
+tok-personal-acct|$mine|issue list --search octo-work-org
+tok-personal-acct|$mine|issue list --search=octo-work-org
+tok-personal-acct|$mine|issue list --label octo-work-org
+tok-personal-acct|$mine|search issues 'bug in octo-work-org/r'
+tok-personal-acct|$mine|gist create notes/octo-work-org/x.md
+tok-personal-acct|$mine|gist create ./notes/octo-work-org/missing.md
+UNSET|$work|auth status
+CASES
+}
+
+# In a session `command gh` inside gh() finds the shim. gh() has already
+# looked, and says so with GH_PIN_CHECKED, so the stub is asked for a token
+# once and the warning prints once.
+@test "gh() typed in a session: the shim it reaches does not look again" {
+  repo=$(make_repo 'git@github.com:octo-work-org/some-repo.git')
+  GH_STUB_NO_TOKEN=1 run --separate-stderr zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; gh pr list"
   [ "$status" -eq 0 ]
   [ "$output" = "GH_TOKEN=UNSET args: pr list" ]
-  [ "$stderr" = "" ] || { echo "stderr: $stderr"; false; }
+  [ "$stderr" = "gh: no token for pinned account 'work-acct'; running as the active account" ] || { echo "stderr: $stderr"; false; }
+  [ "$(cat "$CALLS")" = $'auth token --user work-acct\npr list' ]
 }
 
 @test "claude-gh: an explicit GITHUB_TOKEN, or GH_PIN_CHECKED from gh(), passes straight through" {
