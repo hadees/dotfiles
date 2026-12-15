@@ -49,8 +49,10 @@ the session's shell. `gh dash`'s `GH_REPO` hint is `gh()`'s too.
 **`git_origin_slug` stays inline in `dot_functions`**, so `claude()`'s profile
 pin and the doctors never depend on the script being deployed; the script
 parses an origin the same way, and `tests/claude-gh.bats` checks both on every
-origin shape. Without the script `gh()` warns on stderr and runs as the active
-login, and `gh-doctor`'s `defined:` line reads `MISSING gh-pin-token`.
+origin shape. Without the script `gh()` runs as the active login, warning on
+stderr only where a `credential.https://github.com/*.username` pin exists (a
+machine with no pins gets plain `gh`, silently), and `gh-doctor`'s `defined:`
+line reads `MISSING gh-pin-token`.
 `GH_PIN_HELPER` names another copy of the script for `gh()` and the shim;
 `tests/setup_suite.bash` sets it to the tracked source, because the tests fake
 `HOME`.

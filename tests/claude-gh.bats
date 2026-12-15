@@ -177,7 +177,8 @@ slug_of() {
   [ "$status" -eq 1 ]
 }
 
-@test "without the helper: git_origin_slug still parses, gh() says so, defined_trace names it" {
+# setup's pins are why gh() speaks here; the next test takes them away.
+@test "without the helper: git_origin_slug still parses, gh() says so where a pin exists, defined_trace names it" {
   rm "$HOME/.local/libexec/gh-pin/gh-pin-token"
   unset GH_PIN_HELPER
   repo=$(make_repo 'git@github.com:octo-work-org/r.git')
@@ -188,6 +189,17 @@ slug_of() {
   [[ "$stderr" == "gh: "*"gh-pin-token is not deployed, so no account is pinned; run dotfiles" ]]
   run zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; defined_trace gh_account_for_cwd gh_issue_target"
   [[ "$output" == "MISSING gh-pin-token — "*"so gh pins no account"* ]]
+}
+
+@test "without the helper and with no pins: gh() is plain gh, and says nothing" {
+  rm "$HOME/.local/libexec/gh-pin/gh-pin-token"
+  unset GH_PIN_HELPER
+  repo=$(make_repo 'git@github.com:octo-work-org/r.git')
+  : > "$GIT_CONFIG_GLOBAL"
+  run --separate-stderr zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; cd '$repo'; gh pr list"
+  [ "$status" -eq 0 ]
+  [ "$output" = "GH_TOKEN=UNSET args: pr list" ]
+  [ "$stderr" = "" ] || { echo "stderr: $stderr"; false; }
 }
 
 @test "claude-gh: an explicit GITHUB_TOKEN, or GH_PIN_CHECKED from gh(), passes straight through" {

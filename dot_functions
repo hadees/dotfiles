@@ -3104,7 +3104,9 @@ function gh() {
 	fi;
 
 	if [[ ! -x $pin ]]; then
-		print -ru2 -- "gh: ${pin/#$HOME/~} is not deployed, so no account is pinned; run dotfiles";
+		# Only a machine with a pin loses anything; one with none gets plain gh, unremarked.
+		[[ -n "$(command git config --get-regexp '^credential\.https://github\.com/.*\.username$' 2>/dev/null)" ]] \
+			&& print -ru2 -- "gh: ${pin/#$HOME/~} is not deployed, so no account is pinned; run dotfiles";
 		command gh "$@";
 		return;
 	fi;

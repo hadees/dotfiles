@@ -15,9 +15,11 @@
 #                                          exit 1 for a local path or no origin
 #
 # An owner named in the arguments outranks the cwd's origin remote (see the
-# comment above gh() in dot_functions for why). `slug` is git_origin_slug in
-# dot_functions, which calls it; `token` reads the origin through the same code,
-# so the shell and a script cannot disagree about whose repo this is. No account or org names live
+# comment above gh() in dot_functions for why). `slug` parses an origin the way
+# git_origin_slug in dot_functions does. That function does not call this
+# script: it keeps its own inline copy, so routing never depends on this script
+# being deployed, and tests/claude-gh.bats checks the two agree. `token` reads
+# the origin through the same code as `slug`. No account or org names live
 # here: the pins are machine-local git config an overlay supplies.
 # CLAUDE_GH_REAL, when the shim sets it, names the gh binary for the token
 # lookup, so that call skips the shim; otherwise `gh` on PATH is used.
