@@ -236,6 +236,7 @@ cask 'vagrant'
 cask 'virtualbox'
 cask 'visual-studio-code'
 cask 'vlc'
+cask 'vorssaint' # Menu bar toolkit: keep-awake, system monitor and per-app volume mixer
 cask 'hadees/tap/xpra' # Screen and application forwarding for remote X11 apps; installs the xpra command
 cask 'xquartz'
 cask 'xscreensaver'
