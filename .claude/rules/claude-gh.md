@@ -10,7 +10,8 @@ paths:
 **`gh()` is a shell function, so a script never sees it.** It picks the gh
 login from the `credential.https://github.com/<owner>.username` pins, but a
 script, a hook or a Python subprocess runs the binary, which uses whichever
-login is active, the wrong one for half the repos.
+login is active, the wrong one wherever the origin's owner is pinned to
+another login.
 
 **One implementation of the pin, and it is not the function.**
 `dot_local/libexec/gh-pin/executable_gh-pin-token` (zsh, no sourcing) reads the
@@ -19,8 +20,8 @@ named in the arguments outranks the origin) and prints that account's token:
 `gh-pin-token token <gh args>` exits 0 with the token, 1 when no pin applies,
 2 (warning on stderr) when the account has no stored token; `gh-pin-token
 pinned <owner>` says whether an owner is pinned. `gh()` calls it, and so does
-the shim. The shim must not source `~/.functions`: that costs about 0.7 s a
-call on a quiet machine, and `pre-merge.sh` makes a dozen.
+the shim. The shim must not source `~/.functions`: that doubles its cost
+(measured below), and a merge-check script makes a dozen calls.
 
 **`claude()` puts `~/.local/libexec/claude-gh` first on `PATH`** (removing an
 earlier occurrence, so a nested launch does not stack copies) when
@@ -30,7 +31,8 @@ session's processes get it. The shim is zsh:
 - It finds the real gh: the first `gh` on `PATH` that is not the shim, by `-ef`.
   None: `claude-gh: no gh on PATH`, exit 127.
 - With `GH_TOKEN` set, `gh auth ...`, or no helper deployed, it `exec`s the real
-  gh with arguments, stdin and cwd untouched.
+  gh with arguments, stdin and cwd untouched. An explicit `GH_TOKEN` wins here,
+  unlike in `gh()`, which replaces it where a pin matches.
 - Otherwise it asks the helper (with `CLAUDE_GH_REAL` set to the real gh, so
   the helper's `auth token` call never comes back through the shim), exports
   the token it prints and `exec`s the real gh. No pin, or no token: the real gh

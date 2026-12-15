@@ -119,7 +119,7 @@ make_repo() {
   CLAUDECODE=1 run gh issue create --title t --body b
   [ "$status" -eq 0 ]
   [ "$output" = "GH_TOKEN=tok-work-acct args: issue create --title t --body b" ]
-  ! grep -q '^api' "$CALLS"
+  ! grep -q '^api' "$CALLS" || { echo 'unexpected API call'; false; }
 }
 
 @test "claude-gh: the real gh's exit status and stdin pass through" {
@@ -136,7 +136,7 @@ make_repo() {
 
 @test "claude-gh: no gh other than itself on PATH prints a message and exits 127" {
   rm "$BATS_TEST_TMPDIR/bin/gh"
-  run -127 --separate-stderr env PATH="$SHIMDIR:/usr/bin:/bin" "$SHIMDIR/gh" pr list
+  run -127 --separate-stderr env PATH="$SHIMDIR" "$(command -v zsh)" -f "$SHIMDIR/gh" pr list
   [ "$output" = "" ]
   [ "$stderr" = "claude-gh: no gh on PATH" ]
 }

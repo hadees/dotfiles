@@ -1,4 +1,4 @@
-#!/bin/zsh -f
+#!/usr/bin/env -S zsh -f
 # claude-gh: a `gh` that claude() puts first on the PATH of every Claude Code
 # session, so a script, hook or subprocess (which never sees the gh() shell
 # function) still gets the account the repo owner's credential pin names.

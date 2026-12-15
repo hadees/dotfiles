@@ -1,4 +1,4 @@
-#!/bin/zsh -f
+#!/usr/bin/env -S zsh -f
 # gh-pin-token: which GitHub account a gh invocation belongs to, from the
 # `credential.<url>.username` pins in git config, and that account's token.
 # The one implementation behind gh() in ~/.functions and the claude-gh shim, so
