@@ -14,7 +14,7 @@ setup() {
   export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig"
   export GIT_CONFIG_SYSTEM=/dev/null
   export GIT_CONFIG_NOSYSTEM=1
-  unset GH_TOKEN GH_REPO GH_ISSUE_STAMP GH_PRIVATE_CHECK GH_STUB_EXIT CLAUDE_CODE_SESSION_ID
+  unset GH_PIN_HELPER GH_TOKEN GH_REPO GH_ISSUE_STAMP GH_PRIVATE_CHECK GH_STUB_EXIT CLAUDE_CODE_SESSION_ID
   export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
   SHIMDIR="$HOME/.local/libexec/claude-gh"
   mkdir -p "$SHIMDIR" "$BATS_TEST_TMPDIR/bin"
@@ -46,6 +46,7 @@ STUB
 # A repo whose origin is $1; prints its path.
 make_repo() {
   local repo="$BATS_TEST_TMPDIR/repo"
+  rm -rf "$repo"
   git init -q "$repo"
   git -C "$repo" remote add origin "$1"
   echo "$repo"
@@ -140,16 +141,47 @@ make_repo() {
   [ "$stderr" = "claude-gh: no gh on PATH" ]
 }
 
-@test "claude-gh: the pin helper agrees with gh_account_for_cwd on every origin shape" {
-  for url in 'git@github.com:octo-work-org/r.git' 'https://github.com/Octo-Personal/R' 'ssh://git@github.com/octo-work-org/r.git' \
-    'github-alias:octo-personal/r.git' 'git@github.com:somebody-else/r.git' '/some/local/path'; do
-    repo=$(make_repo "$url")
-    cd "$repo"
-    want=$(zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; gh_account_for_cwd" || true)
-    got=$("$HOME/.local/libexec/gh-pin/gh-pin-token" token pr list || true)
-    [ "$got" = "${want:+tok-$want}" ] || { echo "$url: shim '$got', gh_account_for_cwd '$want'"; false; }
-    rm -rf "$repo"
+# git_origin_slug in dot_functions is `gh-pin-token slug`; the shell contract
+# (callers: claude(), the doctors, wrangler, tailnet) is tested through it.
+slug_of() {
+  run zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; cd '$1'; git_origin_slug \"\${@:2}\"" zsh "$@"
+}
+
+@test "git_origin_slug: owner/repo, lowercased and .git stripped, from every origin shape" {
+  for url in 'git@github.com:Octo-Work-Org/R.git' 'https://github.com/octo-work-org/r/' 'ssh://git@github.com/octo-work-org/r.git' \
+    'github-alias:octo-work-org/r.git' 'https://github.com/OCTO-WORK-ORG/r.git' 'git@github.com:octo-work-org/r'; do
+    slug_of "$(make_repo "$url")"
+    [ "$status" -eq 0 ]
+    [ "$output" = "octo-work-org/r" ] || { echo "$url -> $output"; false; }
   done
+}
+
+@test "git_origin_slug: a local path and a missing origin print nothing and return 1" {
+  slug_of "$(make_repo '/some/local/path.git')"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  git init -q "$BATS_TEST_TMPDIR/bare"
+  slug_of "$BATS_TEST_TMPDIR/bare"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "git_origin_slug: an argument is the URL to read instead of the origin" {
+  slug_of "$(make_repo 'git@github.com:octo-work-org/r.git')" 'git@github.com:Octo-Personal/Other.git'
+  [ "$status" -eq 0 ]
+  [ "$output" = "octo-personal/other" ]
+  slug_of "$(make_repo 'git@github.com:octo-work-org/r.git')" '/a/local/path'
+  [ "$status" -eq 1 ]
+}
+
+@test "git_origin_slug: without the helper it says so on stderr, and defined_trace names it" {
+  rm "$HOME/.local/libexec/gh-pin/gh-pin-token"
+  repo=$(make_repo 'git@github.com:octo-work-org/r.git')
+  run -1 --separate-stderr zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; cd '$repo'; git_origin_slug"
+  [ -z "$output" ]
+  [[ "$stderr" == "git_origin_slug: "*"gh-pin-token is not deployed; run dotfiles" ]]
+  run zsh -c "source '$BATS_TEST_DIRNAME/../dot_functions'; defined_trace git_origin_slug"
+  [[ "$output" == "MISSING gh-pin-token — "*"is not deployed"* ]]
 }
 
 @test "claude-gh: per-call overhead stays far below sourcing ~/.functions (0.7 s)" {

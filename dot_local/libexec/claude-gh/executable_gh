@@ -16,7 +16,7 @@ for d in $path; do
 done
 [[ -n $real ]] || { print -ru2 -- 'claude-gh: no gh on PATH'; exit 127; }
 
-pin=$HOME/.local/libexec/gh-pin/gh-pin-token
+pin=${GH_PIN_HELPER:-$HOME/.local/libexec/gh-pin/gh-pin-token}
 if [[ -z ${GH_TOKEN-} && $1 != auth && -x $pin ]]; then
 	# The helper runs the real gh for its token lookup, never this script.
 	tok=$(CLAUDE_GH_REAL=$real $pin token "$@") && export GH_TOKEN=$tok

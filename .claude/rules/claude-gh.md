@@ -42,9 +42,15 @@ session's processes get it. The shim is zsh:
 the guard behaviour it had before the shim. Those guards stay on `gh` typed in
 the session's shell. `gh dash`'s `GH_REPO` hint is `gh()`'s too.
 
-**`gh-pin-token` repeats the origin-owner parse of `git_origin_slug` and
-`gh_account_for_cwd`**, which the doctors and the other wrappers still use; a
-test runs both over each origin shape so they cannot drift.
+**`git_origin_slug` is `gh-pin-token slug`.** `dot_functions` keeps the name and
+contract (lowercase `owner/repo` of the origin, or of an argument URL; exit 1
+for a local path or no origin), so `gh_account_for_cwd`, `claude()` and the
+doctors are unchanged, and the token path reads the origin through the same
+code. Without the script `git_origin_slug` says so on stderr and returns 1, and
+the doctors' `defined:` line reads `MISSING gh-pin-token`. `GH_PIN_HELPER`
+names another copy of the script for `git_origin_slug`, `gh()` and the shim;
+`tests/setup_suite.bash` sets it to the tracked source, because the tests fake
+`HOME`.
 
 Measured on a laptop under load (average 140), one `pr list` through a stub gh:
 6 ms plain, 117 ms through the shim that sourced `~/.functions`, 59 ms through
@@ -52,7 +58,8 @@ the helper. `tests/claude-gh.bats`
 bounds the overhead at 250 ms a call so a loaded runner passes and a
 return to sourcing fails.
 
-Tests: `tests/claude-gh.bats` (stub gh, the shim and helper in a fake `HOME`)
+Tests: `tests/claude-gh.bats` (stub gh, the shim and helper in a fake `HOME`, and
+the `git_origin_slug` contract)
 and, for the `PATH` entry, `tests/claude-profiles.bats`; the `gh()` side is
 `tests/gh-wrapper.bats`, `gh-issue-stamp.bats` and `gh-public-text.bats`, which
 deploy the helper too.
