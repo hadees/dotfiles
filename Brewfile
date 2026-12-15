@@ -209,6 +209,7 @@ cask 'ngrok'
 cask 'obsidian' # Knowledge base on top of a local folder of Markdown files
 cask 'openaudible' # Audible audiobook manager and converter
 cask 'openscad@snapshot' # Programmable solid 3D CAD modeller (development snapshot build)
+cask 'openusage' # Menu bar tracker for AI coding tool usage (Claude Code, Codex, Cursor, Copilot)
 cask 'opera'
 cask 'plex' # Plex media player
 cask 'postico'
