@@ -442,7 +442,7 @@ raw_body() {
   # imports): the always-loaded part. On-demand topics are bounded per hook
   # output by tests/claude-shared-memory.bats. Lower it, never raise it.
   n="$(shared_memory_expanded | python3 -c 'import sys; print(len(sys.stdin.read()))')"
-  [ "$n" -le 16200 ] || { echo "shared memory is $n characters, limit 16200"; false; }
+  [ "$n" -le 16150 ] || { echo "shared memory is $n characters, limit 16150"; false; }
 }
 
 @test "the shared memory carries the Lead rule, and names the line postbox prints" {

@@ -238,8 +238,8 @@ It never edits a file; `docs/private-overlays.md` says where each overlay
 pastes it. A profile on the old block keeps working: without `hook main`,
 once the index stops importing the delegation topic (PR B), it has that topic
 by its pointer line only, and with the old matcher
-it gets `session-mail` only from `am mail` and from the index line, and no
-`web-fetching` at all. `claude-doctor`'s `topics:` line reports `hook:
+it gets `session-mail` only from `am mail` and from the index line, and
+`web-fetching` by its pointer line only. `claude-doctor`'s `topics:` line reports `hook:
 wired`, `partly wired (missing <names>)` or `not wired` (the names are `start`,
 `main` and `tool`, those the settings text lacks of `shared-memory hook start`,
 `shared-memory hook main` and `shared-memory hook tool`), whether
