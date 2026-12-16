@@ -29,6 +29,8 @@ in the conversation, read its file before the work it covers:
 - `commit-signing.md`: a commit or tag that fails, including `failed to fill
   whole buffer` or `failed to write commit object`.
 - `tailnet-routed-ssh.md`: an ssh, scp, sftp or curl that cannot connect.
+- `web-fetching.md`: a WebFetch that fails, or before briefing a research
+  subagent.
 - `claude-in-chrome.md`: read it before the first Claude in Chrome call, or
   when showing me a page.
 - `seeing-another-pane.md`: before asking me for a screenshot, or before
@@ -48,8 +50,6 @@ in the conversation, read its file before the work it covers:
 @topics/denied-paths.md
 
 @topics/keeping-to-a-sequence.md
-
-@topics/web-fetching.md
 
 @topics/output-formatting.md
 
