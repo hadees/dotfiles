@@ -67,7 +67,7 @@ To ask the 1Password agent, name it for the one command:
 SSH_AUTH_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ssh-add -l
 ```
 
-`onepassword-doctor` prints the `IdentityAgent` that `ssh -G` resolves and
+`op-doctor` prints the `IdentityAgent` that `ssh -G` resolves and
 `$SSH_AUTH_SOCK` on separate lines for exactly this reason. `ssh -G` is used
 rather than grepping the config because it is ssh's own parsing — `Match`
 blocks, includes and all — the same technique `git-doctor` uses for origin

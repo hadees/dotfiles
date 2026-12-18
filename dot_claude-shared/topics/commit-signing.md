@@ -48,5 +48,5 @@
   account; tell me to log in. Its `ssh:` line means the agent (1Password on
   a mac), which can wait on an unlock when a commit does not.
 - `git-doctor` shows the selected identity, signing config, and whether the
-  key and signer exist; `onepassword-doctor` reports the three channels
+  key and signer exist; `op-doctor` reports the three channels
   separately; `doctor` runs every doctor.
