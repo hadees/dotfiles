@@ -21,9 +21,9 @@ serves one HTML page (`dot_local/share/workboard/board.html`) on
 tool deploys on macOS only** (`.chezmoiignore`).
 
 **What exists today.** The read side, tested alone and together in
-`tests/workboard-e2e.bats`, and the plug-ins `verbs`, `mcp_endpoint` and
-`service` (`workboard-verbs.md`), tested alone and in `tests/workboard-e2e-writes.bats`. Nothing has
-run live. `notice` and `pane` do not exist.
+`workboard-e2e.bats`, and plug-ins `verbs`, `mcp_endpoint` and
+`service` (`workboard-verbs.md`), alone and in `workboard-e2e-writes.bats`; `pane` (`workboard-pane.md`). Nothing has
+run live. `notice` does not exist.
 
 ## What a card is
 
