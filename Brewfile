@@ -243,6 +243,7 @@ cask 'xquartz'
 cask 'xscreensaver'
 cask 'zoom'
 
+mas 'Chameleon Ultra GUI', id: 6462919364 # Desktop GUI for the Chameleon Ultra NFC/RFID emulator
 mas 'DaVinci Resolve', id: 571213070
 mas 'Ethernet Status', id: 1186187538
 mas 'Folder Preview', id: 6698876601
