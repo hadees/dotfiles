@@ -2253,9 +2253,14 @@ ensure_body() {
   eb_dir=$1
   eb_started=''
   if ! eb_health=$(panel_py fetch "$(panel_port)" /health 2>/dev/null); then
+    # start answers 0 without starting when the server is up by now (a health
+    # check that failed under load); only a new panel.pid means it started
+    eb_pid=$(cat "$eb_dir/panel.pid" 2>/dev/null)
     ensure_run "$eb_dir/panel.log" cmd_panel_start || return 0
-    : > "$eb_dir/panel.reload"
-    eb_started=1
+    if [ "$(cat "$eb_dir/panel.pid" 2>/dev/null)" != "$eb_pid" ]; then
+      : > "$eb_dir/panel.reload"
+      eb_started=1
+    fi
   fi
   if [ -z "$eb_started" ] && [ ! -e "$eb_dir/panel.reload" ]; then
     ensure_stale_page "$eb_dir" "$eb_health"

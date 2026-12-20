@@ -1373,6 +1373,7 @@ ensure_ready() {
   sh "$CT" panel ensure 3>&- &
   e2=$!
   wait "$e1" "$e2"
+  cat "$SD/panel.log" "$REG_LOG"  # shown only when the test fails
   [ "$(lines_of "$REG_LOG")" = 1 ]
   ! grep -q "Address already in use" "$SD/panel.log" || false
   [ ! -e "$SD/panel.ensure.lock" ]
