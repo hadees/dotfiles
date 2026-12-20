@@ -245,21 +245,18 @@ show; a failure leaves no marker.
 `uninstall` is `stop` and removing the marker (iTerm2 has no call that removes a
 registration, so the tool is unticked by hand; it removes `panel.reload` too).
 `ensure` is silent and runs one at a time: nothing without the marker; nothing
-when `panel.ensure.lock` (a file in the state directory holding the pid of the
-`ensure` that has it, created under the shell's noclobber and not with `mkdir`,
-which does not exclude everywhere: uutils coreutils 0.10.0 on Ubuntu 26.04
-answers 0 to both callers of a race) exists and is under
+when `panel.ensure.lock` (a noclobber file holding its holder's pid,
+never `mkdir`: see `ensure_lock`) exists and is under
 a minute old, an older one being taken over; nothing while `/health` answers and
 no reload is owed; else `start`. **A registration is owed when `ensure` had to
-start the server**: that call creates the empty `panel.reload`, waits up
-to ten seconds for a fresh cookie (an iTerm2 restart mints one then), then `register --quiet`. Every successful `register` (this one, a typed
+start the server** (`panel.pid` changed): that call creates the empty `panel.reload`, waits up
+to ten seconds for a fresh cookie (an iTerm2 restart mints one), then `register --quiet`. Every successful `register` (this one, a typed
 one, `install`) removes the flag. When the cookie never came, the flag stays and
-`status` ends `tool: installed, reload pending`; every later `ensure` finds it
-and tries `register --quiet` once, without waiting and without a log line, when
-a fresh cookie is there. **A page that polled and then stopped owes one too**:
+`status` ends `tool: installed, reload pending`; every later `ensure` with a
+fresh cookie tries `register --quiet` once, silently. **A page that polled and then stopped owes one too**:
 `polled` older than `claude-tab.panel-stale-seconds` (300; 0 off; never `null`)
 makes `ensure` try it, at most every 600 s (`panel.reregister`'s mtime), with one
-log line. Each failed start or registration is one line in
+log line. Each failed start or registration is a line in
 `panel.log`. `claude_tab_panel_ensure` in `.functions` starts `ensure`, from `claude()` and once
 per interactive shell in an iTerm2 session; who calls it and the gates are in
 `claude-profiles.md`. **The first install is one line the operator types in an iTerm2
