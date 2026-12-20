@@ -1368,12 +1368,18 @@ ensure_ready() {
 
 @test "two ensure started together leave one server and one registration" {
   ensure_ready
-  sh "$CT" panel ensure 3>&- &
+  # each ensure leaves its exit status and when it ran: the one the lock turned
+  # away is back at once, so two long ones are two that held the lock together
+  timed_ensure() { s=${EPOCHREALTIME-}; sh "$CT" panel ensure; echo "ensure $1: exit $?, $s to ${EPOCHREALTIME-}"; }
+  timed_ensure 1 > "$BATS_TEST_TMPDIR/e1" 3>&- &
   e1=$!
-  sh "$CT" panel ensure 3>&- &
+  timed_ensure 2 > "$BATS_TEST_TMPDIR/e2" 3>&- &
   e2=$!
   wait "$e1" "$e2"
-  cat "$SD/panel.log" "$REG_LOG"  # shown only when the test fails
+  # shown only when the test fails: the two ensures, the log, the registrations,
+  # and the sh whose noclobber is the lock
+  cat "$BATS_TEST_TMPDIR/e1" "$BATS_TEST_TMPDIR/e2" "$SD/panel.log" "$REG_LOG"
+  ls -l "$(command -v sh)"
   [ "$(lines_of "$REG_LOG")" = 1 ]
   ! grep -q "Address already in use" "$SD/panel.log" || false
   [ ! -e "$SD/panel.ensure.lock" ]
@@ -1382,21 +1388,27 @@ ensure_ready() {
 
 @test "ensure that finds a fresh lock returns at once and starts nothing" {
   ensure_ready
-  mkdir "$SD/panel.ensure.lock"
+  : > "$SD/panel.ensure.lock"
   run sh "$CT" panel ensure
   [ "$status" -eq 0 ]
   [ ! -e "$SD/panel.pid" ]
   [ ! -e "$REG_LOG" ]
-  [ -d "$SD/panel.ensure.lock" ]
+  [ -f "$SD/panel.ensure.lock" ]
 }
 
 @test "ensure that finds a lock over a minute old takes it and works" {
   ensure_ready
-  mkdir "$SD/panel.ensure.lock"
+  : > "$SD/panel.ensure.lock"
   python3 -I -c 'import os,sys; os.utime(sys.argv[1], (1000,) * 2)' "$SD/panel.ensure.lock"
   run sh "$CT" panel ensure
   [ "$status" -eq 0 ]
   [ "$(lines_of "$REG_LOG")" = 1 ]
+  [ ! -e "$SD/panel.ensure.lock" ]
+  # the lock was a directory once: a stale one an older claude-tab left goes too
+  mkdir "$SD/panel.ensure.lock"
+  python3 -I -c 'import os,sys; os.utime(sys.argv[1], (1000,) * 2)' "$SD/panel.ensure.lock"
+  run sh "$CT" panel ensure
+  [ "$status" -eq 0 ]
   [ ! -e "$SD/panel.ensure.lock" ]
 }
 

@@ -245,7 +245,10 @@ show; a failure leaves no marker.
 `uninstall` is `stop` and removing the marker (iTerm2 has no call that removes a
 registration, so the tool is unticked by hand; it removes `panel.reload` too).
 `ensure` is silent and runs one at a time: nothing without the marker; nothing
-when `panel.ensure.lock` (a directory in the state directory) exists and is under
+when `panel.ensure.lock` (a file in the state directory holding the pid of the
+`ensure` that has it, created under the shell's noclobber and not with `mkdir`,
+which does not exclude everywhere: uutils coreutils 0.10.0 on Ubuntu 26.04
+answers 0 to both callers of a race) exists and is under
 a minute old, an older one being taken over; nothing while `/health` answers and
 no reload is owed; else `start`. **A registration is owed when `ensure` had to
 start the server**: that call creates the empty `panel.reload`, waits up
