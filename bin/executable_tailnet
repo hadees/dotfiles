@@ -63,6 +63,11 @@
 #   umount <name>            unmount it (the rclone daemon exits with it)
 #   mounts                   configured mounts and whether each is mounted
 #   lan                      this network's default gateway and whether its MAC is a known LAN
+# launchd and other minimal environments leave the system admin directories
+# off PATH, and ifconfig, netstat and arp live there: without them a host on
+# a known LAN reads as away. Appended, so a stub or a newer copy still wins.
+PATH="${PATH:+$PATH:}/usr/sbin:/sbin"
+
 set -u
 
 TAILNET_STATE=${TAILNET_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/tailnet}

@@ -51,7 +51,10 @@ peers only; the daemons run `--accept-routes`), so a LAN behind a subnet
 router is reachable away from it. The most specific route holding the address
 decides (longest prefix; an exit node's `/0` never does), and what happens
 next depends on whether this machine is *on* that route, meaning one of its
-own interface addresses (`ifconfig`, else `ip -4 addr`) is inside it. Per
+own interface addresses (`ifconfig`, else `ip -4 addr`) is inside it. The script appends `/usr/sbin:/sbin` to its
+PATH (so does `remote-mcp`, for `netstat`), because a launchd job's PATH may
+leave them out, and without `ifconfig`, `netstat` and `arp` a host on a
+known LAN read as away and went through the proxy (2026-12-21). Per
 daemon, cwd's tailnet first:
 
 | Case | Test | Verdict |

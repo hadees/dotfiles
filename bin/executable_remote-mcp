@@ -65,6 +65,11 @@
 #   remote-mcp forward <server>        run a server's forwarder in the
 #                                      foreground
 #   remote-mcp dir                     the state directory
+# launchd and other minimal environments leave the system admin directories
+# off PATH, and ifconfig, netstat and arp live there: without them a host on
+# a known LAN reads as away. Appended, so a stub or a newer copy still wins.
+PATH="${PATH:+$PATH:}/usr/sbin:/sbin"
+
 set -u
 
 die() { printf 'remote-mcp: %s\n' "$*" >&2; exit 1; }
