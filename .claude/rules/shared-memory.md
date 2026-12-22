@@ -155,6 +155,11 @@ summarised away.
   contains `peer-console` add nothing.
 - `web-fetching` when the tool is exactly `WebFetch`, whatever the result, so a
   session's or subagent's first WebFetch brings the fallback rule.
+- `tool-versions` when the Bash command runs `ssh` or `adb` in any position
+  (`REMOTE_COMMAND`), whatever the result, so a session's or subagent's first
+  shell on another host brings the confirm-the-binary rule. The hook runs
+  after that first command, so the guard before it is the index line, which
+  carries the instruction itself. A command that merely names `ssh` (`man ssh`) adds the topic too, once.
 - `session-mail` when the tool is `SendMessage` or starts `mcp__postbox__`, or
   the Bash command runs `am mail` (`MAIL_COMMAND`).
 - `github-accounts` when the Bash command starts with `gh ` or `command gh `
@@ -224,7 +229,7 @@ none may be added (the same stance as `memoryguard hook`, and the reverse of
 
 `hook tool` runs on every Bash call, so `sh` checks the payload against the
 `SIGNING` and `CONNECT` strings, the Claude in Chrome name, `claude-peer start`,
-`stop` and `log`, `am mail`, a command starting `gh `, `gh issue `, `workboard add`, `take`, `show` and `list`, `SendMessage`, `WebFetch` and `mcp__postbox__` before starting
+`stop` and `log`, `am mail`, `ssh` and `adb` before a space, a tab or the command's end, a command starting `gh `, `gh issue `, `workboard add`, `take`, `show` and `list`, `SendMessage`, `WebFetch` and `mcp__postbox__` before starting
 python. The strings in the `case` in the script and the constants in the
 python must be edited together.
 

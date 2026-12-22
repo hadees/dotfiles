@@ -23,8 +23,7 @@ in the conversation, read its file before the work it covers:
   before you start, stop or re-task a peer or log `done`; before Lead puts
   anything to me, or when I grant or revoke an approval (the row goes in
   `~/.claude-shared/approvals-ledger.md`).
-- `github-accounts.md`: your first `gh` command in a session, which the
-  shared-memory hook adds; read it first if the hook is not wired.
+- `github-accounts.md`: before your first `gh` command in a session.
 - `issues.md`, `issue-reading.md`: before you write or work an issue.
 - `commit-signing.md`: a commit or tag that fails, including `failed to fill
   whole buffer` or `failed to write commit object`.
@@ -35,6 +34,7 @@ in the conversation, read its file before the work it covers:
   when showing me a page.
 - `seeing-another-pane.md`: before asking me for a screenshot, or before
   taking the screen.
+- `tool-versions.md`: check a tool's binary and version before relying on it.
 - `relaunching-iterm2.md`: work that needs iTerm2 to quit.
 - `gpt-seats.md`: before dispatching any `gpt-*` agent, after a `plan-fable`
   that ended in failure, incomplete output or on a substituted model, or before
