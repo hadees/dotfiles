@@ -71,7 +71,7 @@ start_bundle() {
   local out slug payload
   export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state" CLAUDE_CONFIG_DIR="$BATS_TEST_TMPDIR/profile"
   export SHARED_MEMORY_DIR="$(dirname "$SHARED_MEMORY")"
-  for slug in commit-signing tailnet-routed-ssh claude-in-chrome peer-lifetime seeing-another-pane session-mail github-accounts issues issue-reading; do
+  for slug in commit-signing tailnet-routed-ssh claude-in-chrome peer-lifetime seeing-another-pane session-mail github-accounts issues issue-reading tool-versions; do
     case "$slug" in
     commit-signing) payload='{"hook_event_name":"PostToolUseFailure","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"git commit"},"error":"Exit code 128\nerror: 1Password: failed to fill whole buffer"}' ;;
     tailnet-routed-ssh) payload='{"hook_event_name":"PostToolUseFailure","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"ssh h"},"error":"Exit code 255\nssh: Could not resolve hostname h"}' ;;
@@ -81,6 +81,7 @@ start_bundle() {
     session-mail) payload='{"hook_event_name":"PostToolUse","session_id":"s-'$slug'","tool_name":"SendMessage","tool_input":{},"tool_response":"ok"}' ;;
     github-accounts) payload='{"hook_event_name":"PostToolUse","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"gh pr list"},"tool_response":"ok"}' ;;
     issues) payload='{"hook_event_name":"PostToolUse","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"cd x && gh issue create --title t"},"tool_response":"ok"}' ;;
+    tool-versions) payload='{"hook_event_name":"PostToolUse","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"cd x && adb shell ip -V"},"tool_response":"ok"}' ;;
     issue-reading) payload='{"hook_event_name":"PostToolUse","session_id":"s-'$slug'","tool_name":"Bash","tool_input":{"command":"cd x && gh issue list"},"tool_response":"ok"}' ;;
     esac
     out="$(printf '%s' "$payload" | sh "$SM" hook tool)"
@@ -272,6 +273,11 @@ role_topic_checks() {
 @test "github-accounts is a tool topic, added on a session's first gh command, with the wrapper rules" {
   role_topic_checks github-accounts tool '## GitHub accounts (gh CLI)' \
     '**Run `gh` plain' 'never prefix it with `GH_TOKEN=`' 'gh-doctor'
+}
+
+@test "tool-versions is a tool topic, added on a remote shell, with the confirm-and-record rule" {
+  role_topic_checks tool-versions tool '## Confirm the tool before you rely on it' \
+    '`command' 'absolute path' 'is a stop' 'never a substitute for the check'
 }
 
 @test "issues is a tool topic with the brief headings, the stamp lines and the private-details rule" {
