@@ -51,12 +51,13 @@ Topics this file does not import:
 - `claude-in-chrome.md`: the browser.
 - `seeing-another-pane.md`: a pane.
 - `web-fetching.md`: a fetched page.
+- `tool-versions.md`: a shell on another host.
 - `delegation-and-model-routing.md`: how to delegate.
 
 @topics/always-here.md
 EOF
   local t
-  for t in always-here talking-to-sessions claude-peers peer-seat lead approvals peer-lifetime session-mail github-accounts issues issue-reading commit-signing tailnet-routed-ssh claude-in-chrome seeing-another-pane web-fetching delegation-and-model-routing; do
+  for t in always-here talking-to-sessions claude-peers peer-seat lead approvals peer-lifetime session-mail github-accounts issues issue-reading commit-signing tailnet-routed-ssh claude-in-chrome seeing-another-pane web-fetching tool-versions delegation-and-model-routing; do
     printf '## Fixture %s\n\nBODY-%s\n' "$t" "$t" > "$SHARED_MEMORY_DIR/topics/$t.md"
   done
 
@@ -511,14 +512,14 @@ EOF
 @test "hook tool: a failed ssh, scp, sftp or curl adds tailnet-routed-ssh, on both events" {
   run tool "$SSH_FAIL"
   [ "$status" -eq 0 ]
-  [[ "$(context)" == *BODY-tailnet-routed-ssh ]]
+  [[ "$(context)" == *BODY-tailnet-routed-ssh* ]]
   run tool '{"hook_event_name":"PostToolUse","session_id":"s2","tool_name":"Bash","tool_input":{"command":"curl -s http://h/"},"tool_response":{"stdout":"","stderr":"curl: (7) Failed to connect to h port 80"}}'
   [ "$(printf '%s' "$output" | python3 -c 'import json, sys; print(json.load(sys.stdin)["hookSpecificOutput"]["hookEventName"])')" = PostToolUse ]
-  [[ "$(context)" == *BODY-tailnet-routed-ssh ]]
+  [[ "$(context)" == *BODY-tailnet-routed-ssh* ]]
   local c
   for c in 'scp a h:b' 'x; sftp h' 'a | ssh h' '(ssh h)' 'echo $(curl h)' 'ssh h'; do
     run tool "{\"hook_event_name\":\"PostToolUse\",\"session_id\":\"$c\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$c\"},\"tool_response\":\"No route to host\"}"
-    [[ "$(context)" == *BODY-tailnet-routed-ssh ]] || { echo "no match: $c"; false; }
+    [[ "$(context)" == *BODY-tailnet-routed-ssh* ]] || { echo "no match: $c"; false; }
   done
 }
 
@@ -685,10 +686,22 @@ bash_payload() {
   done
 }
 
-@test "hook tool: one signing failure that is also an ssh failure adds both, signing first" {
+@test "hook tool: ssh or adb as a command adds tool-versions once a session; a word that only contains them adds nothing" {
+  local c
+  for c in 'sshd -t' 'ssh-keygen -l -f k' 'autossh h' 'adblock' 'adb-sync x' 'echo hi'; do
+    run tool "{\"hook_event_name\":\"PostToolUse\",\"session_id\":\"n-$c\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$c\"},\"tool_response\":\"ok\"}"
+    [ -z "$output" ] || { echo "added for: $c"; false; }
+  done
+  run tool '{"hook_event_name":"PostToolUse","session_id":"tv1","tool_name":"Bash","tool_input":{"command":"x && adb shell ip -V"},"tool_response":"ok"}'
+  [[ "$(context)" == *BODY-tool-versions ]]
+  run tool '{"hook_event_name":"PostToolUseFailure","session_id":"tv1","tool_name":"Bash","tool_input":{"command":"ssh h true"},"error":"Exit code 1"}'
+  [ -z "$output" ]
+}
+
+@test "hook tool: one signing failure that is also an ssh failure adds both, signing first, then tool-versions for the ssh" {
   run tool '{"hook_event_name":"PostToolUseFailure","session_id":"s1","tool_name":"Bash","tool_input":{"command":"ssh h"},"error":"Exit code 255\nop-ssh-sign\nConnection refused"}'
-  [[ "$(context)" == *BODY-commit-signing*BODY-tailnet-routed-ssh ]]
-  [ "$(context | head -1)" = "shared-memory: commit-signing, tailnet-routed-ssh applies to what just happened; from the shared memory:" ]
+  [[ "$(context)" == *BODY-commit-signing*BODY-tailnet-routed-ssh*BODY-tool-versions ]]
+  [ "$(context | head -1)" = "shared-memory: commit-signing, tailnet-routed-ssh, tool-versions applies to what just happened; from the shared memory:" ]
 }
 
 @test "hook tool: the second hit in a session is told and silent, another agent is told again" {
