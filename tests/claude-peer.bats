@@ -6211,6 +6211,9 @@ printf '{"sessionId":"%s","status":"%s","statusUpdatedAt":%s}\n' "${REG_SID:-ses
 touch -a -t 200001010000 "$CLAUDE_PEER_TTY"   # the Return that started it is old input here
 REG
   CLOCK_DO=". '$BATS_TEST_TMPDIR/reg.sh'"
+  # CLOCK_SEEN: the stub session stays until the clock has seen its id (at most 30 s), then
+  # a second more for a few ticks; a fixed time was missed by a loaded runner's watcher
+  CLOCK_SEEN='i=0; until [ -s "$(git rev-parse --absolute-git-dir)/claude-peer.stop.sid" ] || [ $i -ge 300 ]; do sleep 0.1; i=$((i+1)); done; sleep 1'
 }
 
 # clock_sleeps: the watchers' sleeps now running
@@ -6235,9 +6238,9 @@ clock_sleeps() { ps -Ao args= | grep -c "[s]leep $CLAUDE_PEER_TICK"; }
 @test "pane clock: a session with a fresh status, a busy one and one whose subagent just wrote are left alone" {
   clock_env
   mkdir -p "$CLAUDE_CONFIG_DIR/projects/x/sess-3/subagents"
-  REG_STATUS=idle REG_AGE=0 REG_SID=sess-1 FAKE_SHELL_DO=$CLOCK_DO FAKE_SHELL_SLEEP=3 pane alpha
-  REG_STATUS=busy REG_AGE=120 REG_SID=sess-2 FAKE_SHELL_DO=$CLOCK_DO FAKE_SHELL_SLEEP=3 pane beta
-  REG_STATUS=idle REG_AGE=120 REG_SID=sess-3 FAKE_SHELL_DO="$CLOCK_DO; : >'$CLAUDE_CONFIG_DIR/projects/x/sess-3/subagents/agent-1.jsonl'" FAKE_SHELL_SLEEP=3 pane gamma
+  REG_STATUS=idle REG_AGE=0 REG_SID=sess-1 FAKE_SHELL_DO="$CLOCK_DO; $CLOCK_SEEN" pane alpha
+  REG_STATUS=busy REG_AGE=120 REG_SID=sess-2 FAKE_SHELL_DO="$CLOCK_DO; $CLOCK_SEEN" pane beta
+  REG_STATUS=idle REG_AGE=120 REG_SID=sess-3 FAKE_SHELL_DO="$CLOCK_DO; : >'$CLAUDE_CONFIG_DIR/projects/x/sess-3/subagents/agent-1.jsonl'; $CLOCK_SEEN" pane gamma
   press alpha ''
   press beta ''
   press gamma ''
