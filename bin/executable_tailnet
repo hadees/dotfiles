@@ -63,7 +63,13 @@
 #   umount <name>            unmount it (the rclone daemon exits with it)
 #   mounts                   configured mounts and whether each is mounted
 #   lan                      this network's default gateway and whether its MAC is a known LAN
+
 set -u
+# sbin <tool> [args]: run a network tool from /usr/sbin or /sbin, which a launchd
+# job's PATH may leave out (without ifconfig, netstat and arp a host on a known
+# LAN reads as away). Only for these calls: the rest of PATH, tailscaled
+# included, is left as the caller set it.
+sbin() { sb_p=$PATH; PATH="$PATH:/usr/sbin:/sbin"; "$@"; sb_r=$?; PATH=$sb_p; return $sb_r; }
 
 TAILNET_STATE=${TAILNET_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/tailnet}
 TAILNET_LABEL_PREFIX=local.tailnet   # launchd label local.tailnet.<name>
@@ -223,7 +229,7 @@ in_cidr() { # ipv4 a.b.c.d/n -> exit 0 if inside; a /0 never matches
 }
 
 local_ipv4s() { # this machine's interface addresses
-  { ifconfig 2>/dev/null || ip -4 addr 2>/dev/null; } |
+  { sbin ifconfig 2>/dev/null || sbin ip -4 addr 2>/dev/null; } |
     sed -n 's/^[[:space:]]*inet \([0-9.]*\).*/\1/p'
 }
 
@@ -243,8 +249,8 @@ mac_norm() { # mac -> six lowercase two-digit octets joined by ':', or nothing
 
 default_gateways() { # IPv4 gateways of the default routes, one per line
   case $(os) in
-  Darwin) netstat -rn -f inet 2>/dev/null ;;
-  *)      ip -4 route show default 2>/dev/null ;;
+  Darwin) sbin netstat -rn -f inet 2>/dev/null ;;
+  *)      sbin ip -4 route show default 2>/dev/null ;;
   esac | awk '$1 == "default" {
     g = ($2 == "via") ? $3 : $2
     if (g ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && !seen[g]++) print g }'
@@ -254,11 +260,11 @@ neighbour_mac() { # ipv4 -> its MAC (normalised), or nothing
   nm_raw=
   case $(os) in
   Darwin) ;;
-  *) nm_raw=$(ip neigh show 2>/dev/null | awk -v ip="$1" '
+  *) nm_raw=$(sbin ip neigh show 2>/dev/null | awk -v ip="$1" '
        $1 == ip { for (i = 2; i < NF; i++) if ($i == "lladdr") { print $(i + 1); exit } }') ;;
   esac
   # macOS, and Linux with only net-tools: `? (<ip>) at <mac> on en0 ...`
-  [ -n "$nm_raw" ] || nm_raw=$(arp -an 2>/dev/null | awk -v ip="($1)" '$2 == ip && $3 == "at" { print $4; exit }')
+  [ -n "$nm_raw" ] || nm_raw=$(sbin arp -an 2>/dev/null | awk -v ip="($1)" '$2 == ip && $3 == "at" { print $4; exit }')
   mac_norm "$nm_raw"
 }
 
@@ -432,7 +438,7 @@ port_in_use() { # port -> 0 if some tailnet already recorded it or something lis
   # a macOS kernel; netstat reads the same socket table without that walk.
   case $(os) in
   Darwin)
-    netstat -an -p tcp 2>/dev/null | awk -v p="$1" '$NF == "LISTEN" { n = split($4, a, "."); if (a[n] == p) hit = 1 } END { exit !hit }' && return 0 ;;
+    sbin netstat -an -p tcp 2>/dev/null | awk -v p="$1" '$NF == "LISTEN" { n = split($4, a, "."); if (a[n] == p) hit = 1 } END { exit !hit }' && return 0 ;;
   *)
     if command -v lsof >/dev/null 2>&1; then
       lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1 && return 0

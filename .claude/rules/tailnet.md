@@ -63,7 +63,9 @@ daemon, cwd's tailnet first:
 The LAN's identity is its default gateway's MAC, read for nothing (`netstat
 -rn -f inet` and `arp -an` on macOS, `ip -4 route show default` and `ip neigh
 show` elsewhere; chosen by `os()`, not by fall-through) and compared after
-normalising (macOS prints octets without leading zeros). It is checked only
+normalising (macOS prints octets without leading zeros). Those tools run
+through `sbin`, which adds `/usr/sbin:/sbin` for that call only: a launchd
+job's PATH may leave them out, and without them the host reads as away. It is checked only
 when an interface address overlaps a route that holds the target, so a host
 away from the route costs nothing extra. The SSID is not usable (macOS
 redacts it without a signed app holding a Location Services grant, and

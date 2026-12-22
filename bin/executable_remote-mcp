@@ -65,7 +65,13 @@
 #   remote-mcp forward <server>        run a server's forwarder in the
 #                                      foreground
 #   remote-mcp dir                     the state directory
+
 set -u
+# sbin <tool> [args]: run a network tool from /usr/sbin or /sbin, which a launchd
+# job's PATH may leave out (without netstat, port_in_use on macOS sees no
+# listener and takes a busy port). Only for these calls: the rest of PATH, tailscaled
+# included, is left as the caller set it.
+sbin() { sb_p=$PATH; PATH="$PATH:/usr/sbin:/sbin"; "$@"; sb_r=$?; PATH=$sb_p; return $sb_r; }
 
 die() { printf 'remote-mcp: %s\n' "$*" >&2; exit 1; }
 warn() { printf 'remote-mcp: %s\n' "$*" >&2; }
@@ -154,7 +160,7 @@ port_in_use() { # port -> 0 if another server recorded it or something listens
   # a macOS kernel; netstat reads the same socket table without that walk.
   case $(uname -s 2>/dev/null) in
   Darwin)
-    netstat -an -p tcp 2>/dev/null | awk -v p="$1" '$NF == "LISTEN" { n = split($4, a, "."); if (a[n] == p) hit = 1 } END { exit !hit }' && return 0 ;;
+    sbin netstat -an -p tcp 2>/dev/null | awk -v p="$1" '$NF == "LISTEN" { n = split($4, a, "."); if (a[n] == p) hit = 1 } END { exit !hit }' && return 0 ;;
   *)
     if command -v lsof >/dev/null 2>&1; then
       lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1 && return 0
