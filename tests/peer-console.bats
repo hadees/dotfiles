@@ -659,8 +659,10 @@ assert "\n" not in t and "\r" not in t, t' "$FAKE_DIR/sends.log"
   Y='{"last":"P2","prompts":{"P1":{"state":2,"command":"banner","exit":0,"out":[1,1]},"P2":{"state":0,"out":[1,1],"pstart":1}},"ids":["P1","P2"],"screen":[]}'
   frames 1 "[$X, $X, $Y]"
   frames 2 '[{"last":"P2","prompts":{"P1":{"state":2,"command":"banner","exit":0,"out":[1,1]},"P2":{"state":0,"command":"rm -rf build","out":[1,1],"pstart":1}},"ids":["P1","P2"],"screen":[]}]'
-  run peer-console stage --why x -- 'rm -rf build'
-  [ "$status" -eq 0 ]
+  # Three polls before the next prompt: at the suite's tick the accept window is
+  # 0.2 s, which a loaded CI runner has overrun (600 ms), so this test gets 2 s.
+  PEER_CONSOLE_TICK=0.2 run peer-console stage --why x -- 'rm -rf build'
+  [ "$status" -eq 0 ] || { echo "$status $output"; false; }
   [[ "${lines[0]}" == state=staged$'\texit=-\tid=P2\t'* ]]
   [ "$(nsends)" -eq 2 ]
 }
