@@ -276,8 +276,11 @@ role_topic_checks() {
 }
 
 @test "tool-versions is a tool topic, added on a remote shell, with the confirm-and-record rule" {
+  # A wrapper function is exempt from the absolute path: a path around the
+  # `gh` or `ssh` function drops the account or tailnet it routes.
   role_topic_checks tool-versions tool '## Confirm the tool before you rely on it' \
-    '`command' 'absolute path' 'is a stop' 'never a substitute for the check'
+    '`command' 'absolute path' 'is a stop' 'never a substitute for the check' \
+    'shell function or alias answers the name' 'drops the routing' 'keep calling it by name' '`type -a`'
 }
 
 @test "tool-versions is added for ssh or adb before a tab or at the command's end" {
