@@ -280,6 +280,17 @@ role_topic_checks() {
     '`command' 'absolute path' 'is a stop' 'never a substitute for the check'
 }
 
+@test "tool-versions is added for ssh or adb before a tab or at the command's end" {
+  local out cmd n=0
+  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state" CLAUDE_CONFIG_DIR="$BATS_TEST_TMPDIR/profile"
+  export SHARED_MEMORY_DIR="$(dirname "$SHARED_MEMORY")"
+  for cmd in 'ssh\th true' 'adb\tshell ip -V' 'man ssh'; do
+    n=$((n + 1))
+    out="$(printf '{"hook_event_name":"PostToolUse","session_id":"s-tv%s","tool_name":"Bash","tool_input":{"command":"%s"},"tool_response":"ok"}' "$n" "$cmd" | sh "$SM" hook tool)"
+    grep -qF '## Confirm the tool before you rely on it' <<< "$out" || { echo "no tool-versions for: $cmd"; false; }
+  done
+}
+
 @test "issues is a tool topic with the brief headings, the stamp lines and the private-details rule" {
   role_topic_checks issues tool '## Issues: writing one' \
     '### What and why' '### Where' '### Done when' '### Not in scope' '### Source material' \

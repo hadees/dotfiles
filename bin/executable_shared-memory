@@ -70,7 +70,7 @@ hook)
     *"Could not resolve host"* | *"Connection refused"* | *"Connection timed out"* | *"Operation timed out"* | *"No route to host"*) ;;
     *"Connection closed by"* | *"kex_exchange_identification"* | *"Failed to connect to"* | *"Couldn't connect to server"*) ;;
     *"Network is unreachable"* | *"SOCKS"* | *"claude-in-chrome"*) ;;
-    *'"gh '* | *'"command gh '* | *"gh issue "* | *"workboard add"* | *"workboard take"* | *"workboard show"* | *"workboard list"* | *"claude-peer start"* | *"claude-peer stop"* | *"claude-peer log"* | *"peer-console"* | *"am mail"* | *"ssh "* | *"adb "* | *SendMessage* | *mcp__postbox__* | *WebFetch*) ;;
+    *'"gh '* | *'"command gh '* | *"gh issue "* | *"workboard add"* | *"workboard take"* | *"workboard show"* | *"workboard list"* | *"claude-peer start"* | *"claude-peer stop"* | *"claude-peer log"* | *"peer-console"* | *"am mail"* | *"ssh "* | *"adb "* | *'ssh\t'* | *'adb\t'* | *'ssh"'* | *'adb"'* | *SendMessage* | *mcp__postbox__* | *WebFetch*) ;;
     *) exit 0 ;;
     esac
   fi
