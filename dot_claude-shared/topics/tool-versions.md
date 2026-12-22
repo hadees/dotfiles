@@ -15,5 +15,6 @@
   network down).
 - Keep what you confirm. Where a repo records tool versions per host, read
   it first as the expectation, check it cheaply on the host, and update the
-  record when it is wrong or missing. The record is a hint that can go
-  stale, never a substitute for the check.
+  record when it is wrong or missing; where the repo keeps none, start one
+  with what you confirmed. The record is a hint that can go stale, never a
+  substitute for the check.

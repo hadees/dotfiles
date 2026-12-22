@@ -157,8 +157,10 @@ summarised away.
   session's or subagent's first WebFetch brings the fallback rule.
 - `tool-versions` when the Bash command runs `ssh` or `adb` in any position
   (`REMOTE_COMMAND`), whatever the result, so a session's or subagent's first
-  shell on another host brings the confirm-the-binary rule; the same check on
-  this machine has only the index line.
+  shell on another host brings the confirm-the-binary rule. The hook runs
+  after that first command, so the guard before it is the index line, which
+  carries the instruction itself; the same check on this machine has only that
+  line. A command that merely names `ssh` (`man ssh`) adds the topic too, once.
 - `session-mail` when the tool is `SendMessage` or starts `mcp__postbox__`, or
   the Bash command runs `am mail` (`MAIL_COMMAND`).
 - `github-accounts` when the Bash command starts with `gh ` or `command gh `

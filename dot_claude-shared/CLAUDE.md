@@ -34,7 +34,7 @@ in the conversation, read its file before the work it covers:
   when showing me a page.
 - `seeing-another-pane.md`: before asking me for a screenshot, or before
   taking the screen.
-- `tool-versions.md`: before relying on a tool's options on any host.
+- `tool-versions.md`: confirm a tool's binary and version on the host first.
 - `relaunching-iterm2.md`: work that needs iTerm2 to quit.
 - `gpt-seats.md`: before dispatching any `gpt-*` agent, after a `plan-fable`
   that ended in failure, incomplete output or on a substituted model, or before
