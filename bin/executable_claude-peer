@@ -112,9 +112,10 @@
 #   slots [<dir>]            slot<TAB>running|waiting<TAB>worktree<TAB>pid<TAB>
 #                            leader<TAB>session name per slot of the repository
 #   panes [<dir>]            slot<TAB>running|waiting<TAB>pid<TAB>leader<TAB>
-#                            worktree<TAB>iTerm2 session id<TAB>suite per pane
-#                            (- and - when the pane recorded none); --all: the
-#                            same for every repository with a pane on this machine
+#                            worktree<TAB>iTerm2 session id<TAB>suite<TAB>session
+#                            name per pane (- and - when the pane recorded no id
+#                            and suite); --all: the same for every repository
+#                            with a pane on this machine
 #   tab-lead [--session <iTerm2 session id>] [<dir>]
 #                            key<TAB>value rows (- when empty) saying which Claude
 #                            session is in the Lead pane of the tab the pane
@@ -2718,7 +2719,8 @@ cmd_slots() {
 }
 
 # [<dir>] -> slot<TAB>running|waiting<TAB>pid<TAB>leader<TAB>worktree<TAB>iTerm2 session
-# id<TAB>suite per live pane of the repository (- and - for a pane that recorded none)
+# id<TAB>suite<TAB>session name per live pane of the repository (- and - for a pane that
+# recorded no id and suite). The name is here so that a reader composes none of its own.
 cmd_panes() {
   if [ "${1-}" = --all ]; then
     [ $# -eq 1 ] || usage
@@ -2737,6 +2739,7 @@ cmd_panes() {
   [ $# -le 1 ] || usage
   [ -z "${1-}" ] || cd -- "$1" 2>/dev/null || exit 0
   repo=$(repo_root_q) || exit 0
+  rname=$(rname_of "$repo")
   wd=$(wait_dir "$repo")
   { cmd_peers "$repo" | while IFS='	' read -r w p l _; do
       printf '%s\trunning\t%s\t%s\t%s\n' "${w##*/}" "$p" "$l" "$w"
@@ -2747,8 +2750,8 @@ cmd_panes() {
   } | while IFS='	' read -r sl st p l w; do
     tf=
     for f in "$wd"/*."$p".term; do [ -f "$f" ] && { tf=$f; break; }; done
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sl" "$st" "$p" "$l" "$w" \
-      "$([ -z "$tf" ] || sed -n 1p "$tf")" "$([ -z "$tf" ] || sed -n 2p "$tf")"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sl" "$st" "$p" "$l" "$w" \
+      "$([ -z "$tf" ] || sed -n 1p "$tf")" "$([ -z "$tf" ] || sed -n 2p "$tf")" "$(session_name "$sl")"
   done | awk -F'\t' -v OFS='\t' '{ if ($6 == "") $6 = "-"; if ($7 == "") $7 = "-"; print }' | LC_ALL=C sort
 }
 

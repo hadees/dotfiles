@@ -132,23 +132,24 @@ registered session and decides for its own Bash.
 
 Resolution order, first match wins: an iTerm2 session id (a UUID, with or
 without its `w<n>t<n>p<n>:` prefix); a pid, as a registry session or a
-`claude-peer panes` row; a `claude-peer` slot (the caller's own
-repository's when it has one, compared by git common directory, so a slot or
-linked worktree is its repository and two clones with one name are two; a running pane wins; several waiting ones are narrowed
-to the caller's own leader); `<repo>-<slot>`, the name `claude-peer` gives the
-pane's session (the base name of the leader's main checkout, in session-name
-characters, and the slot), which names another
-repository's pane while it waits (`list` prints that name for every pane
-outside the caller's repository, and a pid for each pane whose printed name
-another pane shares); a live registry session by name or
-`tabname` label. The rows are plain `panes` (the caller's repository) and
-`panes --all`, one per pid. `--all` reads the index each `claude-peer` pane
-writes, `$HOME/.local/state/claude-peer/panes/<pid>` (one line, its repository,
-removed with the pane; a dead pid's file is removed by the reader), so a
-waiting pane, which has no registry session, is nameable from any repository
-(a pane opened before the index existed, only from its own). It is under
-`$HOME`, not `XDG_STATE_HOME`, so no variable in front of the command changes
-the rows. More than one is
+`claude-peer panes` row; a `claude-peer` slot of the caller's repository (a
+running pane wins; several waiting ones are narrowed to the caller's own
+leader); a pane's session name, `<repo>-<slot>`, in any repository (the
+caller's own first; panes of two repositories are exit 4); a live registry
+session by name or `tabname` label. **A pane's two names never widen**: its
+slot names it inside its own repository and nowhere else, its session name
+from anywhere, also while it waits and has no registry session. Neither fact
+behind them is worked out here from a leader's path. `claude-peer` says both:
+plain `panes` is the caller's repository's panes, the eighth column of a row is
+its session name, and `panes --all` adds every repository's rows, one per pid,
+from the index each pane writes, `$HOME/.local/state/claude-peer/panes/<pid>`
+(one line, its repository, removed with the pane; a dead pid's file is removed
+by the reader; a pane opened before the index existed is nameable only from its
+own repository). It is under `$HOME`, not `XDG_STATE_HOME`, so `XDG_STATE_HOME`
+in front of the command does not change the rows. `list` prints a pane under
+the name that reaches it from where the caller stands (its slot at home, its
+session name elsewhere), and its pid where that name would reach another pane
+or none. More than one is
 exit 4. A pane whose process has no terminal is never a candidate, and a
 waiting pane opened before `claude-peer` recorded its session id is exit 4
 ("reopen its tab"). `get-var path` is set only where iTerm2's shell
@@ -212,9 +213,9 @@ binding check compares the terminal iTerm2 reports for the session id with the
 one scope judged (`failed:binding`, exit 1), so the content is of the pane the
 verdict was about.
 
-**`list` judges every pane, so its cost is per pane.** Each pane's `<repo>-<slot>`
-and whether it is the caller's repository's are worked out once, in `init`, as two
-more columns of the pane rows. On a loaded machine every
+**`list` judges every pane, so its cost is per pane.** Naming a pane
+starts no process per pane: one `awk` in `init` reads `claude-peer`'s two
+answers. On a loaded machine every
 process start costs tenths of a second (2026-11-16, load average 260: an `awk`
 0.3 s, `tabname` 1.5 s; `list` of 27 panes took over two minutes and outran the
 Bash tool's limit). So `python3` is resolved once from `PATH` to the interpreter
