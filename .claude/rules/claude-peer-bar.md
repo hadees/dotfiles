@@ -173,9 +173,6 @@ seconds back, whole hours plus ten minutes; a postbox stub records its calls.
 
 ## The Ideas pane
 
-The cap below counts `*-ideas` session names, the Ideas pane's sessions; the note and the deny
-list reach every non-hand-off pane start.
-
 Every session a pane starts that is not a hand-off (`pg_ho` is not 1: Return, a picker
 row, a typed task, `c`, a plain `claude-peer start`) is the operator's Ideas seat: one
 idea per session, researched and shaped in chat, ended with one card in the queue. A
@@ -187,15 +184,18 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   (`checkout --detach`, no fetch; a slot with no `origin/HEAD`, or commits no branch of
   the remote holds, stays). Anything else is left as it is. `HEAD` and the branch at
   start are `pg_h0` and `pg_b0`.
-- **The cap.** Before a slot is taken, the live sessions named `*-ideas` are counted
-  across the registry of every `profile_dirs` directory (`pane_idea_sessions`: name and
-  pid only, the pid passing `session_same`). With `claude-peer.pane-max` (default 2; 0
-  never warns; not a number is 2) or more open, the pane prints `claude-peer: <n>
-  conversations are open (<names>); Return again opens another` and waits; a second
+- **The cap.** Before a slot is taken, the live sessions named `<rname>-ideas` (this
+  repository's Ideas session; other repositories' never count, operator 2026-12-23: "it
+  should allow one per repo") are counted across the registry of every `profile_dirs`
+  directory (`pane_idea_sessions`: name, pid and `cwd`, the pid passing `session_same` and the `cwd` being in this repository by `repo_id`, so two clones with one name are two repositories).
+  With `claude-peer.pane-max` (default 1; 0 never warns; not a number is 1) or more open,
+  the pane prints `claude-peer: <rname>-ideas is already open in this repository; Return
+  again opens another` and waits; one slot holds that name (a second Ideas tab takes a
+  pool slot, whose session is never counted), so a `pane-max` of 2 or more never warns; a second
   start within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
   stamp is the pane's own `pn_cap_t`, so another pane's Return does not count as the
   second one. The cap sits before the slot because a refusal after it would leave a
-  claim. The registry layout (`sessions/<pid>.json`, its `name`) is observed, not an
+  claim. The registry layout (`sessions/<pid>.json`, its `name` and `cwd`) is observed, not an
   interface.
 - **The arguments** follow `--permission-mode` and come before `--agent`: `--disallowedTools
   <deny list>`, then the seat note joins the system prompt. The deny list is **one** argument,

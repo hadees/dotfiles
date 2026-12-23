@@ -1173,11 +1173,11 @@ tab_log() { grep -F "tab lead: " "$REPO/.git/claude-peer.log" 2>/dev/null || tru
   tab_on
   tl_world
   tl_lead "$OTHER"
-  fake_ideas_sessions aa bb
+  fake_ideas_sessions aa proj
   pane alpha
   press alpha ''
   until_ok 'grep -qF "nothing started." "$BATS_TEST_TMPDIR/pane-alpha.out"'
-  no grep -q "conversations are open" "$BATS_TEST_TMPDIR/pane-alpha.out"
+  no grep -q "already open in this repository" "$BATS_TEST_TMPDIR/pane-alpha.out"
 }
 
 @test "tab lead: a pane opened by an entry starts when its Lead cannot be seen, and notes it once over two starts" {
@@ -6038,7 +6038,9 @@ fake_ideas_sessions() {
   for n in "$@"; do
     sleep 300 3>&- &
     PANES="$PANES $!"
-    printf '{"pid":%s,"name":"%s-ideas","status":"idle"}\n' "$!" "$n" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
+    # this repository's session (proj) runs in it; another repository's in a clone of its own
+    d=$REPO; [ "$n" = proj ] || { d=$BATS_TEST_TMPDIR/other-$n; [ -d "$d" ] || git init -q "$d"; }
+    printf '{"pid":%s,"name":"%s-ideas","status":"idle","cwd":"%s"}\n' "$!" "$n" "$d" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
   done
   export CLAUDE_CONFIG_DIR=$BATS_TEST_TMPDIR/cfg
 }
@@ -6166,27 +6168,54 @@ fake_ideas_sessions() {
   [ "$(git -C "$wt" rev-parse HEAD)" = "$mine" ]
 }
 
-@test "ideas seat: two open conversations make the first Return say so, the second starts and notes it" {
-  fake_ideas_sessions aa bb
+@test "ideas seat: this repository's open Ideas session makes the first Return say so, the second starts and notes it" {
+  fake_ideas_sessions aa proj
   FAKE_SHELL_SLEEP=1 pane alpha
   hold_tty alpha
   press alpha ''
-  until_ok 'grep -q "^claude-peer: 2 conversations are open (aa-ideas, bb-ideas); Return again opens another\$" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  until_ok 'grep -q "^claude-peer: proj-ideas is already open in this repository; Return again opens another\$" "$BATS_TEST_TMPDIR/pane-alpha.out"'
   [ "$(shell_runs)" -eq 0 ]
   [ -z "$(sh "$BIN" peers)" ]
   press alpha ''
   until_ok '[ "$(shell_runs)" -eq 1 ]'
-  grep -q "$(printf '\tAlpha\tnote\tpane over cap: 3')" "$REPO/.git/claude-peer.log"
-  [ "$(grep -c 'conversations are open' "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 1 ]
+  grep -q "$(printf '\tAlpha\tnote\tpane over cap: 2')" "$REPO/.git/claude-peer.log"
+  [ "$(grep -c 'already open in this repository' "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 1 ]
 }
 
-@test "ideas seat: pane-max 0 never warns" {
+@test "ideas seat: an Ideas session running in this repository's slot worktree counts" {
+  git -C "$REPO" worktree add -q --detach "$REPO/.claude/worktrees/ideas"
+  mkdir -p "$BATS_TEST_TMPDIR/cfg/sessions"
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '{"pid":%s,"name":"proj-ideas","status":"idle","cwd":"%s"}\n' "$!" "$REPO/.claude/worktrees/ideas" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
+  export CLAUDE_CONFIG_DIR=$BATS_TEST_TMPDIR/cfg
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok 'grep -q "proj-ideas is already open in this repository" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  [ "$(shell_runs)" -eq 0 ]
+}
+
+@test "ideas seat: other repositories' Ideas sessions never count, and pane-max 0 never warns" {
   fake_ideas_sessions aa bb
+  # another repository also called proj: its proj-ideas is not this one's
+  twin=$BATS_TEST_TMPDIR/elsewhere/proj; mkdir -p "$twin"; git init -q "$twin"
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '{"pid":%s,"name":"proj-ideas","status":"idle","cwd":"%s"}\n' "$!" "$twin" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
+  # a record with no cwd is nobody's: git -C "" would answer for the pane's own directory
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '{"pid":%s,"name":"proj-ideas","status":"idle"}\n' "$!" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
+  FAKE_SHELL_SLEEP=1 pane beta
+  press beta ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-beta.out"
+  fake_ideas_sessions proj
   git -C "$REPO" config claude-peer.pane-max 0
   FAKE_SHELL_SLEEP=1 pane alpha
   press alpha ''
-  until_ok '[ "$(shell_runs)" -eq 1 ]'
-  no grep -q 'conversations are open' "$BATS_TEST_TMPDIR/pane-alpha.out"
+  until_ok '[ "$(shell_runs)" -eq 2 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-alpha.out"
   [ ! -e "$REPO/.git/claude-peer.log" ] || no grep -q 'pane over cap' "$REPO/.git/claude-peer.log"
 }
 
@@ -7075,15 +7104,15 @@ dup_ask() {
 
 @test "ideas pane: the cap says pick again in slot ideas and Return again in slot alpha" {
   git config --global claude-peer.picker list
-  fake_ideas_sessions aa bb
+  fake_ideas_sessions aa proj
   FAKE_SHELL_SLEEP=1 pane ideas
   hold_tty ideas
   press ideas ''
-  pane_says ideas 'claude-peer: 2 conversations are open (aa-ideas, bb-ideas); pick again to open another'
+  pane_says ideas 'claude-peer: proj-ideas is already open in this repository; pick again to open another'
   FAKE_SHELL_SLEEP=1 pane alpha
   hold_tty alpha
   press alpha ''
-  pane_says alpha 'claude-peer: 2 conversations are open (aa-ideas, bb-ideas); Return again opens another'
+  pane_says alpha 'claude-peer: proj-ideas is already open in this repository; Return again opens another'
   [ "$(shell_runs)" -eq 0 ]
 }
 
