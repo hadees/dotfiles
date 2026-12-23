@@ -112,8 +112,10 @@
 #   slots [<dir>]            slot<TAB>running|waiting<TAB>worktree<TAB>pid<TAB>
 #                            leader<TAB>session name per slot of the repository
 #   panes [<dir>]            slot<TAB>running|waiting<TAB>pid<TAB>leader<TAB>
-#                            worktree<TAB>iTerm2 session id<TAB>suite per pane
-#                            (- and - when the pane recorded none)
+#                            worktree<TAB>iTerm2 session id<TAB>suite<TAB>session
+#                            name per pane (- and - when the pane recorded no id
+#                            and suite); --all: the same for every repository
+#                            with a pane on this machine
 #   tab-lead [--session <iTerm2 session id>] [<dir>]
 #                            key<TAB>value rows (- when empty) saying which Claude
 #                            session is in the Lead pane of the tab the pane
@@ -695,8 +697,13 @@ pane_cleanup() {
   kill $(grep -x '[0-9][0-9]*' "$pn_me.jobs" 2>/dev/null) 2>/dev/null
   [ -z "${pn_rpid-}" ] || kill "$pn_rpid" 2>/dev/null
   [ -z "${pn_look-}" ] || rm -f "$pn_look"
+  [ -z "${pn_idx-}" ] || rm -f "$pn_idx"
   rm -f "$pn_me" "$pn_me".*
 }
+
+# fixed under HOME, not XDG_STATE_HOME: pane-sight reads it, and no variable set in front
+# of pane-sight may change its answer
+pane_index_dir() { printf '%s/.local/state/claude-peer/panes\n' "$HOME"; }
 
 pane_shell() { # leave: forget this pane, hand the terminal back, become a shell
   pane_cleanup
@@ -2135,6 +2142,9 @@ pane() {
   pn_it=${ITERM_SESSION_ID-}
   case $pn_it in w[0-9]*t[0-9]*p[0-9]*:*) pn_it=${pn_it#*:};; esac
   { printf '%s\n%s\n' "${pn_it:--}" "${IT2_SUITE:--}" >"$pn_me.term"; } 2>/dev/null || :
+  # the machine-wide index `panes --all` reads: one file per pane, its repository
+  pn_idx=$(pane_index_dir)/$$
+  { mkdir -p "${pn_idx%/*}" && printf '%s\n' "$repo" >"$pn_idx"; } 2>/dev/null || pn_idx=
   pn_tty=${CLAUDE_PEER_TTY:-/dev/tty}
   pn_had=0; ! pane_tty_ok || pn_had=1
   pn_rpid= pn_reader=1 pn_intr= pn_ended=0 pn_pad= pn_rows= pn_cols= pn_lay=none pn_al=0 pn_qn=0
@@ -2714,11 +2724,27 @@ cmd_slots() {
 }
 
 # [<dir>] -> slot<TAB>running|waiting<TAB>pid<TAB>leader<TAB>worktree<TAB>iTerm2 session
-# id<TAB>suite per live pane of the repository (- and - for a pane that recorded none)
+# id<TAB>suite<TAB>session name per live pane of the repository (- and - for a pane that
+# recorded no id and suite). The name is here so that a reader composes none of its own.
 cmd_panes() {
+  if [ "${1-}" = --all ]; then
+    [ $# -eq 1 ] || usage
+    # every repository with a live pane, from the index; a dead pid's file is removed
+    for pa_f in "$(pane_index_dir)"/*; do
+      [ -f "$pa_f" ] || continue
+      pa_p=${pa_f##*/}
+      case $pa_p in ''|*[!0-9]*) continue;; esac
+      kill -0 "$pa_p" 2>/dev/null || { rm -f "$pa_f"; continue; }
+      sed -n 1p "$pa_f"
+    done | LC_ALL=C sort -u | while IFS= read -r pa_r; do
+      [ -d "$pa_r" ] && ( cmd_panes "$pa_r" )
+    done
+    return 0
+  fi
   [ $# -le 1 ] || usage
   [ -z "${1-}" ] || cd -- "$1" 2>/dev/null || exit 0
   repo=$(repo_root_q) || exit 0
+  rname=$(rname_of "$repo")
   wd=$(wait_dir "$repo")
   { cmd_peers "$repo" | while IFS='	' read -r w p l _; do
       printf '%s\trunning\t%s\t%s\t%s\n' "${w##*/}" "$p" "$l" "$w"
@@ -2729,8 +2755,8 @@ cmd_panes() {
   } | while IFS='	' read -r sl st p l w; do
     tf=
     for f in "$wd"/*."$p".term; do [ -f "$f" ] && { tf=$f; break; }; done
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sl" "$st" "$p" "$l" "$w" \
-      "$([ -z "$tf" ] || sed -n 1p "$tf")" "$([ -z "$tf" ] || sed -n 2p "$tf")"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sl" "$st" "$p" "$l" "$w" \
+      "$([ -z "$tf" ] || sed -n 1p "$tf")" "$([ -z "$tf" ] || sed -n 2p "$tf")" "$(session_name "$sl")"
   done | awk -F'\t' -v OFS='\t' '{ if ($6 == "") $6 = "-"; if ($7 == "") $7 = "-"; print }' | LC_ALL=C sort
 }
 

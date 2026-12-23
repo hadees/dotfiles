@@ -2053,7 +2053,7 @@ term_of() { cat "$REPO/.git/claude-peer.wait/$1.$2.term"; }
   [ "$(printf '%s\n' "$output" | cut -f1,2)" = "alpha"$'\t'"waiting"$'\n'"beta"$'\t'"waiting" ]
 }
 
-@test "panes: a waiting pane and a running one, each with its id" {
+@test "panes: a waiting pane and a running one, each with its id and its session name" {
   unset IT2_SUITE
   ITERM_SESSION_ID=w0t0p1:AAAA pane alpha
   wp=$LAST_PANE
@@ -2063,11 +2063,27 @@ term_of() { cat "$REPO/.git/claude-peer.wait/$1.$2.term"; }
   wait_claim "$REPO/.claude/worktrees/beta"
   run sh "$BIN" panes
   [ "$status" -eq 0 ]
-  [ "$output" = "alpha"$'\t'"waiting"$'\t'"$wp"$'\t'"$REPO"$'\t'"$REPO/.claude/worktrees/alpha"$'\t'"AAAA"$'\t'"-"$'\n'"beta"$'\t'"running"$'\t'"$rp"$'\t'"$REPO"$'\t'"$REPO/.claude/worktrees/beta"$'\t'"BBBB"$'\t'"bench" ]
+  [ "$output" = "alpha"$'\t'"waiting"$'\t'"$wp"$'\t'"$REPO"$'\t'"$REPO/.claude/worktrees/alpha"$'\t'"AAAA"$'\t'"-"$'\t'"proj-alpha"$'\n'"beta"$'\t'"running"$'\t'"$rp"$'\t'"$REPO"$'\t'"$REPO/.claude/worktrees/beta"$'\t'"BBBB"$'\t'"bench"$'\t'"proj-beta" ]
   cd "$BATS_TEST_TMPDIR"
   run sh "$BIN" panes "$REPO"
   [ "$status" -eq 0 ]
   [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 2 ]
+}
+
+@test "panes --all: every repository's panes from the machine-wide index; the file goes with the pane and a dead pid's is removed" {
+  unset IT2_SUITE
+  ITERM_SESSION_ID=w0t0p1:AAAA pane alpha
+  wp=$LAST_PANE
+  idx=$HOME/.local/state/claude-peer/panes
+  [ "$(cat "$idx/$wp")" = "$REPO" ]
+  printf '%s\n' "$REPO" >"$idx/999999"
+  cd "$BATS_TEST_TMPDIR"
+  run sh "$BIN" panes --all
+  [ "$status" -eq 0 ]
+  [ "$output" = "alpha"$'\t'"waiting"$'\t'"$wp"$'\t'"$REPO"$'\t'"$REPO/.claude/worktrees/alpha"$'\t'"AAAA"$'\t'"-"$'\t'"proj-alpha" ]
+  [ ! -e "$idx/999999" ]
+  kill -TERM "$wp"
+  until_ok '[ ! -e "$idx/$wp" ]'
 }
 
 @test "panes: a pane without the file prints - and -" {
@@ -2075,7 +2091,7 @@ term_of() { cat "$REPO/.git/claude-peer.wait/$1.$2.term"; }
   rm "$REPO/.git/claude-peer.wait/alpha.$LAST_PANE.term"
   run sh "$BIN" panes
   [ "$status" -eq 0 ]
-  [ "$output" = "alpha"$'\t'"waiting"$'\t'"$LAST_PANE"$'\t'"$REPO"$'\t'"$REPO/.claude/worktrees/alpha"$'\t'"-"$'\t'"-" ]
+  [ "$output" = "alpha"$'\t'"waiting"$'\t'"$LAST_PANE"$'\t'"$REPO"$'\t'"$REPO/.claude/worktrees/alpha"$'\t'"-"$'\t'"-"$'\t'"proj-alpha" ]
 }
 
 @test "the terminal file stays while a session runs and goes when the pane ends" {

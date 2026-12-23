@@ -12,6 +12,8 @@
 # such pane, more than one, or a pane that cannot be addressed.
 #
 # A name is a claude-peer slot, a session name, a tabname label or a pid.
+# A slot names a pane of the caller's own repository; the session name claude-peer
+# gives a pane, <repo>-<slot>, names it from any repository, also while it waits.
 # Scope is decided on the pane's terminal before iTerm2 is asked for anything:
 # a terminal that carries a Claude session of another profile (by a registry
 # row, by a CLAUDE_CONFIG_DIR in any process's environment, or by a process named
@@ -296,9 +298,9 @@ session_target() { # <arg> <pid> <pdir> <cwd> <name>
   [ "$t_dir" != - ] || t_dir=
 }
 
-# A claude-peer panes row (slot state pid leader worktree sid suite) becomes the target.
+# A pane row (slot state pid leader worktree sid suite, and init's two) becomes the target.
 peer_target() { # <arg> <row>
-  IFS=$TAB read -r p_slot p_state p_pid p_leader p_wt p_sid p_suite <<EOF_ROW
+  IFS=$TAB read -r p_slot p_state p_pid p_leader p_wt p_sid p_suite _ _ <<EOF_ROW
 $2
 EOF_ROW
   p_tty=$(tty_of "$p_pid") || fail4 "$1 (pid $p_pid) has no terminal"
@@ -349,7 +351,18 @@ EOF_ROW
       ;;
   esac
 
-  rows=$(printf '%s\n' "$PANES" | awk -F'\t' -v n="$name" '$1 == n')
+  # A pane has two names, and neither ever widens. Its slot is a name inside its own
+  # repository: it reaches a pane of the caller's repository and no other. Its session
+  # name (<repo>-<slot>) reaches it from anywhere, also while it waits: the caller's own
+  # repository's first, and never the panes of two (a slot's worktree is one per repository).
+  rows=$(printf '%s\n' "$PANES" | awk -F'\t' -v n="$name" '$9 == 1 && $1 == n')
+  if [ -z "$rows" ]; then
+    rows=$(printf '%s\n' "$PANES" | awk -F'\t' -v n="$name" '$8 == n && $8 != "-"')
+    mine=$(printf '%s\n' "$rows" | awk -F'\t' '$9 == 1')
+    [ -z "$mine" ] || rows=$mine
+    [ "$(printf '%s\n' "$rows" | cut -f5 | sort -u | wc -l)" -le 1 ] ||
+      fail4 "$name names panes of more than one repository: pid $(printf '%s\n' "$rows" | cut -f3 | paste -sd, - | sed 's/,/, /g')"
+  fi
   if [ -n "$rows" ]; then
     run=$(printf '%s\n' "$rows" | awk -F'\t' '$2 == "running"')
     if [ -n "$run" ]; then
@@ -811,7 +824,15 @@ init() {
   caller_of
   TOP=$(git rev-parse --show-toplevel 2>/dev/null)
   PANES=
-  [ -x "$PEER" ] && PANES=$("$PEER" panes 2>/dev/null </dev/null)
+  # Which repository a pane belongs to, and what its session is called, are claude-peer's
+  # to say, never worked out here from a leader's path: plain `panes` answers for the
+  # caller's repository (a pane opened before the index exists is only there), `panes --all`
+  # for every repository's from the index. One row per pid, the caller's first; column 8 is
+  # the session name claude-peer printed (- for none), 9 is 1 for a pane of the caller's
+  # repository. No process per pane (readers of seven fields keep the rest in the last).
+  [ -x "$PEER" ] && PANES=$( { "$PEER" panes; echo; "$PEER" panes --all; } 2>/dev/null </dev/null |
+    awk -F'\t' -v OFS='\t' '$0 == "" { far = 1; next }
+      !seen[$3]++ { print $1, $2, $3, $4, $5, $6, $7, ($8 == "" ? "-" : $8), (far ? 0 : 1) }')
 }
 
 cmd_why() {
@@ -847,10 +868,14 @@ cmd_list() {
   [ $# -eq 0 ] || usage
   LISTING=1
   init
-  printf '%s\n' "$PANES" | while IFS=$TAB read -r sl st p l w _; do
-    [ -n "$sl" ] || continue
-    n=$sl
-    [ "$(printf '%s\n' "$PANES" | awk -F'\t' -v s="$sl" '$1 == s' | wc -l)" -le 1 ] || n=$p
+  # A pane is printed under the name that reaches it from here: its slot in the caller's
+  # own repository, its session name in another. Where that name would not come back to
+  # this pane it is printed as its pid: two rows would print it, there is none, or another
+  # repository's pane shares its session name with any pane (the caller's own would win).
+  printf '%s\n' "$PANES" | awk -F'\t' '$1 != "" { r[++n] = $0; q[$8]++; c[$9 == 1 ? $1 : $8]++ }
+    END { for (i = 1; i <= n; i++) { split(r[i], f, "\t"); m = (f[9] == 1 ? f[1] : f[8])
+      print ((c[m] > 1 || m == "-" || (f[9] != 1 && q[f[8]] > 1)) ? f[3] : m) "\t" f[2] "\t" f[3] } }' |
+  while IFS=$TAB read -r n st p; do
     printf '%s\tpeer-%s\t%s\t%s\n' "$n" "$st" "$p" "$(verdict_of "$n")"
   done
   printf '%s\n' "$REG" | while IFS=$TAB read -r pid pdir cwd sname; do

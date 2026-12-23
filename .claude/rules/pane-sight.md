@@ -15,8 +15,8 @@ writes a PNG of it, both behind a scope gate and an audit log.** macOS only;
 `pane-read` and `pane-shot` are chezmoi symlinks to `pane-sight`, which reads
 `${0##*/}`. `pane-sight why <name>` prints the resolution and the verdict
 without asking the pane anything, `list` every nameable pane with its verdict,
-`status [--line]` what is missing. A name is a `claude-peer` slot, a session
-name, a `tabname` label, a pid or an iTerm2 session id. The calling session
+`status [--line]` what is missing. A name is a `claude-peer` slot, a
+`<repo>-<slot>`, a session name, a `tabname` label, a pid or an iTerm2 session id. The calling session
 uses `pane-read` and `pane-shot` before asking the operator for a screenshot.
 The write half, typing into a pane, is not here: it is `peer-console`, a separate
 tool with its own rule.
@@ -134,8 +134,24 @@ Resolution order, first match wins: an iTerm2 session id (a UUID, with or
 without its `w<n>t<n>p<n>:` prefix); a pid, as a registry session or a
 `claude-peer panes` row; a `claude-peer` slot of the caller's repository (a
 running pane wins; several waiting ones are narrowed to the caller's own
-leader); a live registry session by name or `tabname` label. More than one is
-exit 4. A pane whose process has no terminal is never a candidate, and a
+leader); a pane's session name, `<repo>-<slot>`, in any repository (the
+caller's own first; panes of two repositories are exit 4); a live registry
+session by name or `tabname` label. More than one is exit 4. **A pane's two names never widen**: its
+slot names it inside its own repository and nowhere else, its session name
+from anywhere, also while it waits and has no registry session. Neither fact
+behind them is worked out here from a leader's path. `claude-peer` says both:
+plain `panes` is the caller's repository's panes, the eighth column of a row is
+its session name, and `panes --all` adds every repository's rows, one per pid,
+from the index each pane writes, `$HOME/.local/state/claude-peer/panes/<pid>`
+(one line, its repository, removed with the pane; a dead pid's file is removed
+by the reader; `--all` reads a repository once one of its live panes is in the
+index, so a waiting pane of a repository whose panes all predate the index is
+nameable only from inside it; a running one is a registry session, nameable
+anywhere). It is under `$HOME`, not `XDG_STATE_HOME`, so `XDG_STATE_HOME`
+in front of the command does not change the rows. `list` prints a pane under
+the name that reaches it from where the caller stands (its slot at home, its
+session name elsewhere), and its pid where two panes share that name, or it has
+none. A pane whose process has no terminal is never a candidate, and a
 waiting pane opened before `claude-peer` recorded its session id is exit 4
 ("reopen its tab"). `get-var path` is set only where iTerm2's shell
 integration reports the directory; with it, a bare id with no Claude session on
@@ -198,7 +214,10 @@ binding check compares the terminal iTerm2 reports for the session id with the
 one scope judged (`failed:binding`, exit 1), so the content is of the pane the
 verdict was about.
 
-**`list` judges every pane, so its cost is per pane.** On a loaded machine every
+**`list` judges every pane, so its cost is per pane.** pane-sight
+itself starts no process per pane to name one: one `awk` in `init` reads
+`claude-peer`'s two answers, though `claude-peer panes` starts a few per pane
+to produce them. On a loaded machine every
 process start costs tenths of a second (2026-11-16, load average 260: an `awk`
 0.3 s, `tabname` 1.5 s; `list` of 27 panes took over two minutes and outran the
 Bash tool's limit). So `python3` is resolved once from `PATH` to the interpreter

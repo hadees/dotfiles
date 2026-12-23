@@ -87,13 +87,17 @@ case "$*" in
 esac
 exit 0
 STUB
-  # claude-peer: `panes` prints the fixture rows
-  export PANES_FILE="$BATS_TEST_TMPDIR/panes" PEER_LOG="$BATS_TEST_TMPDIR/peer-log"
-  : > "$PANES_FILE"; : > "$PEER_LOG"
+  # claude-peer, as the real one answers: `panes` prints the rows of the caller's own
+  # repository, `panes --all` the rows of every repository that is in the index
+  export PANES_FILE="$BATS_TEST_TMPDIR/panes" ALL_FILE="$BATS_TEST_TMPDIR/panes-all" PEER_LOG="$BATS_TEST_TMPDIR/peer-log"
+  : > "$PANES_FILE"; : > "$ALL_FILE"; : > "$PEER_LOG"
   cat > "$HOME/bin/claude-peer" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" >> "$PEER_LOG"
-[ "$1" = panes ] && cat "$PANES_FILE"
+case "$*" in
+  panes) cat "$PANES_FILE" ;;
+  "panes --all") cat "$ALL_FILE" ;;
+esac
 exit 0
 STUB
   # tabname: the directory's base name; --role puts a role in front; each call logged
@@ -218,8 +222,16 @@ set_ppid() {
   mv "$PS_TABLE.new" "$PS_TABLE"
 }
 
-# pane_row <slot> <running|waiting> <pid> <leader> <worktree> <session id> <suite>
-pane_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "$PANES_FILE"; }
+# pane_row <slot> <running|waiting> <pid> <leader> <worktree> <session id> <suite> [<session name>]:
+# a pane of the caller's own repository, which `panes` and `panes --all` both print. The
+# session name is claude-peer's eighth column, by default <leader's base name>-<slot>.
+# far_row, the same arguments: a pane of another repository, which only `panes --all` prints.
+# old_row: a pane only `panes` prints. (Real `panes --all` reads a whole repository once
+# any of its panes is indexed; the stub is only the shape pane-sight must survive.)
+a_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7" "${8:-${4##*/}-$1}"; }
+pane_row() { a_row "$@" >> "$PANES_FILE"; a_row "$@" >> "$ALL_FILE"; }
+far_row() { a_row "$@" >> "$ALL_FILE"; }
+old_row() { a_row "$@" >> "$PANES_FILE"; }
 
 # val <key>: a value of the last `why` output
 val() { printf '%s\n' "$output" | awk -F'\t' -v k="$1" '$1 == k { print $2 }'; }
@@ -427,6 +439,174 @@ U5=55555555-5555-5555-5555-555555555555
   [ "$status" -eq 4 ]
   [[ "$output" == *"more than one waiting pane"* ]]
   [[ "$output" == *"90012"* && "$output" == *"90013"* ]]
+}
+
+@test "another repository's waiting pane: by its session name and by pid, from any repository and from none" {
+  elsewhere="$(mk_repo octo-personal-other octo-personal/other)"
+  ps_row 90014 ttys028; ps_row 90015 ttys029
+  far_row ideas waiting 90014 "$elsewhere" "$elsewhere/.claude/worktrees/ideas" "$U1" -
+  pane_row ideas waiting 90015 "$MAIN" "$MAIN/.claude/worktrees/ideas" "$U2" -
+  run pane-sight why octo-personal-other-ideas
+  [ "$status" -eq 0 ]
+  [ "$(val kind)" = peer-waiting ]
+  [ "$(val pid)" = 90014 ]
+  [ "$(val session)" = "$U1" ]
+  run pane-sight why 90014
+  [ "$status" -eq 0 ]
+  [ "$(val session)" = "$U1" ]
+  # the caller's own pane keeps its slot, and answers to its session name as well
+  run pane-sight why ideas
+  [ "$status" -eq 0 ]
+  [ "$(val pid)" = 90015 ]
+  run pane-sight why octo-personal-main-ideas
+  [ "$(val pid)" = 90015 ]
+  grep -qx 'panes' "$PEER_LOG"
+  grep -qx 'panes --all' "$PEER_LOG"
+  run pane-sight list
+  [[ $'\n'"$output" == *$'\nideas\tpeer-waiting\t90015'* ]]
+  [[ "$output" == *$'octo-personal-other-ideas\tpeer-waiting\t90014'* ]]
+  # outside every repository `panes` prints nothing: no slot is a name there, each session name still is
+  : > "$PANES_FILE"
+  cd "$HOME"
+  run pane-sight why ideas
+  [ "$status" -eq 4 ]
+  run pane-sight why octo-personal-main-ideas
+  [ "$(val pid)" = 90015 ]
+  run pane-sight why octo-personal-other-ideas
+  [ "$(val pid)" = 90014 ]
+}
+
+@test "a bare slot never reaches another repository's pane: not by itself, not ahead of a session of that name, not ahead of the caller's own waiting pane" {
+  elsewhere="$(mk_repo octo-personal-other octo-personal/other)"
+  ps_row 90016 ttys028; ps_row 90017 ttys029
+  far_row ideas running 90016 "$elsewhere" "$elsewhere/.claude/worktrees/ideas" "$U1" -
+  run pane-sight why ideas
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"no pane named ideas"* ]]
+  mk_session "$PERSONAL" ideas "$MAIN" ttys030 "$U3"
+  run pane-sight why ideas
+  [ "$status" -eq 0 ]
+  [ "$(val kind)" = session ]
+  [ "$(val pid)" = "$SPID" ]
+  pane_row ideas waiting 90017 "$MAIN" "$MAIN/.claude/worktrees/ideas" "$U2" -
+  run pane-sight why ideas
+  [ "$status" -eq 0 ]
+  [ "$(val pid)" = 90017 ]
+}
+
+@test "a pane's session name is the one claude-peer printed, never one made from its leader's directory" {
+  other="$(mk_repo octo-personal-other octo-personal/other)"
+  mkdir -p "$HOME/code/feature-x/sub"
+  ps_row 90022 ttys028; ps_row 90025 ttys029
+  far_row ideas waiting 90022 "$HOME/code/feature-x/sub" "$other/.claude/worktrees/ideas" "$U1" - octo-personal-other-ideas
+  run pane-sight why octo-personal-other-ideas
+  [ "$(val pid)" = 90022 ]
+  run pane-sight why sub-ideas
+  [ "$status" -eq 4 ]
+  run pane-sight why feature-x-ideas
+  [ "$status" -eq 4 ]
+  # a row with no eighth column (a claude-peer older than the column) has no such name: its pid
+  printf 'beta\twaiting\t90025\t%s\t%s\t%s\t-\n' "$other" "$other/.claude/worktrees/beta" "$U2" >> "$ALL_FILE"
+  run pane-sight why octo-personal-other-beta
+  [ "$status" -eq 4 ]
+  run pane-sight why -
+  [ "$status" -eq 4 ]
+  run pane-sight list
+  [[ "$output" == *$'octo-personal-other-ideas\tpeer-waiting\t90022'* ]]
+  [[ "$output" == *$'90025\tpeer-waiting\t90025'* ]]
+}
+
+@test "another repository's slot open in two tabs: its session name is the running pane, as a slot is at home" {
+  elsewhere="$(mk_repo octo-personal-other octo-personal/other)"
+  mkdir -p "$elsewhere/.claude/worktrees/ideas"
+  ps_row 90026 ttys028; ps_row 90027 ttys029
+  far_row ideas waiting 90026 "$elsewhere" "$elsewhere/.claude/worktrees/ideas" "$U1" -
+  far_row ideas running 90027 "$elsewhere" "$elsewhere/.claude/worktrees/ideas" "$U2" -
+  run pane-sight why octo-personal-other-ideas
+  [ "$status" -eq 0 ]
+  [ "$(val pid)" = 90027 ]
+}
+
+@test "one session name on panes of two repositories: exit 4 naming both, even when one runs; inside one of them it is that one's own" {
+  a="$(mk_repo shared octo-personal/shared)"
+  mkdir -p "$HOME/second"; b="$HOME/second/shared"; git init -q "$b"
+  ps_row 90018 ttys028; ps_row 90019 ttys029
+  far_row ideas running 90018 "$a" "$a/.claude/worktrees/ideas" "$U1" -
+  far_row ideas waiting 90019 "$b" "$b/.claude/worktrees/ideas" "$U2" -
+  run pane-sight why shared-ideas
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"more than one repository"* && "$output" == *90018* && "$output" == *90019* ]]
+  run pane-sight list
+  [ "$status" -eq 0 ]
+  [[ "$output" != *'shared-ideas'* ]]
+  [[ "$output" == *$'90018\tpeer-running\t90018'* ]]
+  [[ "$output" == *$'90019\tpeer-waiting\t90019'* ]]
+  # from inside the second clone its pane is the caller's own: by slot, and by the shared name
+  : > "$ALL_FILE"
+  far_row ideas running 90018 "$a" "$a/.claude/worktrees/ideas" "$U1" -
+  pane_row ideas waiting 90019 "$b" "$b/.claude/worktrees/ideas" "$U2" -
+  cd "$b"
+  run pane-sight why shared-ideas
+  [ "$(val pid)" = 90019 ]
+  run pane-sight why ideas
+  [ "$(val pid)" = 90019 ]
+  run pane-sight list
+  [[ "$output" != *'shared-ideas'* ]]
+  [[ $'\n'"$output" == *$'\nideas\tpeer-waiting\t90019'* ]]
+  [[ "$output" == *$'90018\tpeer-running\t90018'* ]]
+}
+
+@test "every pane list prints is the pane its printed name resolves to, whatever shares its slot or its session name" {
+  other="$(mk_repo octo-personal-other octo-personal/other)"
+  mkdir -p "$HOME/second"; twin="$HOME/second/octo-personal-main"; git init -q "$twin"
+  a="$(mk_repo shared octo-personal/shared)"; b="$HOME/second/shared"; git init -q "$b"
+  for i in 1 2 3 4 5 6 7 8 9; do ps_row "9010$i" "ttys04$i"; done
+  # the caller's own: alpha running, ideas waiting in two tabs (one opened before the index existed)
+  pane_row alpha running 90101 "$MAIN" "$MAIN/.claude/worktrees/alpha" "$U1" -
+  pane_row ideas waiting 90102 "$MAIN" "$MAIN/.claude/worktrees/ideas" "$U2" -
+  old_row ideas waiting 90103 "$MAIN" "$MAIN/.claude/worktrees/ideas" "$U3" -
+  pane_row beta waiting 90104 "$MAIN" "$MAIN/.claude/worktrees/beta" "$U4" -
+  # another repository with the same slots; a clone that shares the caller's name; two clones that share one
+  far_row ideas waiting 90105 "$other" "$other/.claude/worktrees/ideas" "$U5" -
+  far_row alpha running 90106 "$other" "$other/.claude/worktrees/alpha" "$U1" -
+  far_row beta waiting 90107 "$twin" "$twin/.claude/worktrees/beta" "$U2" -
+  far_row gamma waiting 90108 "$a" "$a/.claude/worktrees/gamma" "$U3" -
+  far_row gamma waiting 90109 "$b" "$b/.claude/worktrees/gamma" "$U4" -
+  run pane-sight list
+  [ "$status" -eq 0 ]
+  mapfile -t rows < <(printf '%s\n' "$output" | awk -F'\t' '$2 ~ /^peer-/')
+  [ "${#rows[@]}" -eq 9 ]
+  for r in "${rows[@]}"; do
+    IFS=$'\t' read -r n _ p _ <<< "$r"
+    run pane-sight why "$n"
+    [ "$(val pid)" = "$p" ] || { echo "list printed $n for pid $p; why $n gave pid $(val pid)"; false; }
+  done
+  # and the names are names, not pids, wherever nothing shares them
+  printf '%s\n' "${rows[@]}" | cut -f1 | LC_ALL=C sort | tr '\n' ' ' > "$BATS_TEST_TMPDIR/names"
+  [ "$(cat "$BATS_TEST_TMPDIR/names")" = "90102 90103 90107 90108 90109 alpha beta octo-personal-other-alpha octo-personal-other-ideas " ]
+}
+
+@test "naming panes starts no git per pane: one pane or eighteen of three repositories, git is asked as often" {
+  real_git="$(readlink "$BIN/git")"
+  rm "$BIN/git"
+  printf '#!/bin/sh\necho call >> "%s"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR/git-log" "$real_git" > "$BIN/git"
+  chmod +x "$BIN/git"
+  a="$(mk_repo ra octo-personal/ra)"; b="$(mk_repo rb octo-personal/rb)"
+  ps_row 91000 ttys028
+  pane_row alpha waiting 91000 "$MAIN" "$MAIN/.claude/worktrees/alpha" "$U1" -
+  : > "$BATS_TEST_TMPDIR/git-log"
+  run pane-sight why 91000
+  [ "$status" -eq 0 ]
+  one=$(wc -l < "$BATS_TEST_TMPDIR/git-log")
+  i=0
+  for r in "$a" "$b"; do for sl in a b c d e f g h; do
+    i=$((i + 1)); far_row "s$sl" waiting "$((91000 + i))" "$r" "$r/.claude/worktrees/s$sl" "$U2" -
+  done; done
+  pane_row beta waiting 91017 "$MAIN" "$MAIN/.claude/worktrees/beta" "$U3" -
+  : > "$BATS_TEST_TMPDIR/git-log"
+  run pane-sight why 91000
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/git-log")" -eq "$one" ]
 }
 
 @test "list: every pane with its verdict, a refused one named with its profile" {
