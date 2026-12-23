@@ -173,7 +173,7 @@ seconds back, whole hours plus ten minutes; a postbox stub records its calls.
 
 ## The Ideas pane
 
-The cap below counts `*-ideas` session names, the Ideas pane's sessions; the note and the deny
+The cap below counts this repository's `<rname>-ideas` session; the note and the deny
 list reach every non-hand-off pane start.
 
 Every session a pane starts that is not a hand-off (`pg_ho` is not 1: Return, a picker
@@ -187,11 +187,13 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   (`checkout --detach`, no fetch; a slot with no `origin/HEAD`, or commits no branch of
   the remote holds, stays). Anything else is left as it is. `HEAD` and the branch at
   start are `pg_h0` and `pg_b0`.
-- **The cap.** Before a slot is taken, the live sessions named `*-ideas` are counted
-  across the registry of every `profile_dirs` directory (`pane_idea_sessions`: name and
-  pid only, the pid passing `session_same`). With `claude-peer.pane-max` (default 2; 0
-  never warns; not a number is 2) or more open, the pane prints `claude-peer: <n>
-  conversations are open (<names>); Return again opens another` and waits; a second
+- **The cap.** Before a slot is taken, the live sessions named `<rname>-ideas` (this
+  repository's Ideas session; other repositories' never count, operator 2026-12-23: "it
+  should allow one per repo") are counted across the registry of every `profile_dirs`
+  directory (`pane_idea_sessions`: name and pid only, the pid passing `session_same`).
+  With `claude-peer.pane-max` (default 1; 0 never warns; not a number is 1) or more open,
+  the pane prints `claude-peer: <names> is already open in this repository; Return again
+  opens another` and waits; a second
   start within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
   stamp is the pane's own `pn_cap_t`, so another pane's Return does not count as the
   second one. The cap sits before the slot because a refusal after it would leave a

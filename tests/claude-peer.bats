@@ -6150,27 +6150,32 @@ fake_ideas_sessions() {
   [ "$(git -C "$wt" rev-parse HEAD)" = "$mine" ]
 }
 
-@test "ideas seat: two open conversations make the first Return say so, the second starts and notes it" {
-  fake_ideas_sessions aa bb
+@test "ideas seat: this repository's open Ideas session makes the first Return say so, the second starts and notes it" {
+  fake_ideas_sessions aa proj
   FAKE_SHELL_SLEEP=1 pane alpha
   hold_tty alpha
   press alpha ''
-  until_ok 'grep -q "^claude-peer: 2 conversations are open (aa-ideas, bb-ideas); Return again opens another\$" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  until_ok 'grep -q "^claude-peer: proj-ideas is already open in this repository; Return again opens another\$" "$BATS_TEST_TMPDIR/pane-alpha.out"'
   [ "$(shell_runs)" -eq 0 ]
   [ -z "$(sh "$BIN" peers)" ]
   press alpha ''
   until_ok '[ "$(shell_runs)" -eq 1 ]'
-  grep -q "$(printf '\tAlpha\tnote\tpane over cap: 3')" "$REPO/.git/claude-peer.log"
-  [ "$(grep -c 'conversations are open' "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 1 ]
+  grep -q "$(printf '\tAlpha\tnote\tpane over cap: 2')" "$REPO/.git/claude-peer.log"
+  [ "$(grep -c 'already open in this repository' "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 1 ]
 }
 
-@test "ideas seat: pane-max 0 never warns" {
+@test "ideas seat: other repositories' Ideas sessions never count, and pane-max 0 never warns" {
   fake_ideas_sessions aa bb
+  FAKE_SHELL_SLEEP=1 pane beta
+  press beta ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-beta.out"
+  fake_ideas_sessions proj
   git -C "$REPO" config claude-peer.pane-max 0
   FAKE_SHELL_SLEEP=1 pane alpha
   press alpha ''
   until_ok '[ "$(shell_runs)" -eq 1 ]'
-  no grep -q 'conversations are open' "$BATS_TEST_TMPDIR/pane-alpha.out"
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-alpha.out"
   [ ! -e "$REPO/.git/claude-peer.log" ] || no grep -q 'pane over cap' "$REPO/.git/claude-peer.log"
 }
 
@@ -7059,15 +7064,15 @@ dup_ask() {
 
 @test "ideas pane: the cap says pick again in slot ideas and Return again in slot alpha" {
   git config --global claude-peer.picker list
-  fake_ideas_sessions aa bb
+  fake_ideas_sessions aa proj
   FAKE_SHELL_SLEEP=1 pane ideas
   hold_tty ideas
   press ideas ''
-  pane_says ideas 'claude-peer: 2 conversations are open (aa-ideas, bb-ideas); pick again to open another'
+  pane_says ideas 'claude-peer: proj-ideas is already open in this repository; pick again to open another'
   FAKE_SHELL_SLEEP=1 pane alpha
   hold_tty alpha
   press alpha ''
-  pane_says alpha 'claude-peer: 2 conversations are open (aa-ideas, bb-ideas); Return again opens another'
+  pane_says alpha 'claude-peer: proj-ideas is already open in this repository; Return again opens another'
   [ "$(shell_runs)" -eq 0 ]
 }
 
