@@ -226,7 +226,8 @@ set_ppid() {
 # a pane of the caller's own repository, which `panes` and `panes --all` both print. The
 # session name is claude-peer's eighth column, by default <leader's base name>-<slot>.
 # far_row, the same arguments: a pane of another repository, which only `panes --all` prints.
-# old_row: a pane opened before the index existed, which only `panes` prints.
+# old_row: a pane only `panes` prints. (Real `panes --all` reads a whole repository once
+# any of its panes is indexed; the stub is only the shape pane-sight must survive.)
 a_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7" "${8:-${4##*/}-$1}"; }
 pane_row() { a_row "$@" >> "$PANES_FILE"; a_row "$@" >> "$ALL_FILE"; }
 far_row() { a_row "$@" >> "$ALL_FILE"; }

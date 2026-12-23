@@ -144,8 +144,9 @@ plain `panes` is the caller's repository's panes, the eighth column of a row is
 its session name, and `panes --all` adds every repository's rows, one per pid,
 from the index each pane writes, `$HOME/.local/state/claude-peer/panes/<pid>`
 (one line, its repository, removed with the pane; a dead pid's file is removed
-by the reader; a waiting pane opened before the index existed is nameable only
-from its own repository). It is under `$HOME`, not `XDG_STATE_HOME`, so `XDG_STATE_HOME`
+by the reader; `--all` reads a repository once one of its live panes is in the
+index, so a repository whose panes all predate the index is nameable only from
+inside it). It is under `$HOME`, not `XDG_STATE_HOME`, so `XDG_STATE_HOME`
 in front of the command does not change the rows. `list` prints a pane under
 the name that reaches it from where the caller stands (its slot at home, its
 session name elsewhere), and its pid where that name would reach another pane
