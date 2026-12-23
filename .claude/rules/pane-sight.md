@@ -132,15 +132,18 @@ registered session and decides for its own Bash.
 
 Resolution order, first match wins: an iTerm2 session id (a UUID, with or
 without its `w<n>t<n>p<n>:` prefix); a pid, as a registry session or a
-`claude-peer panes --all` row; a `claude-peer` slot (the caller's own
-repository's when it has one; a running pane wins; several waiting ones are
-narrowed to the caller's own leader); `<repo>-<slot>`, the leader directory's
-base name and the slot, which names another repository's pane while it waits
-(`list` prints that name for every pane outside the caller's repository); a
-live registry session by name or `tabname` label. `panes --all` reads every
-repository with a pane from `claude-peer`'s machine-wide index
-(`claude-peer.md`), so a waiting pane, which has no registry session, is
-nameable from any repository. More than one is
+`claude-peer panes` row; a `claude-peer` slot (the caller's own
+repository's when it has one, compared by git common directory, so a slot or
+linked worktree is its repository and two clones with one name are two; a running pane wins; several waiting ones are narrowed
+to the caller's own leader); `<repo>-<slot>`, the leader directory's base name
+with `claude-peer`'s session-name characters and the slot, which names another
+repository's pane while it waits (`list` prints that name for every pane
+outside the caller's repository, and a pid for each pane whose printed name
+another pane shares); a live registry session by name or
+`tabname` label. The rows are plain `panes` (the caller's repository) and
+`panes --all` (every repository in `claude-peer`'s machine-wide index,
+`claude-peer.md`), one per pid, so a waiting pane, which has no registry
+session, is nameable from any repository. More than one is
 exit 4. A pane whose process has no terminal is never a candidate, and a
 waiting pane opened before `claude-peer` recorded its session id is exit 4
 ("reopen its tab"). `get-var path` is set only where iTerm2's shell

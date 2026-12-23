@@ -445,6 +445,42 @@ U5=55555555-5555-5555-5555-555555555555
   [ "$status" -eq 0 ]
   [ "$(val pid)" = 90015 ]
   grep -qx 'panes --all' "$PEER_LOG"
+  # from a slot worktree the caller's repository is still the main checkout's
+  git -C "$MAIN" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
+  git -C "$MAIN" worktree add -q --detach "$MAIN/.claude/worktrees/alpha"
+  cd "$MAIN/.claude/worktrees/alpha"
+  run pane-sight why ideas
+  [ "$status" -eq 0 ]
+  [ "$(val pid)" = 90015 ]
+  run pane-sight list
+  [[ "$output" == *$'\nideas\tpeer-waiting\t90015'* || "$output" == $'ideas\tpeer-waiting\t90015'* ]]
+  [[ "$output" == *$'octo-personal-other-ideas\tpeer-waiting\t90014'* ]]
+}
+
+@test "from a linked worktree, another repository's running pane never wins over the caller's own waiting one" {
+  elsewhere="$(mk_repo octo-personal-other octo-personal/other)"
+  ps_row 90016 ttys028; ps_row 90017 ttys029
+  pane_row ideas running 90016 "$elsewhere" "$elsewhere/.claude/worktrees/ideas" "$U1" -
+  pane_row ideas waiting 90017 "$MAIN" "$MAIN/.claude/worktrees/ideas" "$U2" -
+  git -C "$MAIN" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
+  git -C "$MAIN" worktree add -q --detach "$BATS_TEST_TMPDIR/linked"
+  cd "$BATS_TEST_TMPDIR/linked"
+  run pane-sight why ideas
+  [ "$status" -eq 0 ]
+  [ "$(val pid)" = 90017 ]
+}
+
+@test "list: two repositories with one name print their panes by pid, and each pid resolves" {
+  a="$(mk_repo shared octo-personal/shared)"
+  mkdir -p "$HOME/second"; b="$HOME/second/shared"; git init -q "$b"
+  ps_row 90018 ttys028; ps_row 90019 ttys029
+  pane_row ideas waiting 90018 "$a" "$a/.claude/worktrees/ideas" "$U1" -
+  pane_row ideas waiting 90019 "$b" "$b/.claude/worktrees/ideas" "$U2" -
+  run pane-sight list
+  [ "$status" -eq 0 ]
+  [[ "$output" != *'shared-ideas'* ]]
+  [[ "$output" == *$'90018\tpeer-waiting\t90018'* ]]
+  [[ "$output" == *$'90019\tpeer-waiting\t90019'* ]]
 }
 
 @test "list: every pane with its verdict, a refused one named with its profile" {

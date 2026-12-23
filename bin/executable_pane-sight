@@ -176,6 +176,11 @@ env_word() {
     awk -v p="^$2" '{ for (i = 1; i <= NF; i++) if (match($i, p)) { v = substr($i, RLENGTH + 1); f = 1 } } END { if (f) print v }'
 }
 
+# git_id <dir>: the repository's common directory, physical; two checkouts of one
+# repository (a slot worktree, a linked one) share it, two clones with one name do not
+git_id() { gi=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ -n "$gi" ] && (cd "$gi" 2>/dev/null && pwd -P); }
+mine_repo() { [ -n "$ME" ] && [ "$(git_id "$1")" = "$ME" ]; }
+
 same_dir() { a=$(cd "$1" 2>/dev/null && pwd -P) && b=$(cd "$2" 2>/dev/null && pwd -P) && [ "$a" = "$b" ]; }
 
 dir_label() { [ -x "$TABNAME" ] && "$TABNAME" "$1" 2>/dev/null </dev/null | sed -n 1p; }
@@ -353,13 +358,13 @@ EOF_ROW
   # PANES holds every repository's panes: a slot of the caller's own repository wins
   if [ -n "$rows" ] && [ -n "$TOP" ]; then
     mine=$(printf '%s\n' "$rows" | while IFS=$TAB read -r sl st p l w si su; do
-             same_dir "$l" "$TOP" && printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sl" "$st" "$p" "$l" "$w" "$si" "$su"
+             mine_repo "$l" && printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sl" "$st" "$p" "$l" "$w" "$si" "$su"
            done)
     [ -z "$mine" ] || rows=$mine
   fi
   # <repo>-<slot>, the session name a pane's Claude gets, names the pane while it waits
   [ -n "$rows" ] || rows=$(printf '%s\n' "$PANES" | awk -F'\t' -v n="$name" '
-    { l = $4; sub(/\/+$/, "", l); sub(/.*\//, "", l) } l "-" $1 == n')
+    { l = $4; sub(/\/+$/, "", l); sub(/.*\//, "", l); gsub(/[^A-Za-z0-9._-]/, "-", l) } l "-" $1 == n')
   if [ -n "$rows" ]; then
     run=$(printf '%s\n' "$rows" | awk -F'\t' '$2 == "running"')
     if [ -n "$run" ]; then
@@ -819,9 +824,13 @@ init() {
   EXTRA_DIRS=$(printf '%s\n' "$CLAIM"; printf '%s\n' "$ANC" | awk -F'\t' 'NF && $3 != "-" { print $3 }')
   REG=$(registry)
   caller_of
-  TOP=$(git rev-parse --show-toplevel 2>/dev/null)
+  # the caller's repository by its main checkout, which a pane's leader is, also from a slot worktree
+  TOP=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && TOP=${TOP%/.git} || TOP=
+  ME=$(git_id .) || ME=
   PANES=
-  [ -x "$PEER" ] && PANES=$("$PEER" panes --all 2>/dev/null </dev/null)
+  # the caller's own repository's panes (a pane opened before the index exists is only
+  # here), then every repository's from the index, one row per pid
+  [ -x "$PEER" ] && PANES=$( { "$PEER" panes; "$PEER" panes --all; } 2>/dev/null </dev/null | awk -F'\t' '!seen[$3]++')
 }
 
 cmd_why() {
@@ -857,12 +866,16 @@ cmd_list() {
   [ $# -eq 0 ] || usage
   LISTING=1
   init
-  printf '%s\n' "$PANES" | while IFS=$TAB read -r sl st p l w _; do
+  # the caller's own repository's pane by its slot, another's as <repo>-<slot>; a name
+  # two panes would print is printed as each one's pid
+  named=$(printf '%s\n' "$PANES" | while IFS=$TAB read -r sl st p l w _; do
     [ -n "$sl" ] || continue
-    # the caller's own repository's pane by its slot, another's as <repo>-<slot>
     n=$sl
-    if [ -z "$TOP" ] || ! same_dir "$l" "$TOP"; then n=$(basename "$l")-$sl; fi
-    [ "$(printf '%s\n' "$PANES" | awk -F'\t' -v s="$sl" -v l="$l" '$1 == s && $4 == l' | wc -l)" -le 1 ] || n=$p
+    mine_repo "$l" || n=$(basename "$l" | tr -c 'A-Za-z0-9._-\n' '-')-$sl
+    printf '%s\t%s\t%s\n' "$n" "$st" "$p"
+  done)
+  printf '%s\n' "$named" | awk -F'\t' '{ r[NR] = $0; c[$1]++ } END { for (i = 1; i <= NR; i++) { split(r[i], f, "\t"); if (f[1] != "") print (c[f[1]] > 1 ? f[3] : f[1]) "\t" f[2] "\t" f[3] } }' |
+  while IFS=$TAB read -r n st p; do
     printf '%s\tpeer-%s\t%s\t%s\n' "$n" "$st" "$p" "$(verdict_of "$n")"
   done
   printf '%s\n' "$REG" | while IFS=$TAB read -r pid pdir cwd sname; do
