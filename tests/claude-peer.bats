@@ -6173,6 +6173,10 @@ fake_ideas_sessions() {
   sleep 300 3>&- &
   PANES="$PANES $!"
   printf '{"pid":%s,"name":"proj-ideas","status":"idle","cwd":"%s"}\n' "$!" "$twin" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
+  # a record with no cwd is nobody's: git -C "" would answer for the pane's own directory
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '{"pid":%s,"name":"proj-ideas","status":"idle"}\n' "$!" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
   FAKE_SHELL_SLEEP=1 pane beta
   press beta ''
   until_ok '[ "$(shell_runs)" -eq 1 ]'

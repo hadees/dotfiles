@@ -853,7 +853,8 @@ pane_idea_sessions() {
       [ -f "$pis_r" ] || continue
       pis_n=$(rec_get "$pis_r" name)
       [ "$pis_n" = "$rname-ideas" ] || continue
-      [ "$(repo_id "$(rec_get "$pis_r" cwd)")" = "$pis_me" ] || continue
+      pis_c=$(rec_get "$pis_r" cwd)   # empty: git -C "" would answer for this directory
+      [ -n "$pis_c" ] && [ "$(repo_id "$pis_c")" = "$pis_me" ] || continue
       pis_p=${pis_r##*/}; pis_p=${pis_p%.json}
       case $pis_p in ''|*[!0-9]*) continue;; esac
       session_same "$pis_p" "$pis_r" && printf '%s\n' "$pis_n"
