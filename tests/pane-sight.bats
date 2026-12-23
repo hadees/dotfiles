@@ -470,18 +470,20 @@ U5=55555555-5555-5555-5555-555555555555
   [ "$(val pid)" = 90017 ]
 }
 
-@test "<repo>-<slot> of a pane led from a subdirectory of another repository's linked worktree is the worktree's name" {
+@test "<repo>-<slot> of a pane led from a subdirectory of another repository's linked worktree names its main checkout, as its session does" {
   other="$(mk_repo octo-personal-other octo-personal/other)"
   git -C "$other" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
   git -C "$other" worktree add -q --detach "$HOME/code/feature-x"
   mkdir -p "$HOME/code/feature-x/sub"
   ps_row 90022 ttys028
   pane_row ideas waiting 90022 "$HOME/code/feature-x/sub" "$other/.claude/worktrees/ideas" "$U1" -
-  run pane-sight why feature-x-ideas
+  run pane-sight why octo-personal-other-ideas
   [ "$status" -eq 0 ]
   [ "$(val pid)" = 90022 ]
+  run pane-sight why feature-x-ideas
+  [ "$status" -eq 4 ]
   run pane-sight list
-  [[ "$output" == *$'feature-x-ideas\tpeer-waiting\t90022'* ]]
+  [[ "$output" == *$'octo-personal-other-ideas\tpeer-waiting\t90022'* ]]
 }
 
 @test "list: two repositories with one name print their panes by pid, and each pid resolves" {

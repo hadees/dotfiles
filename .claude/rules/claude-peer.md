@@ -178,10 +178,8 @@ it, a pane writes `<slot>.<pid>.term`, a sidecar of that file: line 1 is
 unset or empty. It stays while a session runs and goes with the pane, and `waiters`
 skips it. `claude-peer panes [<dir>]` prints
 `slot<TAB>running|waiting<TAB>pid<TAB>leader<TAB>worktree<TAB>session id<TAB>suite` per live
-pane of the repository, and `-` and `-` for a pane opened before the file existed. A pane
-also writes `~/.local/state/claude-peer/panes/<pid>` (its repository; fixed under `HOME`
-for `pane-sight`), removed with it; `panes --all` prints every live one's rows and removes
-a dead pid's file. Outside a
+pane of the repository, and `-` and `-` for a pane opened before the file existed. `panes --all` reads every
+repository from a machine-wide index of panes (`pane-sight.md` has it). Outside a
 repository the pane prints one line and leaves a plain shell. `git config
 claude-peer.start auto` (read in the starting directory; the public repo sets it
 nowhere) makes a pane settle `CLAUDE_PEER_SETTLE` seconds (default 2, 0
