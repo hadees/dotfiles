@@ -189,6 +189,7 @@ cask 'hadees/tap/hakuneko' # Manga and anime downloader
 cask 'handbrake-app'
 cask 'hazel'
 cask 'hermes-desktop' # Hermes Agent — open-source desktop AI agent
+cask 'home-assistant' # Home Assistant companion app: reports Mac sensors and receives notifications
 cask 'imageoptim'
 cask 'inkscape'
 cask 'istat-menus'
