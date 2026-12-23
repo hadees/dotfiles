@@ -214,10 +214,7 @@ binding check compares the terminal iTerm2 reports for the session id with the
 one scope judged (`failed:binding`, exit 1), so the content is of the pane the
 verdict was about.
 
-**`list` judges every pane, so its cost is per pane.** pane-sight
-itself starts no process per pane to name one: one `awk` in `init` reads
-`claude-peer`'s two answers, though `claude-peer panes` starts a few per pane
-to produce them. On a loaded machine every
+**`list` judges every pane, so its cost is per pane.** On a loaded machine every
 process start costs tenths of a second (2026-11-16, load average 260: an `awk`
 0.3 s, `tabname` 1.5 s; `list` of 27 panes took over two minutes and outran the
 Bash tool's limit). So `python3` is resolved once from `PATH` to the interpreter

@@ -187,12 +187,12 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
 - **The cap.** Before a slot is taken, the live sessions named `<rname>-ideas` (this
   repository's Ideas session; other repositories' never count, operator 2026-12-23: "it
   should allow one per repo") are counted across the registry of every `profile_dirs`
-  directory (`pane_idea_sessions`: name, pid and `cwd`, the pid passing `session_same` and the `cwd` being in this repository by `repo_id`, so two clones with one name are two repositories).
+  directory (`pane_idea_sessions`: name, pid and `cwd`, the pid passing `session_same` and the `cwd` being in this repository by `repo_id`).
   With `claude-peer.pane-max` (default 1; 0 never warns; not a number is 1) or more open,
-  the pane prints `claude-peer: <rname>-ideas is already open in this repository; Return
-  again opens another` and waits; one slot holds that name (a second Ideas tab takes a
-  pool slot, whose session is never counted), so a `pane-max` of 2 or more never warns; a second
-  start within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
+  the pane prints `claude-peer: <rname>-ideas is already open in this repository;` and
+  `pick again to open another` (the Ideas list) or `Return again opens another`, and waits
+  (a second Ideas tab takes a pool slot, never counted, so a `pane-max` over 1 rarely
+  warns). A second start within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
   stamp is the pane's own `pn_cap_t`, so another pane's Return does not count as the
   second one. The cap sits before the slot because a refusal after it would leave a
   claim. The registry layout (`sessions/<pid>.json`, its `name` and `cwd`) is observed, not an
