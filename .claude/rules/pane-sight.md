@@ -15,8 +15,8 @@ writes a PNG of it, both behind a scope gate and an audit log.** macOS only;
 `pane-read` and `pane-shot` are chezmoi symlinks to `pane-sight`, which reads
 `${0##*/}`. `pane-sight why <name>` prints the resolution and the verdict
 without asking the pane anything, `list` every nameable pane with its verdict,
-`status [--line]` what is missing. A name is a `claude-peer` slot, a session
-name, a `tabname` label, a pid or an iTerm2 session id. The calling session
+`status [--line]` what is missing. A name is a `claude-peer` slot, a
+`<repo>-<slot>`, a session name, a `tabname` label, a pid or an iTerm2 session id. The calling session
 uses `pane-read` and `pane-shot` before asking the operator for a screenshot.
 The write half, typing into a pane, is not here: it is `peer-console`, a separate
 tool with its own rule.
@@ -135,15 +135,18 @@ without its `w<n>t<n>p<n>:` prefix); a pid, as a registry session or a
 `claude-peer panes` row; a `claude-peer` slot (the caller's own
 repository's when it has one, compared by git common directory, so a slot or
 linked worktree is its repository and two clones with one name are two; a running pane wins; several waiting ones are narrowed
-to the caller's own leader); `<repo>-<slot>`, the leader directory's base name
-with `claude-peer`'s session-name characters and the slot, which names another
+to the caller's own leader); `<repo>-<slot>`, the base name of the leader's top
+level with `claude-peer`'s session-name characters (its session-name prefix) and
+the slot, which names another
 repository's pane while it waits (`list` prints that name for every pane
 outside the caller's repository, and a pid for each pane whose printed name
 another pane shares); a live registry session by name or
 `tabname` label. The rows are plain `panes` (the caller's repository) and
 `panes --all` (every repository in `claude-peer`'s machine-wide index,
 `claude-peer.md`), one per pid, so a waiting pane, which has no registry
-session, is nameable from any repository. More than one is
+session, is nameable from any repository (a pane opened before the index
+existed, only from its own). The index is under `$HOME/.local/state`, not
+`XDG_STATE_HOME`, so no variable in front of the command changes the rows. More than one is
 exit 4. A pane whose process has no terminal is never a candidate, and a
 waiting pane opened before `claude-peer` recorded its session id is exit 4
 ("reopen its tab"). `get-var path` is set only where iTerm2's shell

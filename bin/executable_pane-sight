@@ -179,6 +179,9 @@ env_word() {
 # git_id <dir>: the repository's common directory, physical; two checkouts of one
 # repository (a slot worktree, a linked one) share it, two clones with one name do not
 git_id() { gi=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ -n "$gi" ] && (cd "$gi" 2>/dev/null && pwd -P); }
+# pane_qname <leader>: claude-peer's session-name prefix for that leader, the base name
+# of its top level (a linked worktree's own, a subdirectory's checkout) in name characters
+pane_qname() { pq=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || pq=$1; basename "$pq" | tr -c 'A-Za-z0-9._\n-' '-'; }
 mine_repo() { [ -n "$ME" ] && [ "$(git_id "$1")" = "$ME" ]; }
 
 same_dir() { a=$(cd "$1" 2>/dev/null && pwd -P) && b=$(cd "$2" 2>/dev/null && pwd -P) && [ "$a" = "$b" ]; }
@@ -356,15 +359,17 @@ EOF_ROW
 
   rows=$(printf '%s\n' "$PANES" | awk -F'\t' -v n="$name" '$1 == n')
   # PANES holds every repository's panes: a slot of the caller's own repository wins
-  if [ -n "$rows" ] && [ -n "$TOP" ]; then
+  if [ -n "$rows" ] && [ -n "$ME" ]; then
     mine=$(printf '%s\n' "$rows" | while IFS=$TAB read -r sl st p l w si su; do
              mine_repo "$l" && printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sl" "$st" "$p" "$l" "$w" "$si" "$su"
            done)
     [ -z "$mine" ] || rows=$mine
   fi
   # <repo>-<slot>, the session name a pane's Claude gets, names the pane while it waits
-  [ -n "$rows" ] || rows=$(printf '%s\n' "$PANES" | awk -F'\t' -v n="$name" '
-    { l = $4; sub(/\/+$/, "", l); sub(/.*\//, "", l); gsub(/[^A-Za-z0-9._-]/, "-", l) } l "-" $1 == n')
+  [ -n "$rows" ] || rows=$(printf '%s\n' "$PANES" | while IFS=$TAB read -r sl st p l w si su; do
+      [ -n "$sl" ] && [ "$(pane_qname "$l")-$sl" = "$name" ] &&
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sl" "$st" "$p" "$l" "$w" "$si" "$su"
+    done)
   if [ -n "$rows" ]; then
     run=$(printf '%s\n' "$rows" | awk -F'\t' '$2 == "running"')
     if [ -n "$run" ]; then
@@ -825,7 +830,7 @@ init() {
   REG=$(registry)
   caller_of
   # the caller's repository by its main checkout, which a pane's leader is, also from a slot worktree
-  TOP=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && TOP=${TOP%/.git} || TOP=
+  TOP=$(git rev-parse --show-toplevel 2>/dev/null)
   ME=$(git_id .) || ME=
   PANES=
   # the caller's own repository's panes (a pane opened before the index exists is only
@@ -871,7 +876,7 @@ cmd_list() {
   named=$(printf '%s\n' "$PANES" | while IFS=$TAB read -r sl st p l w _; do
     [ -n "$sl" ] || continue
     n=$sl
-    mine_repo "$l" || n=$(basename "$l" | tr -c 'A-Za-z0-9._-\n' '-')-$sl
+    mine_repo "$l" || n=$(pane_qname "$l")-$sl
     printf '%s\t%s\t%s\n' "$n" "$st" "$p"
   done)
   printf '%s\n' "$named" | awk -F'\t' '{ r[NR] = $0; c[$1]++ } END { for (i = 1; i <= NR; i++) { split(r[i], f, "\t"); if (f[1] != "") print (c[f[1]] > 1 ? f[3] : f[1]) "\t" f[2] "\t" f[3] } }' |

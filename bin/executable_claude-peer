@@ -700,7 +700,9 @@ pane_cleanup() {
   rm -f "$pn_me" "$pn_me".*
 }
 
-pane_index_dir() { printf '%s/claude-peer/panes\n' "${XDG_STATE_HOME:-$HOME/.local/state}"; }
+# fixed under HOME, not XDG_STATE_HOME: pane-sight reads it, and no variable set in front
+# of pane-sight may change its answer
+pane_index_dir() { printf '%s/.local/state/claude-peer/panes\n' "$HOME"; }
 
 pane_shell() { # leave: forget this pane, hand the terminal back, become a shell
   pane_cleanup

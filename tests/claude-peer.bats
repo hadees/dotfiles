@@ -2074,7 +2074,7 @@ term_of() { cat "$REPO/.git/claude-peer.wait/$1.$2.term"; }
   unset IT2_SUITE
   ITERM_SESSION_ID=w0t0p1:AAAA pane alpha
   wp=$LAST_PANE
-  idx=${XDG_STATE_HOME:-$HOME/.local/state}/claude-peer/panes
+  idx=$HOME/.local/state/claude-peer/panes
   [ "$(cat "$idx/$wp")" = "$REPO" ]
   printf '%s\n' "$REPO" >"$idx/999999"
   cd "$BATS_TEST_TMPDIR"
