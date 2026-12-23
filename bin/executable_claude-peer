@@ -843,13 +843,18 @@ pane_num() {
   printf '%s\n' "$pu_v"
 }
 
-# the names of the live sessions called *-ideas, in every profile's registry
+# the names of the live sessions called <rname>-ideas whose directory is in this
+# repository (by repo_id: two clones with one name are two repositories), in every
+# profile's registry
 pane_idea_sessions() {
+  pis_me=$(repo_id "$repo") || return 0
   for pis_d in $(profile_dirs); do
     for pis_r in "$pis_d"/sessions/*.json; do
       [ -f "$pis_r" ] || continue
       pis_n=$(rec_get "$pis_r" name)
-      case $pis_n in *-ideas) ;; *) continue;; esac
+      [ "$pis_n" = "$rname-ideas" ] || continue
+      pis_c=$(rec_get "$pis_r" cwd)   # empty: git -C "" would answer for this directory
+      [ -n "$pis_c" ] && [ "$(repo_id "$pis_c")" = "$pis_me" ] || continue
       pis_p=${pis_r##*/}; pis_p=${pis_p%.json}
       case $pis_p in ''|*[!0-9]*) continue;; esac
       session_same "$pis_p" "$pis_r" && printf '%s\n' "$pis_n"
@@ -984,14 +989,14 @@ pane_go() {
   [ "$pg_ho" != 1 ] || pg_ideas=
   if [ -n "$pg_ideas" ]; then
     # the cap comes before the slot: a refusal after it would leave a claim behind
-    pg_max=$(pane_num pane-max 2)
+    pg_max=$(pane_num pane-max 1)
     pg_open=$(pane_idea_sessions)
     pg_n=$(printf '%s' "$pg_open" | grep -c .)
     if [ "$pg_max" -gt 0 ] && [ "$pg_n" -ge "$pg_max" ]; then
       pg_now=$(date +%s)
       if [ $((pg_now - ${pn_cap_t:-0})) -gt 60 ]; then
         pn_cap_t=$pg_now
-        echo "claude-peer: $pg_n conversations are open ($(printf '%s\n' "$pg_open" | sort | paste -sd, - | sed 's/,/, /g')); $([ -n "${pn_ideas-}" ] && echo 'pick again to open another' || echo 'Return again opens another')"
+        echo "claude-peer: $(printf '%s\n' "$pg_open" | sort -u | paste -sd, - | sed 's/,/, /g') is already open in this repository; $([ -n "${pn_ideas-}" ] && echo 'pick again to open another' || echo 'Return again opens another')"
         return 0
       fi
       pn_cap_t=0 pg_over=$((pg_n + 1))
