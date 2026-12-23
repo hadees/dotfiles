@@ -1173,11 +1173,11 @@ tab_log() { grep -F "tab lead: " "$REPO/.git/claude-peer.log" 2>/dev/null || tru
   tab_on
   tl_world
   tl_lead "$OTHER"
-  fake_ideas_sessions aa bb
+  fake_ideas_sessions aa proj
   pane alpha
   press alpha ''
   until_ok 'grep -qF "nothing started." "$BATS_TEST_TMPDIR/pane-alpha.out"'
-  no grep -q "conversations are open" "$BATS_TEST_TMPDIR/pane-alpha.out"
+  no grep -q "already open in this repository" "$BATS_TEST_TMPDIR/pane-alpha.out"
 }
 
 @test "tab lead: a pane opened by an entry starts when its Lead cannot be seen, and notes it once over two starts" {
@@ -6164,6 +6164,19 @@ fake_ideas_sessions() {
   until_ok '[ "$(shell_runs)" -eq 1 ]'
   grep -q "$(printf '\tAlpha\tnote\tpane over cap: 2')" "$REPO/.git/claude-peer.log"
   [ "$(grep -c 'already open in this repository' "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 1 ]
+}
+
+@test "ideas seat: an Ideas session running in this repository's slot worktree counts" {
+  git -C "$REPO" worktree add -q --detach "$REPO/.claude/worktrees/ideas"
+  mkdir -p "$BATS_TEST_TMPDIR/cfg/sessions"
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '{"pid":%s,"name":"proj-ideas","status":"idle","cwd":"%s"}\n' "$!" "$REPO/.claude/worktrees/ideas" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
+  export CLAUDE_CONFIG_DIR=$BATS_TEST_TMPDIR/cfg
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok 'grep -q "proj-ideas is already open in this repository" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  [ "$(shell_runs)" -eq 0 ]
 }
 
 @test "ideas seat: other repositories' Ideas sessions never count, and pane-max 0 never warns" {
