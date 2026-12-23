@@ -6022,7 +6022,9 @@ fake_ideas_sessions() {
   for n in "$@"; do
     sleep 300 3>&- &
     PANES="$PANES $!"
-    printf '{"pid":%s,"name":"%s-ideas","status":"idle"}\n' "$!" "$n" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
+    # this repository's session (proj) runs in it; another repository's in a clone of its own
+    d=$REPO; [ "$n" = proj ] || { d=$BATS_TEST_TMPDIR/other-$n; [ -d "$d" ] || git init -q "$d"; }
+    printf '{"pid":%s,"name":"%s-ideas","status":"idle","cwd":"%s"}\n' "$!" "$n" "$d" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
   done
   export CLAUDE_CONFIG_DIR=$BATS_TEST_TMPDIR/cfg
 }
@@ -6166,6 +6168,11 @@ fake_ideas_sessions() {
 
 @test "ideas seat: other repositories' Ideas sessions never count, and pane-max 0 never warns" {
   fake_ideas_sessions aa bb
+  # another repository also called proj: its proj-ideas is not this one's
+  twin=$BATS_TEST_TMPDIR/elsewhere/proj; mkdir -p "$twin"; git init -q "$twin"
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '{"pid":%s,"name":"proj-ideas","status":"idle","cwd":"%s"}\n' "$!" "$twin" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
   FAKE_SHELL_SLEEP=1 pane beta
   press beta ''
   until_ok '[ "$(shell_runs)" -eq 1 ]'
@@ -6174,7 +6181,7 @@ fake_ideas_sessions() {
   git -C "$REPO" config claude-peer.pane-max 0
   FAKE_SHELL_SLEEP=1 pane alpha
   press alpha ''
-  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  until_ok '[ "$(shell_runs)" -eq 2 ]'
   no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-alpha.out"
   [ ! -e "$REPO/.git/claude-peer.log" ] || no grep -q 'pane over cap' "$REPO/.git/claude-peer.log"
 }

@@ -843,13 +843,17 @@ pane_num() {
   printf '%s\n' "$pu_v"
 }
 
-# the names of the live sessions called <rname>-ideas (this repository's), in every profile's registry
+# the names of the live sessions called <rname>-ideas whose directory is in this
+# repository (by repo_id: two clones with one name are two repositories), in every
+# profile's registry
 pane_idea_sessions() {
+  pis_me=$(repo_id "$repo") || return 0
   for pis_d in $(profile_dirs); do
     for pis_r in "$pis_d"/sessions/*.json; do
       [ -f "$pis_r" ] || continue
       pis_n=$(rec_get "$pis_r" name)
-      [ "$pis_n" = "$rname-ideas" ] || continue   # this repository's Ideas session only
+      [ "$pis_n" = "$rname-ideas" ] || continue
+      [ "$(repo_id "$(rec_get "$pis_r" cwd)")" = "$pis_me" ] || continue
       pis_p=${pis_r##*/}; pis_p=${pis_p%.json}
       case $pis_p in ''|*[!0-9]*) continue;; esac
       session_same "$pis_p" "$pis_r" && printf '%s\n' "$pis_n"
