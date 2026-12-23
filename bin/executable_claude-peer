@@ -113,7 +113,8 @@
 #                            leader<TAB>session name per slot of the repository
 #   panes [<dir>]            slot<TAB>running|waiting<TAB>pid<TAB>leader<TAB>
 #                            worktree<TAB>iTerm2 session id<TAB>suite per pane
-#                            (- and - when the pane recorded none)
+#                            (- and - when the pane recorded none); --all: the
+#                            same for every repository with a pane on this machine
 #   tab-lead [--session <iTerm2 session id>] [<dir>]
 #                            key<TAB>value rows (- when empty) saying which Claude
 #                            session is in the Lead pane of the tab the pane
@@ -695,8 +696,11 @@ pane_cleanup() {
   kill $(grep -x '[0-9][0-9]*' "$pn_me.jobs" 2>/dev/null) 2>/dev/null
   [ -z "${pn_rpid-}" ] || kill "$pn_rpid" 2>/dev/null
   [ -z "${pn_look-}" ] || rm -f "$pn_look"
+  [ -z "${pn_idx-}" ] || rm -f "$pn_idx"
   rm -f "$pn_me" "$pn_me".*
 }
+
+pane_index_dir() { printf '%s/claude-peer/panes\n' "${XDG_STATE_HOME:-$HOME/.local/state}"; }
 
 pane_shell() { # leave: forget this pane, hand the terminal back, become a shell
   pane_cleanup
@@ -2130,6 +2134,9 @@ pane() {
   pn_it=${ITERM_SESSION_ID-}
   case $pn_it in w[0-9]*t[0-9]*p[0-9]*:*) pn_it=${pn_it#*:};; esac
   { printf '%s\n%s\n' "${pn_it:--}" "${IT2_SUITE:--}" >"$pn_me.term"; } 2>/dev/null || :
+  # the machine-wide index `panes --all` reads: one file per pane, its repository
+  pn_idx=$(pane_index_dir)/$$
+  { mkdir -p "${pn_idx%/*}" && printf '%s\n' "$repo" >"$pn_idx"; } 2>/dev/null || pn_idx=
   pn_tty=${CLAUDE_PEER_TTY:-/dev/tty}
   pn_had=0; ! pane_tty_ok || pn_had=1
   pn_rpid= pn_reader=1 pn_intr= pn_ended=0 pn_pad= pn_rows= pn_cols= pn_lay=none pn_al=0 pn_qn=0
@@ -2711,6 +2718,20 @@ cmd_slots() {
 # [<dir>] -> slot<TAB>running|waiting<TAB>pid<TAB>leader<TAB>worktree<TAB>iTerm2 session
 # id<TAB>suite per live pane of the repository (- and - for a pane that recorded none)
 cmd_panes() {
+  if [ "${1-}" = --all ]; then
+    [ $# -eq 1 ] || usage
+    # every repository with a live pane, from the index; a dead pid's file is removed
+    for pa_f in "$(pane_index_dir)"/*; do
+      [ -f "$pa_f" ] || continue
+      pa_p=${pa_f##*/}
+      case $pa_p in ''|*[!0-9]*) continue;; esac
+      kill -0 "$pa_p" 2>/dev/null || { rm -f "$pa_f"; continue; }
+      sed -n 1p "$pa_f"
+    done | LC_ALL=C sort -u | while IFS= read -r pa_r; do
+      [ -d "$pa_r" ] && ( cmd_panes "$pa_r" )
+    done
+    return 0
+  fi
   [ $# -le 1 ] || usage
   [ -z "${1-}" ] || cd -- "$1" 2>/dev/null || exit 0
   repo=$(repo_root_q) || exit 0

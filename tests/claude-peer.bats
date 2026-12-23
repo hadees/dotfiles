@@ -2070,6 +2070,22 @@ term_of() { cat "$REPO/.git/claude-peer.wait/$1.$2.term"; }
   [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 2 ]
 }
 
+@test "panes --all: every repository's panes from the machine-wide index; the file goes with the pane and a dead pid's is removed" {
+  unset IT2_SUITE
+  ITERM_SESSION_ID=w0t0p1:AAAA pane alpha
+  wp=$LAST_PANE
+  idx=${XDG_STATE_HOME:-$HOME/.local/state}/claude-peer/panes
+  [ "$(cat "$idx/$wp")" = "$REPO" ]
+  printf '%s\n' "$REPO" >"$idx/999999"
+  cd "$BATS_TEST_TMPDIR"
+  run sh "$BIN" panes --all
+  [ "$status" -eq 0 ]
+  [ "$output" = "alpha"$'\t'"waiting"$'\t'"$wp"$'\t'"$REPO"$'\t'"$REPO/.claude/worktrees/alpha"$'\t'"AAAA"$'\t'"-" ]
+  [ ! -e "$idx/999999" ]
+  kill -TERM "$wp"
+  until_ok '[ ! -e "$idx/$wp" ]'
+}
+
 @test "panes: a pane without the file prints - and -" {
   pane alpha
   rm "$REPO/.git/claude-peer.wait/alpha.$LAST_PANE.term"

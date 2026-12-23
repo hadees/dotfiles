@@ -429,6 +429,24 @@ U5=55555555-5555-5555-5555-555555555555
   [[ "$output" == *"90012"* && "$output" == *"90013"* ]]
 }
 
+@test "another repository's waiting pane: by <repo>-<slot> and by pid, while the caller's own slot keeps its bare name" {
+  elsewhere="$(mk_repo octo-personal-other octo-personal/other)"
+  ps_row 90014 ttys028; ps_row 90015 ttys029
+  pane_row ideas waiting 90014 "$elsewhere" "$elsewhere/.claude/worktrees/ideas" "$U1" -
+  pane_row ideas waiting 90015 "$MAIN" "$MAIN/.claude/worktrees/ideas" "$U2" -
+  run pane-sight why octo-personal-other-ideas
+  [ "$status" -eq 0 ]
+  [ "$(val pid)" = 90014 ]
+  [ "$(val session)" = "$U1" ]
+  run pane-sight why 90014
+  [ "$status" -eq 0 ]
+  [ "$(val session)" = "$U1" ]
+  run pane-sight why ideas
+  [ "$status" -eq 0 ]
+  [ "$(val pid)" = 90015 ]
+  grep -qx 'panes --all' "$PEER_LOG"
+}
+
 @test "list: every pane with its verdict, a refused one named with its profile" {
   pinned="$(mk_repo octo-personal-pinned octo-personal/pinned)"
   git config --file "$GIT_CONFIG_GLOBAL" claude.octo-personal/pinned.profile work-account
@@ -443,7 +461,7 @@ U5=55555555-5555-5555-5555-555555555555
   run pane-sight list
   [ "$status" -eq 0 ]
   [[ "$output" == *$'alpha\tpeer-running\t90020\tpersonal\treadable'* ]]
-  [[ "$output" == *$'beta\tpeer-waiting\t90021\t-\trefused: other-route'* ]]
+  [[ "$output" == *$'octo-personal-pinned-beta\tpeer-waiting\t90021\t-\trefused: other-route'* ]]
   [[ "$output" == *"ledger"$'\t'"session"$'\t'"$ledger"$'\t'"work"$'\t'"refused: other-profile"* ]]
   [[ "$output" == *"ghost"$'\t'"session"$'\t'"$ghost"$'\t'"personal"$'\t'"unaddressable"* ]]
   # the session a running peer already shows is not listed twice

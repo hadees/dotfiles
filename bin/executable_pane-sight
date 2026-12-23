@@ -350,6 +350,16 @@ EOF_ROW
   esac
 
   rows=$(printf '%s\n' "$PANES" | awk -F'\t' -v n="$name" '$1 == n')
+  # PANES holds every repository's panes: a slot of the caller's own repository wins
+  if [ -n "$rows" ] && [ -n "$TOP" ]; then
+    mine=$(printf '%s\n' "$rows" | while IFS=$TAB read -r sl st p l w si su; do
+             same_dir "$l" "$TOP" && printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sl" "$st" "$p" "$l" "$w" "$si" "$su"
+           done)
+    [ -z "$mine" ] || rows=$mine
+  fi
+  # <repo>-<slot>, the session name a pane's Claude gets, names the pane while it waits
+  [ -n "$rows" ] || rows=$(printf '%s\n' "$PANES" | awk -F'\t' -v n="$name" '
+    { l = $4; sub(/\/+$/, "", l); sub(/.*\//, "", l) } l "-" $1 == n')
   if [ -n "$rows" ]; then
     run=$(printf '%s\n' "$rows" | awk -F'\t' '$2 == "running"')
     if [ -n "$run" ]; then
@@ -811,7 +821,7 @@ init() {
   caller_of
   TOP=$(git rev-parse --show-toplevel 2>/dev/null)
   PANES=
-  [ -x "$PEER" ] && PANES=$("$PEER" panes 2>/dev/null </dev/null)
+  [ -x "$PEER" ] && PANES=$("$PEER" panes --all 2>/dev/null </dev/null)
 }
 
 cmd_why() {
@@ -849,8 +859,10 @@ cmd_list() {
   init
   printf '%s\n' "$PANES" | while IFS=$TAB read -r sl st p l w _; do
     [ -n "$sl" ] || continue
+    # the caller's own repository's pane by its slot, another's as <repo>-<slot>
     n=$sl
-    [ "$(printf '%s\n' "$PANES" | awk -F'\t' -v s="$sl" '$1 == s' | wc -l)" -le 1 ] || n=$p
+    if [ -z "$TOP" ] || ! same_dir "$l" "$TOP"; then n=$(basename "$l")-$sl; fi
+    [ "$(printf '%s\n' "$PANES" | awk -F'\t' -v s="$sl" -v l="$l" '$1 == s && $4 == l' | wc -l)" -le 1 ] || n=$p
     printf '%s\tpeer-%s\t%s\t%s\n' "$n" "$st" "$p" "$(verdict_of "$n")"
   done
   printf '%s\n' "$REG" | while IFS=$TAB read -r pid pdir cwd sname; do
