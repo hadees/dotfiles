@@ -29,7 +29,7 @@ selects for the cwd (or "not installed under the selected node"), and the
 version read off the install without executing it (npm `package.json`,
 cask/native path segment). `doctor` runs them all (git, gh, claude,
 wrangler, hermes, tailnet, worktabs, postbox, remote-mcp, workboard, workset,
-onepassword (its `signer:` line says whether git in the cwd signs through
+op (its `signer:` line says whether git in the cwd signs through
 1Password), iterm2 — the last two
 are not per-repo, but 1Password is what signing and `~/.extra` rest on and
 iTerm2 is the terminal the rest run inside, so their failures arrive
