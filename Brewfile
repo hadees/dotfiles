@@ -158,6 +158,7 @@ cask 'caffeine'
 cask 'calibre'
 cask 'carbon-copy-cloner'
 cask 'ccmenu'
+cask 'chatgpt' # OpenAI ChatGPT desktop app (includes Skydive)
 cask 'claude' # Anthropic Claude desktop app
 cask 'codex' # OpenAI Codex desktop app
 cask 'comfy' # Node-based UI for Stable Diffusion / local AI image generation
