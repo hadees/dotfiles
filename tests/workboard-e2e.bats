@@ -229,7 +229,7 @@ loaded() {
 boot() {
   [ "${1-}" = nopanel ] || start_panel
   run "$WB" start
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || { echo "$output"; tail -20 "$STATE/log" 2>/dev/null; return 1; }
   TOK="$(link_token "$("$WB" url)")"
   wait_for loaded || { fetch_board; echo "$BODY"; tail -5 "$STATE/log"; return 1; }
 }
