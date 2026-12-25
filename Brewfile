@@ -160,7 +160,7 @@ cask 'carbon-copy-cloner'
 cask 'ccmenu'
 cask 'chatgpt' # OpenAI ChatGPT desktop app (includes Skydive)
 cask 'claude' # Anthropic Claude desktop app
-cask 'codex' # OpenAI Codex desktop app
+cask 'codex' # OpenAI Codex coding agent CLI (the desktop app comes with chatgpt)
 cask 'comfy' # Node-based UI for Stable Diffusion / local AI image generation
 cask 'daisydisk'
 cask 'hadees/tap/deluge' # BitTorrent client
