@@ -95,16 +95,13 @@ older than this ignores the variable and starts at once. `hermes-doctor` has a
 `peer:` line saying which of the two the cwd gets.
 
 **The peer is told whose repository it is in.** Inside a git work tree,
-`hermes_peer` gives Hermes `HERMES_EPHEMERAL_SYSTEM_PROMPT` (`local -x`, so it
-reaches Hermes and is never left in the pane's shell) naming the repository's
-toplevel and its Lead (a Claude Code session in that same repository). The
-prompt says the work lands in that repository, in a worktree on the peer's own
-branch: the one `hermes.worktree` started it in, or one it makes first when
-standing in the main checkout, which it never edits. It says pull requests go
-against the repository, no other repository is edited, and postbox reaches Lead
-when its tools are there. Only Hermes 0.19's classic CLI reads the variable
-(`cli.py`; the TUI reads `agent.system_prompt` alone), and it *replaces* the
-profile's `agent.system_prompt` rather than adding to it, so a value already in
-the environment is left alone and a profile that sets its own prompt loses it in
-the peer (none here does). Operator, 2026-12-26: the Hermes peer "knows its in
-the same repo as lead and thus any work done should be in that repo".
+`hermes_peer` hands Hermes `HERMES_EPHEMERAL_SYSTEM_PROMPT` (`local -x`, so it is
+never left in the pane's shell): the repository, its Lead, where the peer's work
+and pull requests go, and postbox when it has the tools; the text is in the
+function. Hermes 0.19's CLI and gateway read the variable in place of the
+profile's `agent.system_prompt` (`cli.py`, `gateway/run.py`; the TUI reads only
+the config), so a profile that sets a non-empty `agent.system_prompt` keeps it,
+gets no note and the pane says so in one line, and a value already in the
+environment, empty included, is left alone: exporting it empty is the opt-out.
+Operator, 2026-12-26: the Hermes peer "knows its in the same repo as lead and
+thus any work done should be in that repo".

@@ -478,6 +478,44 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   [ "$output" = "after=unset" ]
 }
 
+@test "hermes_peer: an empty system prompt in the environment opts out" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; HERMES_EPHEMERAL_SYSTEM_PROMPT= hermes_peer"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/hermes-prompt")" = "" ]
+}
+
+@test "hermes_peer: a profile with its own agent.system_prompt keeps it and is told so" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  printf 'agent:\n  system_prompt: be brief\n' >> "$HOME/.hermes/profiles/hardened/config.yaml"
+  hermes_peer_in "$repo"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the hardened profile sets agent.system_prompt"* ]]
+  [ "$(cat "$BATS_TEST_TMPDIR/hermes-prompt")" = "" ]
+}
+
+@test "hermes_peer: an empty agent.system_prompt still gets the note" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  printf "agent:\n  system_prompt: ''\n" >> "$HOME/.hermes/profiles/hardened/config.yaml"
+  hermes_peer_in "$repo"
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-prompt")" == *"Hermes peer"* ]]
+}
+
+@test "hermes_peer: from a linked worktree, Lead's checkout is named as off limits" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  git -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+  git -C "$repo" worktree add -q -b lead "$BATS_TEST_TMPDIR/leadwt"
+  hermes_peer_in "$BATS_TEST_TMPDIR/leadwt"
+  [ "$status" -eq 0 ]
+  wt=$(git -C "$BATS_TEST_TMPDIR/leadwt" rev-parse --show-toplevel)
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-prompt")" == *"Lead's checkout at $wt,"* ]]
+}
+
 @test "hermes_peer: a system prompt already set is left alone" {
   repo=$(make_repo hardened)
   make_profile hardened openrouter 'https://example.invalid/api/v1'
