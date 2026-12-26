@@ -1926,6 +1926,14 @@ function hermes_peer() {
 		print -r -- "claude-peer: no Hermes profile for this account; plain shell (hermes-doctor explains)";
 		return 0;
 	};
+	# Tell the agent whose repository it is in: the peer's own worktree is a
+	# worktree of the repository Lead leads, so its work lands there. Hermes
+	# reads this variable as a system prompt it never saves to a session, and
+	# it outranks the profile's agent.system_prompt, so one already set wins.
+	local top;
+	if [[ -z ${HERMES_EPHEMERAL_SYSTEM_PROMPT-} ]] && top="$(command git rev-parse --show-toplevel 2>/dev/null)"; then
+		export HERMES_EPHEMERAL_SYSTEM_PROMPT="You are the Hermes peer in the Claude Peers tab of the git repository at $top. Its Lead is a Claude Code session in that same repository; it orchestrates the work, reviews and merges. Everything you build belongs to this repository: work in the worktree of it you were started in, commit on your own branch there and open pull requests against this repository. Do not edit any other repository or this repository's main checkout. Reach Lead and other sessions through the postbox MCP tools.";
+	fi;
 	if [[ ${CLAUDE_PEER_HERMES_WAIT-} == 1 ]]; then
 		while true; do
 			if [[ -t 0 && -t 1 ]] && (( $+commands[claude-peer] )); then

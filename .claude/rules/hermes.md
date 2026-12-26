@@ -93,3 +93,13 @@ a shell`: Return runs `hermes`, `q` returns, anything else asks again; an
 unrouted directory prints its one line without asking, and a `hermes_peer`
 older than this ignores the variable and starts at once. `hermes-doctor` has a
 `peer:` line saying which of the two the cwd gets.
+
+**The peer is told whose repository it is in.** Inside a git work tree,
+`hermes_peer` exports `HERMES_EPHEMERAL_SYSTEM_PROMPT` naming the repository's
+toplevel, its Lead (a Claude Code session in that same repository), that its
+work lands there on its own branch with pull requests against it, that no other
+repository or the main checkout is edited, and that postbox reaches Lead. Hermes
+0.19 reads that variable as a system prompt it never saves to a session
+(`cli.py`), ahead of the profile's `agent.system_prompt`, so a value already set
+in the environment is left alone (operator, 2026-12-26: the Hermes peer "knows
+its in the same repo as lead and thus any work done should be in that repo").

@@ -26,6 +26,7 @@ setup() {
   cat > "$BATS_TEST_TMPDIR/bin/hermes" <<'STUB'
 #!/bin/sh
 touch "$BATS_TEST_TMPDIR/hermes-invoked"
+printf '%s' "${HERMES_EPHEMERAL_SYSTEM_PROMPT-}" > "$BATS_TEST_TMPDIR/hermes-prompt"
 echo "ARGS=$*"
 STUB
   # Stub ollama: log the invocation (with OLLAMA_HOST) and bring the fake
@@ -455,6 +456,26 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   hermes_peer_in "$repo"
   [ "$status" -eq 0 ]
   [ "$output" = "ARGS=-p fixture-home" ]
+}
+
+@test "hermes_peer: tells hermes it works in the repository its Lead leads" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  hermes_peer_in "$repo"
+  [ "$status" -eq 0 ]
+  top=$(git -C "$repo" rev-parse --show-toplevel)
+  prompt=$(cat "$BATS_TEST_TMPDIR/hermes-prompt")
+  [[ "$prompt" == *"Hermes peer in the Claude Peers tab of the git repository at $top."* ]]
+  [[ "$prompt" == *"Its Lead is a Claude Code session in that same repository"* ]]
+  [[ "$prompt" == *"open pull requests against this repository"* ]]
+}
+
+@test "hermes_peer: a system prompt already set is left alone" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; HERMES_EPHEMERAL_SYSTEM_PROMPT=mine hermes_peer"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/hermes-prompt")" = mine ]
 }
 
 @test "hermes_peer: a pinned repo runs the wrapper with the pin" {
