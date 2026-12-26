@@ -143,6 +143,17 @@ stub() {
   [[ "$output" == *"cli:     NOT signed in — run: op signin"* ]]
 }
 
+@test "cli: a settings file macOS will not open points at Full Disk Access, not op signin" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads a mode-000 file"
+  printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
+  stub op 'exit 1'
+  : > "$BATS_TEST_TMPDIR/settings.json"
+  chmod 000 "$BATS_TEST_TMPDIR/settings.json"
+  ONEPASSWORD_SETTINGS_FILE="$BATS_TEST_TMPDIR/settings.json" doctor_with_versions 1.2.3 4.5.6
+  [[ "$output" == *"Full Disk Access"* ]]
+  [[ "$output" != *"run: op signin"* ]]
+}
+
 @test "cli: a signed-in op says so, and no op at all is not an error" {
   printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
   stub op 'exit 0'

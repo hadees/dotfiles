@@ -4151,9 +4151,11 @@ function onepassword_cli_version() {
 # .claude/skills/onepassword/ in the dotfiles source holds the long form.
 function onepassword-doctor() {
 	emulate -L zsh;
-	local bin app cli stamp sop sapp idagent keys routed sprog sstate ssign sfmt skey skind signbin;
+	local bin app cli stamp sop sapp idagent keys routed sprog sstate ssign sfmt skey skind signbin settings;
 	# The app's signer lives at an absolute path; ONEPASSWORD_OP_SSH_SIGN lets a test point at its own.
 	signbin=${ONEPASSWORD_OP_SSH_SIGN:-/Applications/1Password.app/Contents/MacOS/op-ssh-sign};
+	# Where op looks for the app's settings; ONEPASSWORD_SETTINGS_FILE lets a test point at its own.
+	settings=${ONEPASSWORD_SETTINGS_FILE:-$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/Library/Application Support/1Password/Data/settings/settings.json};
 	print -r -- "defined: $(defined_trace onepassword_stamp_file onepassword_app_version onepassword_cli_version bin_trace git_signing_program git_signing_key_state)";
 	print -r -- "binary:  $(bin="$(whence -p op)" && bin_trace "$bin" || print -r -- 'NOT FOUND on PATH — install the 1password-cli cask')";
 	app="$(onepassword_app_version)";
@@ -4169,6 +4171,11 @@ function onepassword-doctor() {
 	if (( $+commands[op] )); then
 		if command op whoami >/dev/null 2>&1; then
 			print -r -- "cli:     signed in";
+		elif [[ "$( { : < "$settings" } 2>&1 )" == *(operation not permitted|permission denied)* ]]; then
+			# op reads the app's settings to find the integration; a terminal
+			# macOS will not let into the app's Group Container sees "No
+			# accounts configured", and op signin cannot fix that.
+			print -r -- "cli:     NOT signed in — macOS blocks this terminal from 1Password's settings; turn on System Settings > Privacy & Security > Full Disk Access for the terminal app, then quit and reopen it";
 		else
 			print -r -- "cli:     NOT signed in — run: op signin (needs 1Password > Settings > Developer > 'Integrate with 1Password CLI')";
 		fi;
