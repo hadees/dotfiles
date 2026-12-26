@@ -19,14 +19,22 @@ setup() {
   export GIT_CONFIG_SYSTEM=/dev/null
   export GIT_CONFIG_NOSYSTEM=1
   git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
-  unset HERMES_HOME HERMES_EPHEMERAL_SYSTEM_PROMPT
+  unset HERMES_HOME HERMES_ENVIRONMENT_HINT
 
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   # Stub hermes: prove the argv the wrapper handed it, and that it ran at all.
+  # hermes_peer's question about the profile's own hint is answered from a
+  # fixture file, records its argv, and does not count as a launch.
   cat > "$BATS_TEST_TMPDIR/bin/hermes" <<'STUB'
 #!/bin/sh
+case " $* " in
+  *" config get agent.environment_hint ")
+    echo "$*" > "$BATS_TEST_TMPDIR/hermes-own-asked"
+    cat "$BATS_TEST_TMPDIR/hermes-own-hint" 2>/dev/null
+    exit 0 ;;
+esac
 touch "$BATS_TEST_TMPDIR/hermes-invoked"
-printf '%s' "${HERMES_EPHEMERAL_SYSTEM_PROMPT-}" > "$BATS_TEST_TMPDIR/hermes-prompt"
+printf '%s' "${HERMES_ENVIRONMENT_HINT-}" > "$BATS_TEST_TMPDIR/hermes-hint"
 echo "ARGS=$*"
 STUB
   # Stub ollama: log the invocation (with OLLAMA_HOST) and bring the fake
@@ -464,48 +472,70 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   hermes_peer_in "$repo"
   [ "$status" -eq 0 ]
   top=$(git -C "$repo" rev-parse --show-toplevel)
-  prompt=$(cat "$BATS_TEST_TMPDIR/hermes-prompt")
-  [[ "$prompt" == *"Hermes peer in the Claude Peers tab of the git repository at $top."* ]]
-  [[ "$prompt" == *"Its Lead is a Claude Code session in that same repository"* ]]
-  [[ "$prompt" == *"open pull requests against this repository"* ]]
+  hint=$(cat "$BATS_TEST_TMPDIR/hermes-hint")
+  [[ "$hint" == "You are the Hermes peer in the Claude Peers tab of the git repository at $top."* ]]
+  [[ "$hint" == *"Its Lead, a Claude Code session, works in that same repository"* ]]
+  [[ "$hint" == *"belongs to that repository"*"do not edit any other repository." ]]
 }
 
-@test "hermes_peer: the system prompt is not left in the calling shell" {
+@test "hermes_peer: the hint is not left in the calling shell" {
   repo=$(make_repo hardened)
   make_profile hardened openrouter 'https://example.invalid/api/v1'
-  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; hermes_peer >/dev/null; print -r -- \"after=\${HERMES_EPHEMERAL_SYSTEM_PROMPT-unset}\""
+  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; hermes_peer >/dev/null; print -r -- \"after=\${HERMES_ENVIRONMENT_HINT-unset}\""
   [ "$status" -eq 0 ]
   [ "$output" = "after=unset" ]
 }
 
-@test "hermes_peer: an empty system prompt in the environment opts out" {
+@test "hermes_peer: an empty hint in the environment opts out" {
   repo=$(make_repo hardened)
   make_profile hardened openrouter 'https://example.invalid/api/v1'
-  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; HERMES_EPHEMERAL_SYSTEM_PROMPT= hermes_peer"
+  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; HERMES_ENVIRONMENT_HINT= hermes_peer"
   [ "$status" -eq 0 ]
-  [ "$(cat "$BATS_TEST_TMPDIR/hermes-prompt")" = "" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" = "" ]
+  [ ! -e "$BATS_TEST_TMPDIR/hermes-own-asked" ]
 }
 
-@test "hermes_peer: a profile with its own agent.system_prompt keeps it and is told so" {
+@test "hermes_peer: a hint already set is left alone" {
   repo=$(make_repo hardened)
   make_profile hardened openrouter 'https://example.invalid/api/v1'
-  printf 'agent:\n  system_prompt: be brief\n' >> "$HOME/.hermes/profiles/hardened/config.yaml"
+  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; HERMES_ENVIRONMENT_HINT=mine hermes_peer"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" = mine ]
+}
+
+@test "hermes_peer: the profile's own agent.environment_hint is kept ahead of the note" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  printf 'a sandbox\nbehind a proxy\n' > "$BATS_TEST_TMPDIR/hermes-own-hint"
   hermes_peer_in "$repo"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"the hardened profile sets agent.system_prompt"* ]]
-  [ "$(cat "$BATS_TEST_TMPDIR/hermes-prompt")" = "" ]
+  [ "$output" = "ARGS=-p hardened" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/hermes-own-asked")" = "-p hardened config get agent.environment_hint" ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == 'a sandbox'$'\n''behind a proxy'$'\n\n''You are the Hermes peer'* ]]
 }
 
-@test "hermes_peer: an empty agent.system_prompt still gets the note" {
+@test "hermes_peer: arguments that name a profile get the note and no other profile's hint" {
+  repo=$(make_mapped_repo fixture-home)
+  make_profile fixture-home openrouter 'https://example.invalid/api/v1'
+  make_profile other openrouter 'https://example.invalid/api/v1'
+  echo 'a sandbox' > "$BATS_TEST_TMPDIR/hermes-own-hint"
+  hermes_peer_in "$repo" -p other
+  [ "$status" -eq 0 ]
+  [ "$output" = "ARGS=-p other" ]
+  [ ! -e "$BATS_TEST_TMPDIR/hermes-own-asked" ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == 'You are the Hermes peer'* ]]
+}
+
+@test "hermes_peer: a one-shot task (-z) carries the note too" {
   repo=$(make_repo hardened)
   make_profile hardened openrouter 'https://example.invalid/api/v1'
-  printf "agent:\n  system_prompt: ''\n" >> "$HOME/.hermes/profiles/hardened/config.yaml"
-  hermes_peer_in "$repo"
+  hermes_peer_in "$repo" -z task
   [ "$status" -eq 0 ]
-  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-prompt")" == *"Hermes peer"* ]]
+  [ "$output" = "ARGS=-p hardened -z task" ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == 'You are the Hermes peer'* ]]
 }
 
-@test "hermes_peer: from a linked worktree, Lead's checkout is named as off limits" {
+@test "hermes_peer: from a linked worktree the note names the checkout Lead stands in" {
   repo=$(make_repo hardened)
   make_profile hardened openrouter 'https://example.invalid/api/v1'
   git -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
@@ -513,15 +543,7 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   hermes_peer_in "$BATS_TEST_TMPDIR/leadwt"
   [ "$status" -eq 0 ]
   wt=$(git -C "$BATS_TEST_TMPDIR/leadwt" rev-parse --show-toplevel)
-  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-prompt")" == *"Lead's checkout at $wt,"* ]]
-}
-
-@test "hermes_peer: a system prompt already set is left alone" {
-  repo=$(make_repo hardened)
-  make_profile hardened openrouter 'https://example.invalid/api/v1'
-  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; HERMES_EPHEMERAL_SYSTEM_PROMPT=mine hermes_peer"
-  [ "$status" -eq 0 ]
-  [ "$(cat "$BATS_TEST_TMPDIR/hermes-prompt")" = mine ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == *"the git repository at $wt."* ]]
 }
 
 @test "hermes_peer: a pinned repo runs the wrapper with the pin" {
@@ -564,6 +586,7 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   [ "$status" -eq 0 ]
   PROMPT="Hermes (fixture-home): Return starts hermes here, q leaves a shell"
   [ "$output" = "$PROMPT"$'\n'"ARGS=-p fixture-home"$'\n'"$PROMPT" ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == 'You are the Hermes peer'* ]]
 }
 
 @test "hermes_peer: while waiting, q leaves without running hermes and another word asks again" {

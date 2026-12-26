@@ -95,13 +95,18 @@ older than this ignores the variable and starts at once. `hermes-doctor` has a
 `peer:` line saying which of the two the cwd gets.
 
 **The peer is told whose repository it is in.** Inside a git work tree,
-`hermes_peer` hands Hermes `HERMES_EPHEMERAL_SYSTEM_PROMPT` (`local -x`, so it is
-never left in the pane's shell): the repository, its Lead, where the peer's work
-and pull requests go, and postbox when it has the tools; the text is in the
-function. Hermes 0.19's CLI and gateway read the variable in place of the
-profile's `agent.system_prompt` (`cli.py`, `gateway/run.py`; the TUI reads only
-the config), so a profile that sets a non-empty `agent.system_prompt` keeps it,
-gets no note and the pane says so in one line, and a value already in the
-environment, empty included, is left alone: exporting it empty is the opt-out.
+`hermes_peer` hands Hermes `HERMES_ENVIRONMENT_HINT` (`local -x`, so it is
+never left in the pane's shell): the repository, that its Lead works there,
+and that the peer's work belongs to it and to no other repository; the text is
+in the function. Hermes 0.19 keeps the variable for a host that wraps it and
+adds it to the system prompt of every agent it builds
+(`agent/prompt_builder.py`), so the CLI, the TUI and `-z` all carry it.
+`HERMES_EPHEMERAL_SYSTEM_PROMPT` is not that: only the CLI and the gateway read
+it, in place of the profile's `agent.system_prompt`. The hint is read in place
+of the profile's `agent.environment_hint`, so `hermes_peer` asks Hermes for
+that value (`hermes config get`) and puts it ahead of the note, unless the
+arguments name a profile. A value already in the environment, empty included,
+is left alone: exporting it empty is the opt-out. The note names no worktree
+or branch: isolation is `hermes.worktree`'s, above.
 Operator, 2026-12-26: the Hermes peer "knows its in the same repo as lead and
 thus any work done should be in that repo".

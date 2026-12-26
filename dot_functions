@@ -1927,19 +1927,18 @@ function hermes_peer() {
 		return 0;
 	};
 	# Tell the agent whose repository it is in: Lead leads this repository, so
-	# the peer's work lands here. Hermes reads this variable as a system prompt it
-	# never saves to a session, in place of the profile's agent.system_prompt, so
-	# a profile with its own prompt keeps it (and gets no note), and any value in
-	# the environment, empty included, is left alone: the opt-out. local -x:
-	# exported to hermes only, never left in the pane's shell.
-	local top cfg;
-	if (( ! ${+HERMES_EPHEMERAL_SYSTEM_PROMPT} )) && top="$(command git rev-parse --show-toplevel 2>/dev/null)"; then
-		cfg="$(hermes_cfg_path "$prof")";
-		if [[ -r $cfg ]] && command awk '/^[^[:space:]#]/ { a = ($1 == "agent:") } a && $1 == "system_prompt:" && $2 != "" && $2 != "\047\047" && $2 != "\"\"" { f = 1 } END { exit !f }' "$cfg"; then
-			print -r -- "claude-peer: the $prof profile sets agent.system_prompt, so Hermes is not told whose repository this is";
-		else
-			local -x HERMES_EPHEMERAL_SYSTEM_PROMPT="You are the Hermes peer in the Claude Peers tab of the git repository at $top. Its Lead is a Claude Code session in that same repository; it orchestrates the work, reviews and merges. Everything you build belongs to this repository: do it in a worktree of your own on your own branch (the one you were started in if it is under .worktrees/, else create one under .claude/worktrees/ first) and open pull requests against this repository. Do not edit any other repository, Lead's checkout at $top, or this repository's main checkout. If you have the postbox MCP tools, reach Lead and other sessions through them.";
-		fi;
+	# the peer's work lands here. HERMES_ENVIRONMENT_HINT is the variable Hermes
+	# keeps for a host that wraps it: it goes into the system prompt of every
+	# agent Hermes builds (CLI, TUI, -z), in place of the profile's
+	# agent.environment_hint, so that value is asked of Hermes itself and kept
+	# ahead of the note, unless the arguments name another profile to read. A
+	# value already in the environment, empty included, is left alone: the
+	# opt-out. local -x: exported to hermes only, never left in the pane's shell.
+	local top own='';
+	if (( ! ${+HERMES_ENVIRONMENT_HINT} )) && top="$(command git rev-parse --show-toplevel 2>/dev/null)"; then
+		(( ${argv[(I)(-p|--profile|--profile=*)]} )) || own="$(hermes config get agent.environment_hint 2>/dev/null)" || own='';
+		[[ -n $own ]] && own+=$'\n\n';
+		local -x HERMES_ENVIRONMENT_HINT="${own}You are the Hermes peer in the Claude Peers tab of the git repository at $top. Its Lead, a Claude Code session, works in that same repository and orchestrates, reviews and merges the work. Whatever you are asked to do belongs to that repository: make your changes, commits and pull requests in it, and do not edit any other repository.";
 	fi;
 	if [[ ${CLAUDE_PEER_HERMES_WAIT-} == 1 ]]; then
 		while true; do
