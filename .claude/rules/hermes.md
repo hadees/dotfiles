@@ -95,11 +95,16 @@ older than this ignores the variable and starts at once. `hermes-doctor` has a
 `peer:` line saying which of the two the cwd gets.
 
 **The peer is told whose repository it is in.** Inside a git work tree,
-`hermes_peer` exports `HERMES_EPHEMERAL_SYSTEM_PROMPT` naming the repository's
-toplevel, its Lead (a Claude Code session in that same repository), that its
-work lands there on its own branch with pull requests against it, that no other
-repository or the main checkout is edited, and that postbox reaches Lead. Hermes
-0.19 reads that variable as a system prompt it never saves to a session
-(`cli.py`), ahead of the profile's `agent.system_prompt`, so a value already set
-in the environment is left alone (operator, 2026-12-26: the Hermes peer "knows
-its in the same repo as lead and thus any work done should be in that repo").
+`hermes_peer` gives Hermes `HERMES_EPHEMERAL_SYSTEM_PROMPT` (`local -x`, so it
+reaches Hermes and is never left in the pane's shell) naming the repository's
+toplevel and its Lead (a Claude Code session in that same repository). The
+prompt says the work lands in that repository, in a worktree on the peer's own
+branch: the one `hermes.worktree` started it in, or one it makes first when
+standing in the main checkout, which it never edits. It says pull requests go
+against the repository, no other repository is edited, and postbox reaches Lead
+when its tools are there. Only Hermes 0.19's classic CLI reads the variable
+(`cli.py`; the TUI reads `agent.system_prompt` alone), and it *replaces* the
+profile's `agent.system_prompt` rather than adding to it, so a value already in
+the environment is left alone and a profile that sets its own prompt loses it in
+the peer (none here does). Operator, 2026-12-26: the Hermes peer "knows its in
+the same repo as lead and thus any work done should be in that repo".

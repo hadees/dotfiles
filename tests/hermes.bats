@@ -19,7 +19,7 @@ setup() {
   export GIT_CONFIG_SYSTEM=/dev/null
   export GIT_CONFIG_NOSYSTEM=1
   git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
-  unset HERMES_HOME
+  unset HERMES_HOME HERMES_EPHEMERAL_SYSTEM_PROMPT
 
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   # Stub hermes: prove the argv the wrapper handed it, and that it ran at all.
@@ -468,6 +468,14 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   [[ "$prompt" == *"Hermes peer in the Claude Peers tab of the git repository at $top."* ]]
   [[ "$prompt" == *"Its Lead is a Claude Code session in that same repository"* ]]
   [[ "$prompt" == *"open pull requests against this repository"* ]]
+}
+
+@test "hermes_peer: the system prompt is not left in the calling shell" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; hermes_peer >/dev/null; print -r -- \"after=\${HERMES_EPHEMERAL_SYSTEM_PROMPT-unset}\""
+  [ "$status" -eq 0 ]
+  [ "$output" = "after=unset" ]
 }
 
 @test "hermes_peer: a system prompt already set is left alone" {
