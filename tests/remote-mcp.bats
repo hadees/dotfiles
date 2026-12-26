@@ -37,9 +37,10 @@ setup() {
   cat > "$BIN/op" <<'STUB'
 #!/bin/sh
 printf 'op\t%s\n' "$*" >> "$CALLS"
-# Whether op was started in a session of its own (so it has no terminal).
+# Whether op was started in a process group of its own (so a read from the
+# terminal fails instead of waiting).
 if command -v python3 >/dev/null 2>&1; then
-  python3 -c 'import os; p = os.getppid(); print("opsid\t" + ("own" if os.getsid(p) == p else "inherited"))' >> "$CALLS"
+  python3 -c 'import os; p = os.getppid(); print("oppgrp\t" + ("own" if os.getpgid(p) == p else "inherited"))' >> "$CALLS"
 fi
 [ -z "${FAKE_OP_FAIL:-}" ] || exit 1
 printf '%s' "$FAKE_TOKEN"
@@ -200,12 +201,12 @@ headers() {
   grep -q "^op	read --no-newline ref for the default profile$" "$CALLS"
 }
 
-@test "headers: op runs in a session of its own, so it cannot ask on the terminal" {
+@test "headers: op runs in a process group of its own, so it cannot wait on the terminal" {
   need_python3
   direct_server
   CLAUDE_CODE_MCP_SERVER_NAME=web headers
   [ "$status" -eq 0 ]
-  grep -q "^opsid	own$" "$CALLS"
+  grep -q "^oppgrp	own$" "$CALLS"
 }
 
 @test "headers: a profile with no pin never reaches op or the forwarder" {

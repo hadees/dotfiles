@@ -369,10 +369,15 @@ read_token() { # server profile-dir -> the bearer token
   # want to add an account manually now?" when it cannot reach the app), and
   # this helper runs on the terminal of the Claude Code session that started
   # it: the question lands in that session's screen and the start waits on it
-  # for good. In a session of its own op has no terminal, so it fails instead.
-  if command -v python3 >/dev/null 2>&1; then
-    t=$(python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
-      op read --no-newline "$ref" </dev/null) || die "$1: op read failed for the token pinned to $2"
+  # for good. op keeps the terminal (the app ties its approval to it) but runs
+  # in a background process group with SIGTTIN ignored, so a read from the
+  # terminal fails at once instead of waiting.
+  if python3 -I -c '' 2>/dev/null; then
+    t=$(python3 -I -c 'import os, signal, sys
+signal.signal(signal.SIGTTIN, signal.SIG_IGN)
+signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+os.setpgid(0, 0)
+os.execvp(sys.argv[1], sys.argv[1:])' op read --no-newline "$ref" </dev/null) || die "$1: op read failed for the token pinned to $2"
   else
     t=$(op read --no-newline "$ref" </dev/null) || die "$1: op read failed for the token pinned to $2"
   fi
