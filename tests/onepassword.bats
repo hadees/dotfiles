@@ -143,15 +143,37 @@ stub() {
   [[ "$output" == *"cli:     NOT signed in — run: op signin"* ]]
 }
 
-@test "cli: a settings file macOS will not open points at Full Disk Access, not op signin" {
-  [ "$(id -u)" -ne 0 ] || skip "root reads a mode-000 file"
+@test "cli: a settings file macOS blocks points at Full Disk Access, not op signin" {
   printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
   stub op 'exit 1'
+  run zsh -c "
+    PATH='$BIN':\$PATH
+    source '$DOTFUNCTIONS'
+    onepassword_settings_blocked() { return 0 }
+    ONEPASSWORD_SKILL_STAMP='$STAMP' onepassword-doctor
+  "
+  [[ "$output" == *"cli:     NOT signed in — macOS blocks this terminal"*"Full Disk Access"* ]]
+  [[ "$output" != *"run: op signin"* ]]
+}
+
+@test "settings blocked: only macOS's refusal counts, not a missing file or a file mode" {
+  run zsh -c "source '$DOTFUNCTIONS'; ONEPASSWORD_SETTINGS_FILE='$BATS_TEST_TMPDIR/none' onepassword_settings_blocked"
+  [ "$status" -ne 0 ]
+  [ "$(id -u)" -ne 0 ] || skip "root reads a mode-000 file"
   : > "$BATS_TEST_TMPDIR/settings.json"
   chmod 000 "$BATS_TEST_TMPDIR/settings.json"
-  ONEPASSWORD_SETTINGS_FILE="$BATS_TEST_TMPDIR/settings.json" doctor_with_versions 1.2.3 4.5.6
-  [[ "$output" == *"Full Disk Access"* ]]
-  [[ "$output" != *"run: op signin"* ]]
+  run zsh -c "source '$DOTFUNCTIONS'; ONEPASSWORD_SETTINGS_FILE='$BATS_TEST_TMPDIR/settings.json' onepassword_settings_blocked"
+  [ "$status" -ne 0 ]
+}
+
+@test "settings blocked: a sandbox read refusal counts (macOS only)" {
+  command -v sandbox-exec >/dev/null || skip "no sandbox-exec"
+  : > "$BATS_TEST_TMPDIR/settings.json"
+  # The sandbox matches the resolved path (/var is a link to /private/var).
+  local real; real="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/settings.json"
+  run sandbox-exec -p "(version 1)(allow default)(deny file-read-data (literal \"$real\"))" \
+    zsh -c "source '$DOTFUNCTIONS'; ONEPASSWORD_SETTINGS_FILE='$BATS_TEST_TMPDIR/settings.json' onepassword_settings_blocked"
+  [ "$status" -eq 0 ]
 }
 
 @test "cli: a signed-in op says so, and no op at all is not an error" {
@@ -450,7 +472,7 @@ signing_on() {
   printf 'op 1.2.3\napp 4.5.6\n' > "$STAMP"
   doctor_with_versions 1.2.3 4.5.6
   [ "$status" -eq 0 ]
-  [[ "${lines[0]}" == "defined: ok (6 helpers)" ]]
+  [[ "${lines[0]}" == "defined: ok (7 helpers)" ]]
   # Every line is "<label>:" padded to a common column, like the other doctors.
   run zsh -c "
     PATH='$BIN':\$PATH
