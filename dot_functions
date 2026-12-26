@@ -4100,10 +4100,6 @@ function onepassword_stamp_file() {
 	return 1;
 }
 
-# The 1Password desktop app's version, read out of its Info.plist — the app is
-# never launched to be asked, the same rule the other doctors' `binary:` lines
-# follow. Prints nothing where there is no app bundle (a Linux box, or a mac
-# carrying only the CLI).
 # True when macOS's privacy rules (not file modes) stop this terminal opening
 # the 1Password app's settings. op reads them to find the app integration, so
 # a blocked terminal sees "No accounts configured" and op signin cannot help;
@@ -4116,6 +4112,10 @@ function onepassword_settings_blocked() {
 	[[ "$( { : < "$f" } 2>&1 )" == *"operation not permitted"* ]];
 }
 
+# The 1Password desktop app's version, read out of its Info.plist — the app is
+# never launched to be asked, the same rule the other doctors' `binary:` lines
+# follow. Prints nothing where there is no app bundle (a Linux box, or a mac
+# carrying only the CLI).
 function onepassword_app_version() {
 	emulate -L zsh;
 	local plist=/Applications/1Password.app/Contents/Info.plist;
@@ -4182,7 +4182,7 @@ function onepassword-doctor() {
 		if command op whoami >/dev/null 2>&1; then
 			print -r -- "cli:     signed in";
 		elif onepassword_settings_blocked; then
-			print -r -- "cli:     NOT signed in — macOS blocks this terminal from 1Password's settings; turn on System Settings > Privacy & Security > Full Disk Access for the terminal app, then quit and reopen it";
+			print -r -- "cli:     NOT signed in — macOS blocks this terminal from 1Password's settings; turn on System Settings > Privacy & Security > Full Disk Access for the terminal app, then quit and reopen it (still signed out after that: op signin)";
 		else
 			print -r -- "cli:     NOT signed in — run: op signin (needs 1Password > Settings > Developer > 'Integrate with 1Password CLI')";
 		fi;
