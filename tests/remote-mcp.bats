@@ -37,6 +37,11 @@ setup() {
   cat > "$BIN/op" <<'STUB'
 #!/bin/sh
 printf 'op\t%s\n' "$*" >> "$CALLS"
+# Whether op was started in a process group of its own (so a read from the
+# terminal fails instead of waiting).
+if command -v python3 >/dev/null 2>&1; then
+  python3 -c 'import os; p = os.getppid(); print("oppgrp\t" + ("own" if os.getpgid(p) == p else "inherited"))' >> "$CALLS"
+fi
 [ -z "${FAKE_OP_FAIL:-}" ] || exit 1
 printf '%s' "$FAKE_TOKEN"
 STUB
@@ -194,6 +199,24 @@ headers() {
   CLAUDE_CODE_MCP_SERVER_NAME=web headers
   [ "$status" -eq 0 ]
   grep -q "^op	read --no-newline ref for the default profile$" "$CALLS"
+}
+
+@test "headers: op runs in a process group of its own, so it cannot wait on the terminal" {
+  need_python3
+  direct_server
+  CLAUDE_CODE_MCP_SERVER_NAME=web headers
+  [ "$status" -eq 0 ]
+  grep -q "^oppgrp	own$" "$CALLS"
+}
+
+@test "headers: a python3 that cannot run falls back to plain op" {
+  direct_server
+  mkdir -p "$BATS_TEST_TMPDIR/brokenpy"
+  printf '#!/bin/sh\nexit 126\n' > "$BATS_TEST_TMPDIR/brokenpy/python3"
+  chmod +x "$BATS_TEST_TMPDIR/brokenpy/python3"
+  PATH="$BATS_TEST_TMPDIR/brokenpy:$PATH" CLAUDE_CODE_MCP_SERVER_NAME=web headers
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"Authorization": "Bearer fake-token-0123"}' ]
 }
 
 @test "headers: a profile with no pin never reaches op or the forwarder" {
