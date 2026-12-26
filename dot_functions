@@ -4100,6 +4100,18 @@ function onepassword_stamp_file() {
 	return 1;
 }
 
+# True when macOS's privacy rules (not file modes) stop this terminal opening
+# the 1Password app's settings. op reads them to find the app integration, so
+# a blocked terminal sees "No accounts configured" and op signin cannot help;
+# only Full Disk Access for the terminal app does. Seen after a macOS update
+# (the kernel logs "System Policy: op deny file-read-data"). EPERM is that
+# block; EACCES is an ordinary mode problem and is left to the signin line.
+function onepassword_settings_blocked() {
+	emulate -L zsh;
+	local f=${ONEPASSWORD_SETTINGS_FILE:-$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/Library/Application Support/1Password/Data/settings/settings.json};
+	[[ "$( { : < "$f" } 2>&1 )" == *"operation not permitted"* ]];
+}
+
 # The 1Password desktop app's version, read out of its Info.plist — the app is
 # never launched to be asked, the same rule the other doctors' `binary:` lines
 # follow. Prints nothing where there is no app bundle (a Linux box, or a mac
@@ -4154,7 +4166,7 @@ function onepassword-doctor() {
 	local bin app cli stamp sop sapp idagent keys routed sprog sstate ssign sfmt skey skind signbin;
 	# The app's signer lives at an absolute path; ONEPASSWORD_OP_SSH_SIGN lets a test point at its own.
 	signbin=${ONEPASSWORD_OP_SSH_SIGN:-/Applications/1Password.app/Contents/MacOS/op-ssh-sign};
-	print -r -- "defined: $(defined_trace onepassword_stamp_file onepassword_app_version onepassword_cli_version bin_trace git_signing_program git_signing_key_state)";
+	print -r -- "defined: $(defined_trace onepassword_stamp_file onepassword_app_version onepassword_cli_version onepassword_settings_blocked bin_trace git_signing_program git_signing_key_state)";
 	print -r -- "binary:  $(bin="$(whence -p op)" && bin_trace "$bin" || print -r -- 'NOT FOUND on PATH — install the 1password-cli cask')";
 	app="$(onepassword_app_version)";
 	if [[ -n $app ]]; then
@@ -4169,6 +4181,8 @@ function onepassword-doctor() {
 	if (( $+commands[op] )); then
 		if command op whoami >/dev/null 2>&1; then
 			print -r -- "cli:     signed in";
+		elif onepassword_settings_blocked; then
+			print -r -- "cli:     NOT signed in — macOS blocks this terminal from 1Password's settings; turn on System Settings > Privacy & Security > Full Disk Access for the terminal app, then quit and reopen it (still signed out after that: op signin)";
 		else
 			print -r -- "cli:     NOT signed in — run: op signin (needs 1Password > Settings > Developer > 'Integrate with 1Password CLI')";
 		fi;
