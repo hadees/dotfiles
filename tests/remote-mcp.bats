@@ -209,6 +209,16 @@ headers() {
   grep -q "^oppgrp	own$" "$CALLS"
 }
 
+@test "headers: a python3 that cannot run falls back to plain op" {
+  direct_server
+  mkdir -p "$BATS_TEST_TMPDIR/brokenpy"
+  printf '#!/bin/sh\nexit 126\n' > "$BATS_TEST_TMPDIR/brokenpy/python3"
+  chmod +x "$BATS_TEST_TMPDIR/brokenpy/python3"
+  PATH="$BATS_TEST_TMPDIR/brokenpy:$PATH" CLAUDE_CODE_MCP_SERVER_NAME=web headers
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"Authorization": "Bearer fake-token-0123"}' ]
+}
+
 @test "headers: a profile with no pin never reaches op or the forwarder" {
   direct_server
   gc remote-mcp.web.tailnet net-a
