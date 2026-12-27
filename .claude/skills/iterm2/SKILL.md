@@ -30,7 +30,7 @@ its executable, its `utilities` directory — and the mechanically checkable
 part of that is listed in `scripts/manifest.txt` so a later version cannot
 quietly falsify it.
 
-**Written against iTerm2 3.7.9.** (First written against 3.6.11.) That
+**Written against iTerm2 3.7.10.** (First written against 3.6.11.) That
 number is the load-bearing fact here.
 iTerm2 updates itself through Sparkle without asking, so a description of it
 decays on its own; the version stamp is what turns that decay into something
@@ -60,7 +60,7 @@ per-version notes. Do not look for a GitHub release or a `CHANGELOG` file;
 the repo publishes neither (see `references/releases.md`). And note what the
 checks can and cannot prove: most of them only ask whether a name still
 exists, so they are blind to anything *added*. The one exception is the tip
-count — iTerm2's own feature tour, which grows with the app. That is why the
+count — iTerm2's own feature tour, which lags the app (point 7 below). That is why the
 version comparison still matters more than the check count.
 
 ## What is in here
@@ -90,7 +90,7 @@ mistakes that survive being confidently stated.
 1. **The AppleScript API is deprecated and complete at the same time.** The
    documentation index labels it "Deprecated" and the Python tutorial calls
    itself "a replacement for the AppleScript API that preceded it" — but
-   nothing has been removed. `iTerm2.sdef` in 3.7.6 (byte-identical in 3.7.7 and 3.7.9) ships 23 commands in the
+   nothing has been removed. `iTerm2.sdef` in 3.7.6 (byte-identical in 3.7.7 and 3.7.9; 3.7.10 only marks eleven properties read-only) ships 23 commands in the
    iTerm2 suite (3.7 added `create floating pane`) plus the Standard Suite,
    and four classes, all functional. Deprecated means "no longer receiving
    improvements", not "gone". Prefer Python for anything new; do not tell
@@ -137,13 +137,13 @@ mistakes that survive being confidently stated.
    line number. Conflating them produces a rule that silently does the wrong
    thing. See `references/workflow.md`.
 
-7. **The app ships its own feature tour, and it does not keep up.**
-   `Contents/Resources/utilities/it2tip` lists 123 features, each with a menu
-   path — the same 123 titles in 3.6.11, 3.7.6 and 3.7.9 (the script is
-   byte-identical in 3.7.7 and 3.7.9), although 3.7 added Session Status,
-   Workgroups, floating panes, the Cockpit and a Companion app, and 3.7.8 a
-   Control-Tab tab switcher. `verify.sh` still counts them, but a count that holds proves nothing.
-   What does notice an addition is diffing the bundle against the previous
+7. **The app ships its own feature tour, and it lags.**
+   `Contents/Resources/utilities/it2tip` listed the same 123 features from
+   3.6.11 through 3.7.9, although 3.7 added Session Status, Workgroups,
+   floating panes, the Cockpit and a Companion app. 3.7.10 added twenty entries
+   at once, for those and others, 143 in all, and none for what 3.7.10 itself
+   added. `verify.sh` counts them, but a count that holds proves nothing. What
+   does notice an addition is diffing the bundle against the previous
    release's (see *Refreshing this skill*).
 
 ## Where the documentation and the binary disagree

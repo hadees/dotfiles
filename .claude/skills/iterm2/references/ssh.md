@@ -100,6 +100,12 @@ From the release notes:
 - Output from the remote host is paced, so Control-C works at once on a slow
   link. Downloads are much faster and report failures honestly.
 
+3.7.10 (release notes): scp transfers and SSH Integration read your ssh config
+as ssh does (`references/shell-integration.md`), and a Claude Code status hook
+on a host does nothing when it cannot reach iTerm2, where it had blocked every
+prompt in a session from another terminal. Reconnect with SSH Integration to
+get the fixed client.
+
 ## How `it2ssh` actually works
 
 Read straight out of `/Applications/iTerm.app/Contents/Resources/utilities/it2ssh`
@@ -218,5 +224,5 @@ determines what actually runs.
 | `it2ssh` is documented | Not on iterm2.com at all — one of six bundled utilities the Utilities page omits. Its only prose description is the off-site GitLab wiki (`gitlab.com/gnachman/iterm2/-/wikis/SSH-Integration`, whose `.md` raw endpoint loads when the rendered page does not). The script itself is the real reference. |
 | SSH Integration has a documentation page | It does not. `documentation-ssh.html` is a 404; the feature is a paragraph inside the Profiles > General > Command reference. |
 | The one-page build is a complete grep target | It silently omits the Scripting Variables page body, so `sshIntegrationLevel` and every other variable are missing from it. |
-| SCP config path `~/Library/Application Support/iTerm/ssh_config` | Applies to libssh2 transfers, not to `it2ssh`, which shells out to `/usr/bin/ssh` and uses `~/.ssh/config`. |
+| SCP config path `~/Library/Application Support/iTerm/ssh_config` | Applies to libssh2 transfers, not to `it2ssh`, which shells out to `/usr/bin/ssh` and uses `~/.ssh/config`. Whether 3.7.10's resolver still reads that file was not checked. |
 | `it2ssh` honours your `ssh` | It honours `/usr/bin/ssh` unless `$SSH` says otherwise. A shell function is invisible to it. |

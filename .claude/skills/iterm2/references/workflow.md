@@ -11,14 +11,13 @@ tab as Triggers — and most need shell integration to know anything at all.
 ```
 
 `it2tip` is a Python script holding the app's feature tour, one entry per
-feature with a title, a body, and often the menu path and shortcut. **123
-entries** — the same 123 titles in 3.6.11 and 3.7.6. It is first-party and
-documented nowhere on iterm2.com.
+feature with a title, a body, and often the menu path and shortcut. **143
+entries** in 3.7.10, up from the same 123 titles in 3.6.11 through 3.7.9. It is
+first-party and documented nowhere on iterm2.com.
 
-It does **not** grow with the app. 3.7 added Session Status, Workgroups,
-floating panes, the Cockpit and a Companion app, and the tour mentions none
-of them. `manifest.txt` still records the count, but a count that holds says
-nothing; diffing the bundle against the previous release's is what notices
+It lags the app. 3.7 added Session Status, Workgroups, floating panes, the
+Cockpit and a Companion app, and the tour mentioned none of them until 3.7.10.
+`manifest.txt` records the count, but a count that holds says nothing; diffing the bundle against the previous release's is what notices
 an addition (SKILL.md, *Refreshing this skill*). Quotations marked *(it2tip)*
 below come from it.
 
@@ -228,6 +227,14 @@ opens when the developer directory is the Command Line Tools (3.7.4), paths
 containing spaces or `&` reach TextMate, BBEdit and MacVim intact, `$` counts
 as part of a URL, a context-menu *Copy URL* and a *copy link address*
 pointer action exist, and Smart Selection shows an action's URL on hover.
+3.7.10 (release notes): cmd-click with a line number opens Zed at that line, a
+`file:` hyperlink ending `#L10` or `#L10-L20` opens the editor there, and paths
+and URLs no longer absorb full-width punctuation.
+
+**Web Quick Look** (3.7.10) can use the built-in browser, keeping sign-ins, and
+can open on hover or ⌘-hover for listed domains: Settings > Pointer > Preview
+links on hover > Configure…, keys `QuickLookHoverMode`,
+`QuickLookHoverDomainAllowlist` and their neighbours.
 
 Nearly all of its guessing is tunable from **Settings > Advanced**. The
 complete set as of 3.6.11, verbatim from the binary (3.7 adds
@@ -279,6 +286,13 @@ Toolbelt section. It is documented only as a subtree of the Menu Items page.
   for windows created from that profile.
 - **No default keyboard shortcut** is documented for the toolbelt or any tool.
 
+A tab can show several lines (directory, job, status) since 3.7.10: Settings >
+Profiles > Window > *Show rich tab content*, then **Rich Tab Content…** (keys
+`Show Rich Tab Content`, `Tab Content Layout`). A vertical tab bar gains a
+search field and an order button (your order, by status, by directory; key
+`Tab Bar Order`) that renumbers the tab shortcuts without moving the window's
+own tabs (release notes).
+
 The twelve tools in 3.7.6 (confirmed against the app's `Toolbelt.Tool.*`
 identifiers; 3.6.11 had the first eleven):
 
@@ -320,7 +334,9 @@ identifier, reveal_if_already_registered, url)`) is stored in the preference
 a key that never reaches the custom prefs folder, and is registered again from it
 at every launch (`:108-111`); the name joins `ToolbeltTools` at the end, which
 iTerm2 does save into the plist. Registering the same name and URL again reloads
-every open copy (`:160-169`). The URL must have a host (`iTermAPIHelper.m:2318-2323`)
+every open copy (`:160-169`). Before 3.7.10 a script's tool stayed blank after
+the script restarted until it was hidden and shown; now it keeps trying to load
+(release notes). The URL must have a host (`iTermAPIHelper.m:2318-2323`)
 and a name equal to a built-in tool's is refused (`:2325-2329`). The view is a bare
 `WKWebView` whose only bridge to the app is a console logger, so a click in the page
 cannot call iTerm2; it can call the server it was loaded from, and the installed
@@ -356,4 +372,4 @@ and iTerm2 has to know where that starts and ends.
 | The Toolbelt is documented | `documentation-toolbelt.html` is a 404 and the index has no entry; it lives inside the Menu Items page. |
 | Menu path for the toolbelt | Two pages say `Toolbelt > …`, the Menu Items page says `View > Toolbelt > …`. The latter is right. |
 | Smart Selection and Semantic History use the same substitutions | They do not. `\1` is a capture group in one and the filename in the other. |
-| `it2tip` | 123 features enumerated by the app itself, documented nowhere on the site — and not updated for anything 3.7 added. |
+| `it2tip` | 143 features enumerated by the app itself, documented nowhere on the site — and it caught up with 3.7's additions only in 3.7.10. |

@@ -58,8 +58,13 @@ session
   ANSI bright <same eight> color, underline color, use underline color
 ```
 
-`contents` and `text` are the same value; `text` is read-only, `contents` is
-not marked so.
+`contents` and `text` are the same value. 3.7.10 marks read-only, with
+`access="r"`, what a script cannot change: the application's `current window`,
+the window's `frontmost`, `current tab`, `current session`, `is hotkey window` and `hotkey
+window profile`, the tab's `index` and `title`, and the session's `is
+processing`, `is at shell prompt` and `contents`. Its release notes also say
+`use underline color` can now be read and set; before that it failed with an
+error (not run here).
 
 ## Creating things
 

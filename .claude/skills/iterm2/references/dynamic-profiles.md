@@ -183,6 +183,11 @@ write by hand now that event triggers exist (3.7.5). Legacy dynamic profiles
 left behind in user defaults are migrated out (3.7.0). The whole-folder,
 one-bad-file-stops-everything reload is unchanged.
 
+3.7.10 fixes two inheritance bugs (release notes): restoring a setting's
+default in a `Rewritable` profile now removes it from the file instead of
+letting the old value come back, and a profile whose parent is also dynamic no
+longer inherits out-of-date settings from it.
+
 ## Docs vs. the binary (3.6.11, re-checked on 3.7.6)
 
 | Claim | Reality |

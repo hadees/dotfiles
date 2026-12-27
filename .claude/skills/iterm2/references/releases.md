@@ -37,14 +37,14 @@ Releases*, *Test Releases*, *Older Stable Releases*, *Older Test Releases*,
 
 | Channel | Site's wording | Zip | Appcast |
 | --- | --- | --- | --- |
-| Stable | "update rarely but have no serious bugs" | `/downloads/stable/iTerm2-3_7_9.zip` | `appcasts/final_modern.xml` |
-| Beta ("Test Releases") | "update many times a year and are occasionally unstable" | `/downloads/beta/iTerm2-3_7_10beta2.zip` | `appcasts/testing_modern.xml` |
-| Nightly | "made at midnight Pacific time on days where a change was committed" | `/downloads/nightly/iTerm2-3_7_20261202-nightly.zip` | `appcasts/nightly_modern.xml` |
+| Stable | "update rarely but have no serious bugs" | `/downloads/stable/iTerm2-3_7_10.zip` | `appcasts/final_modern.xml` |
+| Beta ("Test Releases") | "update many times a year and are occasionally unstable" | `/downloads/beta/iTerm2-3_7_11beta1.zip` | `appcasts/testing_modern.xml` |
+| Nightly | "made at midnight Pacific time on days where a change was committed" | `/downloads/nightly/iTerm2-3_7_20261225-nightly.zip` | `appcasts/nightly_modern.xml` |
 
-The appcasts are **not** histories. On 2026-12-02 `final_modern.xml` held two
-items — the last 3.6 (3.6.11) and the newest 3.7 (3.7.9, dated 2026-11-20) —
-`testing_modern.xml` one (3.7.10beta2) and `nightly_modern.xml` three spanning
-2020 to that day.
+The appcasts are **not** histories. On 2026-12-26 `final_modern.xml` held two
+items — the last 3.6 (3.6.11) and the newest 3.7 (3.7.10, dated 2026-12-11) —
+`testing_modern.xml` one (3.7.11beta1) and `nightly_modern.xml` three spanning
+2020 to the day before.
 Items run **oldest first**.
 
 The project's word for beta is **"test release"** — which is why the
@@ -75,9 +75,9 @@ with a header-match strategy.
 
 | Shape | Channel | Example |
 | --- | --- | --- |
-| `MAJOR.MINOR.PATCH` | stable | `3.7.9` (the patch is not one digit: `3.7.10beta2` is beta of the release after 3.7.9) |
-| `MAJOR.MINOR.PATCHbetaN` | beta | `3.7.0beta11`, `3.7.10beta2` |
-| `MAJOR.MINOR.YYYYMMDD-nightly` | nightly | `3.7.20261202-nightly` |
+| `MAJOR.MINOR.PATCH` | stable | `3.7.10` (the patch is not one digit: it follows `3.7.9`, and `3.7.11beta1` is beta of the release after it) |
+| `MAJOR.MINOR.PATCHbetaN` | beta | `3.7.0beta11`, `3.7.11beta1` |
+| `MAJOR.MINOR.YYYYMMDD-nightly` | nightly | `3.7.20261225-nightly` |
 
 `CFBundleShortVersionString` and `CFBundleVersion` are the same string; there
 is no separate build number.
@@ -103,6 +103,19 @@ compared: everything this skill records as new since 3.7.7 except
 executable's differ, build-directory paths aside, by the build date and two
 method names, `stringByReplacingControlCharactersWithSpace` and
 `it_reportUnsafeControlCharacterSet`.
+
+3.7.10 (built 2026-12-11) is a feature release, not a patch: tabs that show
+several lines, a search field and three orderings for the vertical tab bar,
+multi-tab selection, web Quick Look on hover, workgroup browsers that follow a
+variable, an offer to resume agent conversations after a restart, chosen
+status colours, timed snooze, restored windows returning to their Spaces, and
+a run of security and kitty-graphics fixes. Against 3.7.9's bundle: the
+`.sdef` gains only `access="r"` on eleven properties; `it2tip` grows from 123
+titles to 143; of the other utilities only `it2` and `cc-status` differ;
+`Info.plist` differs only in the version; `ai-models.json` goes from version 6
+to 7; `it2` gains `set-agent-conversation` and `--peer-name`; and the Sparkle
+version string is unchanged. 3.7.11beta1, listed the same day, turns a new
+Settings window on by default in betas (release notes).
 
 Zip filenames underscore the dots (`3.6.11` becomes `iTerm2-3_6_11.zip`), and
 the nightly cask drops the `-nightly` suffix (`3_7_20260823`).
