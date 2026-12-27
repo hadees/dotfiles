@@ -80,6 +80,12 @@ ssh_config, read in the order
 `/etc/ssh_config`. With SSH Integration in use, transfers go over its framing
 protocol instead.
 
+That list of keys and order is the documentation's, and 3.7.10 outgrew it: scp
+and SSH Integration transfers "now read your ssh config the way ssh does,
+including Include and Match lines"; `Match exec` blocks never apply, since
+iTerm2 will not run commands from your config (release notes; the bundled
+NMSSH framework gained an `NMSSHConfigResolver`, not exercised here).
+
 ### User variables
 
 Define `iterm2_print_user_vars` after sourcing the integration:
@@ -227,6 +233,14 @@ Evaluated in the session's context, so plain session variables need no prefix
 contradicts the variables reference — the bare form is the documented one.
 Full variable list: <https://iterm2.com/documentation-variables.html>.
 
+**Since 3.7.10, text that comes from the terminal cannot call functions**
+(release notes, a security fix): a badge set this way, a title or directory set
+with `SetProfileProperty`, and a Set Title trigger's title (variables still
+work). From a status bar layout an app sends, components that call script
+functions and custom action buttons are removed, and no interpolated string
+that begins with `\!` can call functions. The binary's refusal reads "Function
+calls are not allowed here".
+
 ## Triggers
 
 Settings > Profiles > (profile) > **Advanced** > Triggers > Edit > `+`. Each
@@ -250,7 +264,8 @@ Prompt Detected, Report Directory, Report User & Host, Ring Bell, Run Command,
 Run Coprocess, Run Silent Coprocess, Send Text, Set Mark, Set Named Mark, Set
 Title, Set User Variable, Show Alert, Stop Processing Triggers.
 
-3.7 adds **Set Tab Status**, **Set Profile Setting** (3.7.5), and the
+3.7 adds **Set Tab Status** (which offers Done, Error and Background beside
+Working, Waiting and Idle since 3.7.10), **Set Profile Setting** (3.7.5), and the
 workgroup actions (**Enter Workgroup** and its exit, each with a browser
 variant: classes `EnterWorkgroupTrigger`, `ExitWorkgroupTrigger`,
 `EnterWorkgroupBrowserTrigger`, `ExitWorkgroupBrowserTrigger`). It also
@@ -276,7 +291,8 @@ changes what a trigger can be:
   lock it.
 - A trigger can be given a **job**, and is then active only while that job
   runs.
-- Triggers export and import as `.it2triggers` files.
+- Triggers export and import as `.it2triggers` files. Imported ones were lost
+  at quit until some other profile setting changed, fixed in 3.7.10.
 - The regex defines what counts as a word character, and NULs are matched as
   spaces.
 
@@ -315,7 +331,9 @@ terminal, a *Copy* item on every component's menu, a proxy icon on Current
 Directory (3.7.5), and in an Interpolated String component an undefined
 variable shows as `[undef: x]` — write `\(x?)` to treat it as empty.
 Interpolated strings can do arithmetic and comparisons since 3.7.0, and
-colour and checkbox settings can be bound to expressions.
+colour and checkbox settings can be bound to expressions. Since 3.7.10, text a
+script shows in the status bar, and HTML tab titles, take `<font
+color=#rrggbb>`; escape values with `iterm2.escape_html(string:)`.
 
 Two layout algorithms: *Tight Packing* — springs, drop lowest priority first,
 highest density "at the cost of their jumping around whenever a value

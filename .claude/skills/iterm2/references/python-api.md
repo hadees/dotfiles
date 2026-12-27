@@ -107,6 +107,19 @@ How access is granted, from the 3.4+ page:
   home directory moves or the file changes, the API is disabled and you
   re-enable it in Settings.
 
+**3.7.10: `it2` can ride on an earlier approval.** Once a program has been
+allowed to request a cookie, iTerm2 accepts `it2` run by it without one: the
+binary logs "Accepting it2 without a cookie because the program that ran it got
+one with an Apple Event" and names the reason "it2, run by a program that has
+already been allowed to request an API cookie". The release notes give the
+effect: a program that runs `it2` again and again, such as Claude Code from its
+hooks, sends one Apple Event instead of one per call. So an approval covers
+more than the one connection it was asked for. How long a grant lasts was not
+read. 3.7.10 also fixes `it2` failing after another client had used an
+`ITERM2_COOKIE` it inherited (it now asks for a fresh one), and the API server
+no longer stops accepting connections for good when iTerm2 runs out of file
+descriptors (release notes).
+
 All five of `ITERM2_COOKIE`, `ITERM2_KEY`, `x-iterm2-cookie`,
 `disable-automation-auth` and that magic string are in the 3.6.11 and 3.7.6
 binaries.
@@ -251,6 +264,21 @@ tabs, color=None, parent=None)` takes the parent (source at tag v3.7.9;
 `create_tab_group` is only the RPC name), and a `TabGroup` has
 `parent_group_id` and `async_set_parent` (the package is not in the bundle); see "Nested tab
 groups" in `session-status.md`.
+
+3.7.10, from its release notes (package versions are the notes'):
+
+- `Window.async_create_tab`, `Window.async_create` and
+  `Session.async_split_pane` take `profile_guid`, which survives a profile
+  rename and carries a session's own changes to the new one (2.34).
+- `App.async_move_session_beside` and the `move_session_beside` function take
+  the side to put the session on. `App.async_move_session` and `move_session`
+  are deprecated: their `before` argument puts a session below, not above, in a
+  horizontal split. They still behave as before (2.33).
+- Many more settings can be read and changed, about a hundred more profile
+  settings among them (2.32), and `async_set` of a named value such as the
+  cursor type no longer raises.
+- A function `iterm2.escape_html(string:)`, and `run_tmux_command` fails at
+  once after a detach instead of timing out.
 
 ## LocalWriteOnlyProfile
 

@@ -9,7 +9,8 @@ program behind the Claude Code integration.
 
 Verified against the 3.7.6 bundle (menu nib, executable strings, `it2
 --help`), re-checked on 3.7.7 and 3.7.9 (the 3.7.9 bundle diffed against
-3.7.7's and 3.7.8's), and the 3.7.0–3.7.9 release notes. None of it has a page on
+3.7.7's and 3.7.8's) and on 3.7.10 (diffed against 3.7.9's), and the
+3.7.0–3.7.10 release notes. None of it has a page on
 iterm2.com; the in-app help text of the Session Status tool is the only
 first-party description, and it is quoted below.
 
@@ -33,11 +34,16 @@ first-party description, and it is quoted below.
   hides the status *text* from tab subtitles and keeps only the dot
   (`ShowSessionStatusInTabSubtitle`).
 - The ⚙ button sets the priority order. Default: waiting, done, error,
-  working, idle.
+  working, idle. Since 3.7.10 each priority pattern also has a **Dot** and a
+  **Text** colour well; a filled well overrides the colour the program chose,
+  and an empty one keeps it (release notes). That covers the colours this
+  repo's shim paints, for any status that matches the pattern.
 - **Snooze** (right-click a row): the row sinks to the bottom and dims, and
   un-snoozes by itself the next time its status changes. So a snooze lasts
   only until the next hook repaints the row, which for a Claude row is the
-  next tool call or Stop.
+  next tool call or Stop. 3.7.10 adds a time limit (15 minutes to 4 hours, or
+  a chosen length), which wakes the row even with no change, offers snooze on
+  the tab's context menu too, and keeps snoozes across a restore.
 - The bell button at the bottom of the tool is **Window > Notify on Status
   Change**: the next status change in that window raises an alert, then the
   toggle turns itself off. It is only available while the tool is open.
@@ -119,7 +125,9 @@ the conductor, behind a per-session permission prompt naming the host).
 ### The Set Tab Status trigger
 
 Settings > Profiles > Advanced > Triggers: a regex on terminal output sets
-status text, dot colour and text colour. 3.7 also added trigger actions
+status text, dot colour and text colour. Since 3.7.10 it offers Done, Error
+and Background beside Working, Waiting and Idle, and picking one fills in the
+integration's colours. 3.7 also added trigger actions
 **Set Profile Setting** (pair it with Job Started / Job Ended event triggers),
 **Enter Workgroup** and its exit counterpart, and event triggers that fire on
 session end, a hostname change, or a variable changing.
@@ -165,6 +173,9 @@ Behaviour that changed inside 3.7, worth knowing before debugging a row:
 | 3.7.8 | Purple `background` status for Claude Code and Codex; Program Status Protocol (OSC 7501) reports from Claude Code are followed (release notes only). |
 | 3.7.8 | `it2 session delete-clipping`; `add-clipping` prints the ID; the Code Review model selector (under Workgroups, below). |
 | 3.7.8 | `it2` gained strings for an agent name in `set_session_status(agent` (beside the help sentence "Which agent's hook is writing this status (claude or codex). Set by handle-agent-hook."), an `agentFlagRefused` reply field, an `it2-consent.lock` file and the sentence "Ask macOS for permission to send iTerm2 AppleEvents, then exit."; what they do was not read. None is in 3.7.7's `it2`; 3.7.9's has the same `strings` as 3.7.8's. `cc-status` and `imgcat` differ byte-wise from 3.7.7's, `it2tip` does not. |
+| 3.7.10 | New `it2 session set-agent-conversation` (`--ended` when it ends): "Agent hooks run this when a conversation starts or resumes"; with the agent named (claude or codex) iTerm2 offers to resume the conversation in a restored session after a restart ends it (advanced setting `offerToResumeAgentConversations`), and it remembers the page a workgroup browser showed for each conversation. |
+| 3.7.10 | `it2 session set-var --peer-name <name>` sets a variable on another member of the workgroup, at once or when it starts. The setup gains optional steps: rich tab content, and a browser peer in the Claude Code workgroup that follows `\(user.browserURL)`, whose setup adds a permission rule to Claude Code and offers instructions for a skill or the global `CLAUDE.md` (it confirms before appending them), on an SSH Integration host too. On a machine whose Claude settings and `CLAUDE.md` come from chezmoi, decline that step or carry its edits into the source. |
+| 3.7.10 | `it2 handle-agent-hook` on a remote host (the Python client, `Contents/Resources/it2.py`) always exits 0, and that client's own connection failures exit 1, never 2: on such a host, a hook run from another terminal had blocked every prompt. Fewer Apple Events per hook (`references/python-api.md`). |
 | 3.7.9 | A security release: replies sent back to programs strip control characters that could be injected into the shell (title reports too), after a crafted file shown with `cat` could run commands through the Kitty image and drag-and-drop protocols (release notes; behaviour not tested). The executable gained `stringByReplacingControlCharactersWithSpace`, which 3.7.8's lacks; nothing else recorded here changed from 3.7.8. |
 
 ## Workgroups
@@ -190,6 +201,13 @@ from your shell.
 
 The Session Status tool's *Merge workgroup statuses* collapses a workgroup's
 peers into one row.
+
+Since 3.7.10 a workgroup no longer checks git status every two seconds
+regardless (release notes): not at all while off screen; on screen every two
+seconds while the agent works, every five while a Diff session waits for
+changes, and otherwise on Return, at the end of the agent's turn and every 30
+seconds. A collapsed tab group shows an icon when one of its tabs needs
+attention.
 
 Read from the v3.7.7 source:
 
@@ -299,7 +317,7 @@ menu title **Move Tab to New Sub-group…** is in the executable (UTF-16).
 
 ## The Companion app
 
-An iPhone app that pairs by QR code (**Pair Companion Device**, settings
+An iPhone app, **iTerm2 Buddy**, that pairs by QR code (**Pair Companion Device**, settings
 under **Companion Device Settings**) over a Noise-encrypted channel through a
 relay: browse sessions, watch live output, type, answer warnings, and
 receive status-change and AI-chat notifications (`it2 notify <title>
@@ -315,6 +333,6 @@ folder. Like the AI plugin, the code ships as a separately signed plugin
 | --- | --- |
 | There is documentation for any of this | None on iterm2.com. The Session Status tool's help text (`ToolStatus.HelpMarkdown`) and the release notes are all there is. |
 | The help text says to add the trigger in "Prefs > Profiles > Advanced > Triggers" | Stale "Prefs"; everything else in 3.7 says Settings. |
-| `it2tip`, the app's own feature tour | Has not one entry for Session Status, Workgroups, floating panes, the Cockpit or the Companion; it lists the same 123 titles as 3.6.11. |
+| `it2tip`, the app's own feature tour | Had not one entry for Session Status, Workgroups, floating panes, the Cockpit or the Companion through 3.7.9; 3.7.10 added them. |
 | `--background-tasks` is a flag of `it2 session set-status` | It is, but the literal is absent from the binary; ArgumentParser derives it from `_backgroundTasks`. |
 | Release notes: "Shell > New Floating Pane with Current Profile" | The item exists with that title; this record did not confirm its parent menu. |

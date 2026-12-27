@@ -27,9 +27,9 @@ and exits non-zero on any drift.
 Every check asks whether a name still *exists*, so the manifest is blind to a
 feature being **added**. The `tipcount` entry was meant to cover that —
 iTerm2 ships `Contents/Resources/utilities/it2tip`, a Python script holding
-the app's own feature tour, 123 entries with menu paths — but it does not:
+the app's own feature tour, with menu paths — but it lags:
 3.7 added Session Status, Workgroups, floating panes and a Companion app, and
-the tour kept the same 123 titles. What notices an addition is **diffing the
+the tour kept the same 123 titles until 3.7.10 (143). What notices an addition is **diffing the
 bundle against the stamped release's** (download the old zip, never run it,
 `comm` the two executables' `strings`, `diff` the `.sdef`s); `SKILL.md`'s
 refresh procedure spells it out, and `verify.sh --app <old bundle>` should

@@ -149,6 +149,12 @@ races the app's own window and you get both.
 macOS's own window restoration is a separate mechanism again; iTerm2 tracks
 it with `NoSyncIgnoreSystemWindowRestoration`.
 
+3.7.10 (release notes) puts restored windows back on the Spaces they were on,
+instead of all on the current one; *Restore windows to same Spaces* in Settings
+> General > Startup turns that off, and a saved arrangement can remember its
+desktops if you say so when naming it. Saved window state is much smaller, and
+snoozes survive a restore.
+
 ## Updater keys
 
 In the app's `Info.plist` (read-only, iTerm2's own keys, not Sparkle's):
@@ -249,6 +255,10 @@ One UTF-16 addition in 3.7.8 is not a new setting. `showWindowNameBesideTabs`
 and 3.7.7's executable; 3.7.8 added a sentence to its description, that in the
 default mode the automatic title is also shown atop a left tab bar, and atop
 a right one whenever the window number or proxy icon is.
+
+3.7.10 adds `offerToResumeAgentConversations` (the resume banner,
+`references/session-status.md`), `metalKeepWarmWithoutRedrawing` (a cheaper
+idle GPU command) and `noSyncNeverAskAboutDEC2031Frustration`.
 
 ## Two of the same
 

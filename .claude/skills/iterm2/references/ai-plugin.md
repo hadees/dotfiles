@@ -97,7 +97,8 @@ Connection* button, models served over plain HTTP on the LAN, and per-model
 custom headers.
 
 The built-in model list is a data file, `Contents/Resources/ai-models.json`
-(`version` 4 in 3.7.7, 6 in 3.7.8 and 3.7.9, whose files are byte-identical):
+(`version` 4 in 3.7.7, 6 in 3.7.8 and 3.7.9, whose files are byte-identical,
+7 in 3.7.10):
 per model a vendor, an API type
 (`responses`, `anthropic`, `gemini`, `deepSeek`, `chatCompletions`,
 `appleIntelligence`), URL, context and
@@ -109,7 +110,10 @@ and `grok-4.3`. 3.7.8's release notes add that *Fetch Models* in the manual
 model editor lists models from OpenAI- and Anthropic-compatible servers such as
 vLLM, LM Studio and llama.cpp; the binary carries four error strings for it
 (HTTP error, unreachable, a URL it cannot turn into a model-listing URL, an
-empty or unreadable list).
+empty or unreadable list). 3.7.10 adds `gpt-6.2-astra` (now the recommended
+OpenAI entry), `gpt-6.2-sol`, `gemini-4-neon` (now the recommended Gemini one),
+`gemini-4-carbon`, `gemini-4-hydrogen` and `claude-fable-5-2`, removes none,
+and *Fetch Models* no longer lists a model twice.
 
 So a provider without a preset, or a local proxy, is configured by turning
 off *Always use the recommended model from*, opening **Configure AI Model

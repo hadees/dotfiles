@@ -20,7 +20,7 @@
 # it when the reference stops claiming it. A fact nobody documents is noise;
 # a claim nothing checks is the failure mode this skill exists to prevent.
 
-version 3.7.9
+version 3.7.10
 
 # --- AppleScript dictionary -------------------------------------------
 # The sdef ships in the bundle and is the dictionary Script Editor shows.
@@ -63,6 +63,8 @@ sdef name="alternate identifier" code="Twid"
 sdef name="answerback string" code="Answ"
 sdef name="unique ID" code="Uniq"
 sdef name="tty" code="Stty"
+# 3.7.10: properties a script cannot change are marked read-only.
+sdef name="contents" code="Cntt" type="text" access="r"
 # 3.7: request cookie can mint a reusable cookie, announced in one session.
 sdef name="reusable" code="Reus"
 sdef name="session id" code="Rsid"
@@ -206,7 +208,7 @@ util it2universion
 # here that can notice a feature being ADDED rather than removed — every
 # other verb asks whether a name still exists. When this trips, run
 # `.../Contents/Resources/utilities/it2tip` and read what is new.
-tipcount 123
+tipcount 143
 
 # --- Updater wiring ----------------------------------------------------
 # See references/releases.md. These are iTerm2's own Info.plist keys, not
@@ -284,7 +286,7 @@ binstr  Sets optional detail text shown below the status (wraps up to 3 lines).
 binstr **Control Sequence (OSC 21337):** Programs can set tab status directly:
 binstr **Program Status Protocol (OSC 7501):** A program can report that it is idle, working, waiting on you, done, or failed, and can report on several tasks at once. A session with more than one lists up to four of them, most urgent first, under its own row.
 binstr  button to configure which status keywords have the highest priority. The default order is: waiting, done, error, working, idle.
-binstr Right-click a row and choose **Snooze** to move it to the bottom of the list and dim it. A snoozed entry automatically un-snoozes the next time its status changes.
+binstr Right-click a row and choose **Snooze** to move it to the bottom of the list and dim it, either until its status changes or for a fixed time. A snoozed entry automatically un-snoozes the next time its status changes, or when its time is up.
 binstr Set Tab Status
 binstr Set Profile Setting
 binstr Enter Workgroup
@@ -313,3 +315,22 @@ binstr apiServerScreenshot:handler:
 binstr screenshotPNGData
 # The Toolbelt tool the Needs You panel registers (references/workflow.md, Toolbelt).
 binstr NoSyncDynamicTools
+
+# --- New in 3.7.10 -----------------------------------------------------
+# The API accepts it2 without a cookie from an approved program (python-api.md),
+# and text from the terminal can no longer call functions (shell-integration.md).
+binstr it2, run by a program that has already been allowed to request an API cookie
+binstr Function calls are not allowed here
+# Rich tab content, the tab bar's order, web Quick Look (workflow.md).
+binstr Show Rich Tab Content
+binstr Tab Content Layout
+binstr Tab Bar Order
+binstr QuickLookHoverMode
+binstr QuickLookHoverDomainAllowlist
+# Agent conversations, workgroup browsers (session-status.md).
+utilstr it2 set-agent-conversation
+utilstr it2 --peer-name can be given only once.
+binstr AdvancedSetting.offerToResumeAgentConversations
+binstr NoSyncWorkgroupBrowserMemory
+binstr AdvancedSetting.metalKeepWarmWithoutRedrawing
+binstr move_session_beside
