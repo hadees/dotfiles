@@ -458,6 +458,13 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   [ ! -e "$BATS_TEST_TMPDIR/hermes-invoked" ]
 }
 
+@test "hermes_peer: an unrouted one-shot task fails instead of passing silently" {
+  hermes_peer_in "$BATS_TEST_TMPDIR" -z "do a thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no Hermes profile for this account"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/hermes-invoked" ]
+}
+
 @test "hermes_peer: a mapped account runs the wrapper with its profile" {
   repo=$(make_mapped_repo fixture-home)
   make_profile fixture-home openrouter 'https://example.invalid/api/v1'
@@ -473,8 +480,9 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   [ "$status" -eq 0 ]
   top=$(git -C "$repo" rev-parse --show-toplevel)
   hint=$(cat "$BATS_TEST_TMPDIR/hermes-hint")
-  [[ "$hint" == "You are the Hermes peer in the Claude Peers tab of the git repository at $top."* ]]
-  [[ "$hint" == *"Its Lead, a Claude Code session, works in that same repository"* ]]
+  [[ "$hint" == "You are the Hermes peer in the Claude Peers tab of the git repository at $top on the host."* ]]
+  [[ "$hint" == *"Its Lead, a Claude Code session, works in that checkout"* ]]
+  [[ "$hint" == *"if you were given a worktree of your own, make your changes there and not in $top;"* ]]
   [[ "$hint" == *"belongs to that repository"*"do not edit any other repository." ]]
 }
 
@@ -543,7 +551,7 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   hermes_peer_in "$BATS_TEST_TMPDIR/leadwt"
   [ "$status" -eq 0 ]
   wt=$(git -C "$BATS_TEST_TMPDIR/leadwt" rev-parse --show-toplevel)
-  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == *"the git repository at $wt."* ]]
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == *"the git repository at $wt on the host."* ]]
 }
 
 @test "hermes_peer: a pinned repo runs the wrapper with the pin" {

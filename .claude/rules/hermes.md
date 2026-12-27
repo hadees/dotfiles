@@ -106,8 +106,10 @@ it, in place of the profile's `agent.system_prompt`. The hint is read in place
 of the profile's `agent.environment_hint`, so `hermes_peer` asks Hermes for
 that value (`hermes config get`) and puts it ahead of the note, unless the
 arguments name a profile. A value already in the environment, empty included,
-is left alone: exporting it empty is the opt-out. The note names no worktree
-or branch: isolation is `hermes.worktree`'s, above. Lead's one-shot use is
-`hermes_peer -z "<task>"`, which gets the same gate and note.
+is left alone: exporting it empty is the opt-out. The note tells a peer that has a worktree of its own to work there, not in
+Lead's checkout; making one is `hermes.worktree`'s, above. Lead's one-shot use is
+`hermes_peer -z "<task>"`, which gets the same gate and note but no worktree:
+Hermes 0.19 ignores `--worktree` with `-z`, so a one-shot task works in Lead's
+checkout, and the note's own-worktree clause does not apply to it.
 Operator, 2026-12-26: the Hermes peer "knows its in the same repo as lead and
 thus any work done should be in that repo".
