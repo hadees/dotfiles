@@ -204,7 +204,7 @@ util it2universion
 
 # --- iTerm2's own feature inventory ------------------------------------
 # it2tip is a Python script carrying the app's whole feature tour, one entry
-# per feature, and it grows as the app does. Its length is the only check
+# per feature; it grows, but lags the app (3.7 kept 123 titles). Its length is the only check
 # here that can notice a feature being ADDED rather than removed — every
 # other verb asks whether a name still exists. When this trips, run
 # `.../Contents/Resources/utilities/it2tip` and read what is new.

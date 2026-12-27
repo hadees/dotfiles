@@ -315,7 +315,8 @@ bundle ships them).
 
 ## API cookie (`iterm2-cookie`)
 
-**Every `it2` the hooks run without a cookie starts an `osascript`** (iTerm2
+**Every `it2` the hooks run without a cookie starts an `osascript`** before
+iTerm2 3.7.10, which accepts one from an already-approved program (iTerm2
 issue 13189): with no `ITERM2_COOKIE` in its environment `it2` asks iTerm2 for
 one through AppleScript, and those processes pile up. With a reusable cookie
 it talks to iTerm2's websocket API directly and spawns nothing. A cookie lives

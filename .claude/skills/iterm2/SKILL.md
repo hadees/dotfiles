@@ -60,7 +60,7 @@ per-version notes. Do not look for a GitHub release or a `CHANGELOG` file;
 the repo publishes neither (see `references/releases.md`). And note what the
 checks can and cannot prove: most of them only ask whether a name still
 exists, so they are blind to anything *added*. The one exception is the tip
-count — iTerm2's own feature tour, which grows with the app. That is why the
+count — iTerm2's own feature tour, which lags the app (point 7 below). That is why the
 version comparison still matters more than the check count.
 
 ## What is in here
