@@ -1924,8 +1924,24 @@ function hermes_peer() {
 	local prof ans pk;
 	prof="$(hermes_profile)" || {
 		print -r -- "claude-peer: no Hermes profile for this account; plain shell (hermes-doctor explains)";
+		# a one-shot task that does not run is a failure its caller must see
+		(( ${argv[(I)(-z*|--oneshot*)]} )) && return 1;
 		return 0;
 	};
+	# Tell the agent whose repository it is in: Lead leads this repository, so
+	# the peer's work lands here. HERMES_ENVIRONMENT_HINT is the variable Hermes
+	# keeps for a host that wraps it: it goes into the system prompt of every
+	# agent Hermes builds (CLI, TUI, -z), in place of the profile's
+	# agent.environment_hint, so that value is asked of Hermes itself and kept
+	# ahead of the note, unless the arguments name another profile to read. A
+	# value already in the environment, empty included, is left alone: the
+	# opt-out. local -x: exported to hermes only, never left in the pane's shell.
+	local top own='';
+	if (( ! ${+HERMES_ENVIRONMENT_HINT} )) && top="$(command git rev-parse --show-toplevel 2>/dev/null)"; then
+		(( ${argv[(I)(-p|--profile|--profile=*)]} )) || own="$(hermes config get agent.environment_hint 2>/dev/null)" || own='';
+		[[ -n $own ]] && own+=$'\n\n';
+		local -x HERMES_ENVIRONMENT_HINT="${own}You are the Hermes peer in the Claude Peers tab of the git repository at $top on the host. Its Lead, a Claude Code session, works in that checkout and orchestrates, reviews and merges the work. Whatever you are asked to do belongs to that repository: if you were given a worktree of your own (it may sit under $top), work inside it; if not, do not switch branches in $top. Any commit or pull request goes to that repository; do not edit any other.";
+	fi;
 	if [[ ${CLAUDE_PEER_HERMES_WAIT-} == 1 ]]; then
 		while true; do
 			if [[ -t 0 && -t 1 ]] && (( $+commands[claude-peer] )); then
