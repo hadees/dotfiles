@@ -463,6 +463,10 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   [ "$status" -eq 1 ]
   [[ "$output" == *"no Hermes profile for this account"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/hermes-invoked" ]
+  hermes_peer_in "$BATS_TEST_TMPDIR" -zthing
+  [ "$status" -eq 1 ]
+  hermes_peer_in "$BATS_TEST_TMPDIR" --oneshot=thing
+  [ "$status" -eq 1 ]
 }
 
 @test "hermes_peer: a mapped account runs the wrapper with its profile" {
@@ -482,8 +486,8 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   hint=$(cat "$BATS_TEST_TMPDIR/hermes-hint")
   [[ "$hint" == "You are the Hermes peer in the Claude Peers tab of the git repository at $top on the host."* ]]
   [[ "$hint" == *"Its Lead, a Claude Code session, works in that checkout"* ]]
-  [[ "$hint" == *"if you were given a worktree of your own, make your changes there and not in $top;"* ]]
-  [[ "$hint" == *"belongs to that repository"*"do not edit any other repository." ]]
+  [[ "$hint" == *"if you were given a worktree of your own (it may sit under $top), work inside it; if not, do not switch branches in $top."* ]]
+  [[ "$hint" == *"belongs to that repository"*"do not edit any other." ]]
 }
 
 @test "hermes_peer: the hint is not left in the calling shell" {

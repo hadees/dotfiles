@@ -37,7 +37,7 @@ the bypass for both. The retired `hermes.launcher` pin is refused with its
 migration printed, never silently ignored. `routes` marks a pin that
 outranks a mapping with `*`, like its other columns.
 
-**`hermes.worktree = true` keeps the agent out of every live checkout.**
+**`hermes.worktree = true` keeps an interactive chat out of every live checkout** (not a `-z` one-shot: below).
 With it set (machine-local; a repo's own `.git/config` can say `false`),
 the wrapper adds hermes' own `--worktree` flag to every invocation made
 inside a git work tree, so each chat runs in a throwaway worktree,
