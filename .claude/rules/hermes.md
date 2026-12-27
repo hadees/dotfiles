@@ -37,7 +37,7 @@ the bypass for both. The retired `hermes.launcher` pin is refused with its
 migration printed, never silently ignored. `routes` marks a pin that
 outranks a mapping with `*`, like its other columns.
 
-**`hermes.worktree = true` keeps the agent out of every live checkout.**
+**`hermes.worktree = true` keeps an interactive chat out of every live checkout** (not a `-z` one-shot: below).
 With it set (machine-local; a repo's own `.git/config` can say `false`),
 the wrapper adds hermes' own `--worktree` flag to every invocation made
 inside a git work tree, so each chat runs in a throwaway worktree,
@@ -93,3 +93,23 @@ a shell`: Return runs `hermes`, `q` returns, anything else asks again; an
 unrouted directory prints its one line without asking, and a `hermes_peer`
 older than this ignores the variable and starts at once. `hermes-doctor` has a
 `peer:` line saying which of the two the cwd gets.
+
+**The peer is told whose repository it is in.** Inside a git work tree,
+`hermes_peer` hands Hermes `HERMES_ENVIRONMENT_HINT` (`local -x`, so it is
+never left in the pane's shell): the repository, that its Lead works there,
+and that the peer's work belongs to it and to no other repository; the text is
+in the function. Hermes 0.19 keeps the variable for a host that wraps it and
+adds it to the system prompt of every agent it builds
+(`agent/prompt_builder.py`), so the CLI, the TUI and `-z` all carry it.
+`HERMES_EPHEMERAL_SYSTEM_PROMPT` is not that: only the CLI and the gateway read
+it, in place of the profile's `agent.system_prompt`. The hint is read in place
+of the profile's `agent.environment_hint`, so `hermes_peer` asks Hermes for
+that value (`hermes config get`) and puts it ahead of the note, unless the
+arguments name a profile. A value already in the environment, empty included,
+is left alone: exporting it empty is the opt-out. The note tells a peer that has a worktree of its own to work there, not in
+Lead's checkout; making one is `hermes.worktree`'s, above. Lead's one-shot use is
+`hermes_peer -z "<task>"`, which gets the same gate and note but no worktree:
+Hermes 0.19 ignores `--worktree` with `-z`, so a one-shot task works in Lead's
+checkout, and the note's own-worktree clause does not apply to it.
+Operator, 2026-12-26: the Hermes peer "knows its in the same repo as lead and
+thus any work done should be in that repo".

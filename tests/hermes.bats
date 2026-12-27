@@ -19,13 +19,22 @@ setup() {
   export GIT_CONFIG_SYSTEM=/dev/null
   export GIT_CONFIG_NOSYSTEM=1
   git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
-  unset HERMES_HOME
+  unset HERMES_HOME HERMES_ENVIRONMENT_HINT
 
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   # Stub hermes: prove the argv the wrapper handed it, and that it ran at all.
+  # hermes_peer's question about the profile's own hint is answered from a
+  # fixture file, records its argv, and does not count as a launch.
   cat > "$BATS_TEST_TMPDIR/bin/hermes" <<'STUB'
 #!/bin/sh
+case " $* " in
+  *" config get agent.environment_hint ")
+    echo "$*" > "$BATS_TEST_TMPDIR/hermes-own-asked"
+    cat "$BATS_TEST_TMPDIR/hermes-own-hint" 2>/dev/null
+    exit 0 ;;
+esac
 touch "$BATS_TEST_TMPDIR/hermes-invoked"
+printf '%s' "${HERMES_ENVIRONMENT_HINT-}" > "$BATS_TEST_TMPDIR/hermes-hint"
 echo "ARGS=$*"
 STUB
   # Stub ollama: log the invocation (with OLLAMA_HOST) and bring the fake
@@ -449,12 +458,104 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   [ ! -e "$BATS_TEST_TMPDIR/hermes-invoked" ]
 }
 
+@test "hermes_peer: an unrouted one-shot task fails instead of passing silently" {
+  hermes_peer_in "$BATS_TEST_TMPDIR" -z "do a thing"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no Hermes profile for this account"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/hermes-invoked" ]
+  hermes_peer_in "$BATS_TEST_TMPDIR" -zthing
+  [ "$status" -eq 1 ]
+  hermes_peer_in "$BATS_TEST_TMPDIR" --oneshot=thing
+  [ "$status" -eq 1 ]
+}
+
 @test "hermes_peer: a mapped account runs the wrapper with its profile" {
   repo=$(make_mapped_repo fixture-home)
   make_profile fixture-home openrouter 'https://example.invalid/api/v1'
   hermes_peer_in "$repo"
   [ "$status" -eq 0 ]
   [ "$output" = "ARGS=-p fixture-home" ]
+}
+
+@test "hermes_peer: tells hermes it works in the repository its Lead leads" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  hermes_peer_in "$repo"
+  [ "$status" -eq 0 ]
+  top=$(git -C "$repo" rev-parse --show-toplevel)
+  hint=$(cat "$BATS_TEST_TMPDIR/hermes-hint")
+  [[ "$hint" == "You are the Hermes peer in the Claude Peers tab of the git repository at $top on the host."* ]]
+  [[ "$hint" == *"Its Lead, a Claude Code session, works in that checkout"* ]]
+  [[ "$hint" == *"if you were given a worktree of your own (it may sit under $top), work inside it; if not, do not switch branches in $top."* ]]
+  [[ "$hint" == *"belongs to that repository"*"do not edit any other." ]]
+}
+
+@test "hermes_peer: the hint is not left in the calling shell" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; hermes_peer >/dev/null; print -r -- \"after=\${HERMES_ENVIRONMENT_HINT-unset}\""
+  [ "$status" -eq 0 ]
+  [ "$output" = "after=unset" ]
+}
+
+@test "hermes_peer: an empty hint in the environment opts out" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; HERMES_ENVIRONMENT_HINT= hermes_peer"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" = "" ]
+  [ ! -e "$BATS_TEST_TMPDIR/hermes-own-asked" ]
+}
+
+@test "hermes_peer: a hint already set is left alone" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  run zsh -c "source '$DOTFUNCTIONS'; cd '$repo'; HERMES_ENVIRONMENT_HINT=mine hermes_peer"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" = mine ]
+}
+
+@test "hermes_peer: the profile's own agent.environment_hint is kept ahead of the note" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  printf 'a sandbox\nbehind a proxy\n' > "$BATS_TEST_TMPDIR/hermes-own-hint"
+  hermes_peer_in "$repo"
+  [ "$status" -eq 0 ]
+  [ "$output" = "ARGS=-p hardened" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/hermes-own-asked")" = "-p hardened config get agent.environment_hint" ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == 'a sandbox'$'\n''behind a proxy'$'\n\n''You are the Hermes peer'* ]]
+}
+
+@test "hermes_peer: arguments that name a profile get the note and no other profile's hint" {
+  repo=$(make_mapped_repo fixture-home)
+  make_profile fixture-home openrouter 'https://example.invalid/api/v1'
+  make_profile other openrouter 'https://example.invalid/api/v1'
+  echo 'a sandbox' > "$BATS_TEST_TMPDIR/hermes-own-hint"
+  hermes_peer_in "$repo" -p other
+  [ "$status" -eq 0 ]
+  [ "$output" = "ARGS=-p other" ]
+  [ ! -e "$BATS_TEST_TMPDIR/hermes-own-asked" ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == 'You are the Hermes peer'* ]]
+}
+
+@test "hermes_peer: a one-shot task (-z) carries the note too" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  hermes_peer_in "$repo" -z task
+  [ "$status" -eq 0 ]
+  [ "$output" = "ARGS=-p hardened -z task" ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == 'You are the Hermes peer'* ]]
+}
+
+@test "hermes_peer: from a linked worktree the note names the checkout Lead stands in" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  git -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+  git -C "$repo" worktree add -q -b lead "$BATS_TEST_TMPDIR/leadwt"
+  hermes_peer_in "$BATS_TEST_TMPDIR/leadwt"
+  [ "$status" -eq 0 ]
+  wt=$(git -C "$BATS_TEST_TMPDIR/leadwt" rev-parse --show-toplevel)
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == *"the git repository at $wt on the host."* ]]
 }
 
 @test "hermes_peer: a pinned repo runs the wrapper with the pin" {
@@ -497,6 +598,7 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   [ "$status" -eq 0 ]
   PROMPT="Hermes (fixture-home): Return starts hermes here, q leaves a shell"
   [ "$output" = "$PROMPT"$'\n'"ARGS=-p fixture-home"$'\n'"$PROMPT" ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == 'You are the Hermes peer'* ]]
 }
 
 @test "hermes_peer: while waiting, q leaves without running hermes and another word asks again" {
