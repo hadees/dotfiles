@@ -17,7 +17,9 @@ import time
 
 log = logging.getLogger(__name__)
 
-START_SECONDS = 2  # for the CLI to hand the plugin manager its reference
+# How long the CLI may take to hand the plugin manager its reference: with -w it
+# first fetches, under a 30 s limit, and only then starts the CLI.
+START_WAIT = 60
 SENDS = ("mcp__postbox__send_message", "mcp__postbox__reply_message")
 
 
@@ -31,6 +33,26 @@ def register(ctx):
     threading.Thread(target=pane.watch, name="postbox-wake", daemon=True).start()
 
 
+def decoded(value):
+    """What a JSON string holds, None if it is not one; anything else as it is."""
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return None
+    return value
+
+
+def mail_answer(envelope):
+    """The mail server's answer inside Hermes' {"result": ...} envelope, or None."""
+    if isinstance(envelope, dict):
+        for key in ("structuredContent", "result"):
+            inner = decoded(envelope.get(key))
+            if isinstance(inner, dict) and ("deliveries" in inner or "to" in inner):
+                return inner
+    return None
+
+
 class Pane:
     def __init__(self, ctx, agent):
         self.ctx = ctx
@@ -41,6 +63,8 @@ class Pane:
         except ValueError:
             self.tick = 30.0
         self.method = "notice"
+        self.may_inject = True  # the hermes-inject switch, read at the start
+        self.begun = 0.0
         self.name = None  # set once `open` has succeeded
         self.state = None  # postbox's state directory
         self.note = None  # until a model call has had it
@@ -48,6 +72,7 @@ class Pane:
         self.shown = None  # the newest a model call read, not yet `told`
         self.line = (None, "")  # the line for one (newest, due status)
         self.woke = None
+        self.declined = None  # the newest a gate turned down
         self.noticed = None
         self.nudged = None
         self.blind = False
@@ -61,6 +86,16 @@ class Pane:
     def cli(self):
         return getattr(getattr(self.ctx, "_manager", None), "_cli_ref", None)
 
+    def record(self, event):
+        """One courier.log line, as postbox-agent writes them."""
+        logs = os.path.join(self.state, "logs")
+        os.makedirs(logs, exist_ok=True)
+        with open(os.path.join(logs, "courier.log"), "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} agent: {self.name} (hermes): {event}\n")
+
+    def waited(self):
+        return int(time.monotonic() - self.begun)
+
     def idle(self):
         """Asked every time, never remembered. Unreadable is not idle."""
         busy = getattr(self.cli(), "_agent_running", None)
@@ -68,11 +103,7 @@ class Pane:
             return not busy
         if not self.blind:
             self.blind = True
-            logs = os.path.join(self.state, "logs")
-            os.makedirs(logs, exist_ok=True)
-            with open(os.path.join(logs, "courier.log"), "a", encoding="utf-8") as f:
-                f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} agent: {self.name} (hermes): "
-                        "declined: cannot see whether Hermes is busy\n")
+            self.record("declined: cannot see whether Hermes is busy")
         return False
 
     def nudge_time(self):
@@ -81,17 +112,29 @@ class Pane:
         except OSError:
             return None
 
-    def open(self):
-        switch = self.run("config", "--get", "postbox.agent.hermes-inject", program="git")
-        if self.cli() is not None and switch.stdout.strip() != "false":
-            self.method = "inject"
+    def open(self, method):
         done = self.run("open", "hermes", "--dir", os.getcwd(), "--pid", str(os.getpid()),
-                        "--wake", self.method)
+                        "--wake", method)
         if done.returncode:
             return False
         self.name = dict(row.split("\t", 1) for row in done.stdout.splitlines() if "\t" in row)["name"]
+        self.method = method
+        return True
+
+    def start(self):
+        """Open the pane's record once the CLI is there, or as `notice` without it."""
+        self.begun = time.monotonic()
+        while self.cli() is None and time.monotonic() - self.begun < START_WAIT:
+            time.sleep(0.5)
+        switch = self.run("config", "--get", "postbox.agent.hermes-inject", program="git")
+        self.may_inject = switch.stdout.strip() != "false"
+        if not self.open("inject" if self.may_inject and self.cli() is not None else "notice"):
+            return False
         atexit.register(self.close)  # not on_session_end: one process, several sessions
-        self.state = self.run("dir", program=self.postbox).stdout.strip()
+        state = self.run("dir", program=self.postbox)
+        state.check_returncode()
+        self.state = state.stdout.strip()
+        self.record(f"opened: wake {self.method} after {self.waited()} s")
         self.nudged = self.nudge_time()
         self.note = self.run("note", self.name).stdout.strip() or None
         return True
@@ -104,8 +147,7 @@ class Pane:
 
     def watch(self):
         try:
-            time.sleep(START_SECONDS)
-            if not self.open():
+            if not self.start():
                 return
         except Exception:
             log.warning("postbox-wake: not started", exc_info=True)
@@ -128,12 +170,17 @@ class Pane:
                 return
 
     def look(self):
+        # A reference that came after START_WAIT: `open` rewrites our own record.
+        if self.method == "notice" and self.may_inject and self.cli() is not None:
+            if self.open("inject"):
+                self.record(f"wake is now inject: the CLI reference came after {self.waited()} s")
         if self.shown:
             newest, self.shown = self.shown, None
             self.run("told", self.name, newest)
         peek = self.run("due", self.name, "--peek")
         if peek.returncode not in (0, 4):
             self.pending = None
+            self.declined = None  # `due` also exits 3 when the daemon is down
             return
         newest, senders = peek.stdout.strip().split("\t")[1:3]
         if newest == self.woke:
@@ -147,14 +194,16 @@ class Pane:
         if exposed:
             return
         if self.method == "inject":
-            if self.idle():
-                self.wake()
+            if newest != self.declined and self.idle():
+                self.wake(newest)
         elif newest != self.noticed:
             self.noticed = newest
             self.run("notice", self.name, newest, senders)
 
-    def wake(self):
+    def wake(self, asked):
         due = self.run("due", self.name)
+        if due.returncode == 3:
+            self.declined = asked  # once per mail, not once per tick
         if due.returncode:
             return
         newest, senders = due.stdout.strip().split("\t")[1:3]
@@ -183,20 +232,28 @@ class Pane:
         except Exception:
             log.warning("postbox-wake: pre_llm_call failed", exc_info=True)
 
-    def post_tool_call(self, tool_name="", args=None, result=None, **_):
+    def post_tool_call(self, tool_name="", args=None, result=None, status=None, **_):
         """Hand a send to the courier, which wakes whoever it was for."""
-        if tool_name not in SENDS or not self.name:
+        if tool_name not in SENDS or not self.state or status == "error":
             return
         try:
+            envelope = decoded(result)
+            if isinstance(envelope, dict) and envelope.get("error"):
+                return  # nothing was sent
+            answer = mail_answer(envelope)
+            if answer is None and not any((args or {}).get(k) for k in ("to", "cc", "bcc")):
+                self.record("sent, recipients not in the result")
             courier = subprocess.Popen(
                 [self.postbox, "courier"],
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True, encoding="utf-8",
                 env={**os.environ, "POSTBOX_SENDER": self.name},
             )
+            # cwd: the courier passes over a session standing in it, and this
+            # process may stand in Lead's checkout. No session works in here.
             courier.stdin.write(json.dumps({
-                "tool_name": tool_name, "cwd": os.getcwd(),
-                "tool_input": args, "tool_response": result,
+                "tool_name": tool_name, "cwd": os.path.join(self.state, "agents"),
+                "tool_input": args, "tool_response": answer,
             }))
             courier.stdin.close()
         except Exception:

@@ -25,12 +25,12 @@ setup() {
   export PLUGIN="$BATS_TEST_DIRNAME/../dot_local/share/postbox-agent/hermes/postbox-wake/__init__.py"
 
   cat > "$BATS_TEST_TMPDIR/driver.py" <<'PY'
-import importlib.util, json, os, sys, threading, time, types
+import importlib.util, json, os, re, sys, threading, time, types
 
 spec = importlib.util.spec_from_file_location("postbox_wake", os.environ["PLUGIN"])
 plugin = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plugin)
-plugin.START_SECONDS = 0
+plugin.START_WAIT = 0
 stub = os.environ["BATS_TEST_TMPDIR"] + "/stub"
 
 
@@ -58,6 +58,14 @@ def passes(n=3):
     """Wait for n whole passes of the thread from now."""
     seen = len(calls("due QuietFox --peek"))
     until(lambda: len(calls("due QuietFox --peek")) > seen + n)
+
+
+def log(event=""):
+    try:
+        with open(os.environ["BATS_TEST_TMPDIR"] + "/state/logs/courier.log") as f:
+            return [line for line in f.read().splitlines() if event in line]
+    except FileNotFoundError:
+        return []
 
 
 class Cli:
@@ -152,6 +160,65 @@ assert not ctx.injected
 PY
 }
 
+@test "the pane waits for the CLI reference and opens the moment it appears" {
+  drive <<'PY'
+plugin.START_WAIT = 600
+ctx = start(None)
+time.sleep(1.2)
+assert not calls("open")
+ctx._manager._cli_ref = Cli()
+until(lambda: log("opened:"), seconds=5)
+assert len(calls("open")) == 1 and calls("open")[0].endswith("--wake inject")
+line = log("opened:")[0].split(" ", 1)[1]
+assert re.fullmatch(r"agent: QuietFox \(hermes\): opened: wake inject after [1-9]\d* s", line), line
+PY
+}
+
+@test "with no reference in time the pane opens as notice, and a late one moves it to inject once" {
+  drive <<'PY'
+plugin.START_WAIT = 1
+ctx = start(None)
+until(lambda: log("opened: wake notice after "))
+assert calls("open")[0].endswith("--wake notice")
+put("due.QuietFox", "1\t7\tBoldOwl")
+until(lambda: calls("notice"))
+ctx._manager._cli_ref = Cli()
+until(lambda: log("wake is now inject: the CLI reference came after "))
+put("due.QuietFox", "1\t8\tBoldOwl")
+until(lambda: ctx.injected)
+passes()
+assert [c.rsplit(" ", 1)[1] for c in calls("open")] == ["notice", "inject"]
+assert len(log("wake is now inject")) == 1 and not calls("close")
+PY
+}
+
+@test "a second open that fails is tried again at the next pass" {
+  drive <<'PY'
+ctx = start(None)
+passes()
+put("open.rc", "1")
+ctx._manager._cli_ref = Cli()
+until(lambda: len(calls("open")) > 2)
+assert not log("wake is now inject")
+os.remove(stub + "/open.rc")
+until(lambda: log("wake is now inject"))
+seen = len(calls("open"))
+passes()
+assert len(calls("open")) == seen
+PY
+}
+
+@test "with the switch off a late reference changes nothing" {
+  git config --file "$GIT_CONFIG_GLOBAL" postbox.agent.hermes-inject false
+  drive <<'PY'
+ctx = start(None)
+passes()
+ctx._manager._cli_ref = Cli()
+passes()
+assert len(calls("open")) == 1 and calls("open")[0].endswith("--wake notice")
+PY
+}
+
 @test "a running turn is never injected into, nor is the gated check asked" {
   mail 7 BoldOwl
   drive <<'PY'
@@ -194,13 +261,34 @@ PY
     "$BATS_TEST_TMPDIR/state/logs/courier.log")" -eq 1 ]
 }
 
-@test "a gate's decline injects nothing" {
+@test "a declined mail is asked once: again for a larger id, or after a failed peek" {
   mail 7 BoldOwl
   echo 3 > "$STUB/due.QuietFox.rc"
   drive <<'PY'
+real, down, failed = plugin.subprocess.run, [], []
+
+def run(argv, **kwargs):
+    if down and argv[-1] == "--peek":
+        failed.append(argv)
+        return plugin.subprocess.CompletedProcess(argv, 3, "", "")
+    return real(argv, **kwargs)
+
+def asked():
+    return calls().count("due QuietFox")
+
+plugin.subprocess.run = run
 ctx = start(Cli())
-until(lambda: "due QuietFox" in calls())
+until(asked)
 passes()
+assert asked() == 1
+put("due.QuietFox", "1\t8\tBoldOwl")
+passes()
+assert asked() == 2
+down.append(True)
+until(lambda: len(failed) > 1)
+down.clear()
+passes()
+assert asked() == 3
 assert not ctx.injected and not calls("told")
 PY
 }
@@ -267,18 +355,57 @@ ctx = start(Cli())
 passes()
 hook = ctx.hooks["post_tool_call"]
 hook(tool_name="terminal", args={"command": "ls"}, result="x")
-hook(tool_name="mcp__postbox__send_message", args={"to": ["BoldOwl"]}, result='{"ok": true}',
-     session_id="s")
 path = stub + "/courier.stdin"
-until(lambda: os.path.exists(path) and os.path.getsize(path))
-with open(path) as f:
-    assert json.load(f) == {
-        "tool_name": "mcp__postbox__send_message", "cwd": os.getcwd(),
-        "tool_input": {"to": ["BoldOwl"]}, "tool_response": '{"ok": true}',
-    }
-assert calls("courier", "postbox") == ["courier"]
+inner = {"deliveries": [{"payload": {"to": ["BoldOwl"]}}]}
+reply = {"to": ["RedPond"], "subject": "s"}
+
+def handed(result, args={"message_id": 1}):
+    """The payload the courier got for one reply_message."""
+    if os.path.exists(path):
+        os.remove(path)
+    hook(tool_name="mcp__postbox__reply_message", args=args, result=result, status="ok", session_id="s")
+    until(lambda: os.path.exists(path) and os.path.getsize(path))
+    with open(path) as f:
+        return json.load(f)
+
+assert handed(json.dumps({"result": json.dumps(inner)})) == {
+    "tool_name": "mcp__postbox__reply_message",
+    "cwd": os.environ["BATS_TEST_TMPDIR"] + "/state/agents",
+    "tool_input": {"message_id": 1}, "tool_response": inner,
+}
+assert handed(json.dumps({"result": "sent", "structuredContent": inner}))["tool_response"] == inner
+assert handed(json.dumps({"result": reply}))["tool_response"] == reply
+assert not log("recipients")
+assert handed("not json", args={"to": ["BoldOwl"]})["tool_response"] is None
+assert not log("recipients")
+assert handed("not json")["tool_response"] is None
+assert len(log("agent: QuietFox (hermes): sent, recipients not in the result")) == 1
+assert calls("courier", "postbox") == ["courier"] * 5
 PY
   [ "$(cat "$STUB/courier.sender")" = QuietFox ]
+}
+
+@test "a send Hermes reports as failed starts no courier" {
+  drive <<'PY'
+ctx = start(Cli())
+passes()
+started, real = [], plugin.subprocess.Popen
+
+def popen(argv, *args, **kwargs):
+    if argv[-1] == "courier":
+        started.append(argv)
+    return real(argv, *args, **kwargs)
+
+plugin.subprocess.Popen = popen
+hook = ctx.hooks["post_tool_call"]
+hook(tool_name="mcp__postbox__send_message", args={"to": ["BoldOwl"]}, result='{"result": "x"}',
+     status="error")
+hook(tool_name="mcp__postbox__send_message", args={"to": ["BoldOwl"]},
+     result=json.dumps({"error": "no such agent"}))
+assert not started
+hook(tool_name="mcp__postbox__send_message", args={"to": ["BoldOwl"]}, result='{"result": "x"}')
+assert len(started) == 1
+PY
 }
 
 @test "with postbox down the pane stays quiet" {
@@ -305,6 +432,12 @@ plugin.register(ctx)
 until(lambda: len(ctx.injected) > 1)  # the thread outlived the first one
 put("due.QuietFox", "garbled")
 passes()
+
+def broken(*args, **kwargs):
+    raise OSError("boom")
+
+plugin.subprocess.Popen = broken
+assert ctx.hooks["post_tool_call"](tool_name="mcp__postbox__send_message", args={}) is None
 PY
   export POSTBOX_AGENT_POSTBOX="$BATS_TEST_TMPDIR/nothing-here"
   drive <<'PY'
