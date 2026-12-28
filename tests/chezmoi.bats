@@ -72,6 +72,7 @@ teardown() {
   [ ! -e "$TMPHOME/.claude" ]
   [ ! -e "$TMPHOME/.config/claude-peer" ]
   [ ! -e "$TMPHOME/.config/iterm2" ]
+  [ ! -e "$TMPHOME/.local/share/postbox-agent" ]
   # Repo-level files never deploy
   [ ! -e "$TMPHOME/CLAUDE.md" ]
   [ ! -e "$TMPHOME/com.googlecode.iterm2.plist" ]
@@ -105,6 +106,7 @@ teardown() {
   # Shell layer lands and parses
   [ -f "$TMPHOME/.zshrc" ]
   [ -f "$TMPHOME/.functions" ]
+  [ -f "$TMPHOME/.local/share/postbox-agent/hermes/postbox-wake/__init__.py" ]
   zsh -n "$TMPHOME/.zshrc"
   # macOS GUI config deploys only where a GUI exists — .chezmoiignore keys
   # these off the OS, not the machine class, so gate on uname for Linux CI.
@@ -232,6 +234,7 @@ teardown() {
   [ -x "$TMPHOME/bin/git-credential-gh-user" ]
   [ -x "$TMPHOME/bin/git-ssh-pinned" ]
   [ -x "$TMPHOME/bin/tailnet" ]
+  [ -f "$TMPHOME/.local/share/postbox-agent/hermes/postbox-wake/__init__.py" ]
   # Machine-local memory is created when missing
   [ -f "$TMPHOME/.claude/CLAUDE.local.md" ]
   # The seven shipped peer contexts
