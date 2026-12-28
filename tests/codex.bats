@@ -10,6 +10,8 @@ bats_require_minimum_version 1.5.0
 load helpers/agent-peers
 
 setup() {
+  # pinned before HOME is faked: an asdf shim resolves nothing under it
+  REAL_PYTHON3="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null || true)"
   export HOME="$BATS_TEST_TMPDIR/home"
   mkdir -p "$HOME"
   export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig"
@@ -47,7 +49,7 @@ in_repo() {
 
 # pty_in_repo <typed> <zsh code>: the same on a pseudo-terminal, for the picker
 pty_in_repo() {
-  command -v python3 >/dev/null || skip "python3 not installed"
+  [ -n "$REAL_PYTHON3" ] || skip "python3 not installed"
   printf "source '%s'; cd '%s'; %s; print rc=\$?\n" "$DOTFUNCTIONS" "$REPO" "$2" \
     >"$BATS_TEST_TMPDIR/pty-inner.zsh"
   run "$REAL_PYTHON3" -c '
@@ -224,7 +226,6 @@ close QuietFox --pid $pid" ]
 }
 
 @test "codex_peer: on a terminal the picker chooses: fresh, continue, shell" {
-  REAL_PYTHON3="$(python3 -c 'import sys; print(sys.executable)')"
   routed
   printf '0\n4\n1\n' >"$STUB/pick.rc"
   CLAUDE_PEER_AGENT_WAIT=1 pty_in_repo '' codex_peer
@@ -235,7 +236,6 @@ close QuietFox --pid $pid" ]
 }
 
 @test "codex_peer: no picker (3) or Esc (6) asks in words" {
-  REAL_PYTHON3="$(python3 -c 'import sys; print(sys.executable)')"
   routed
   for st in 3 6; do
     echo "$st" >"$STUB/pick.rc"
