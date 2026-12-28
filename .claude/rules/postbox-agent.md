@@ -3,6 +3,8 @@ paths:
   - "**/tests/fixtures/agent-peers/**"
   - "**/bin/executable_postbox-agent"
   - "**/tests/postbox-agent.bats"
+  - "**/dot_local/share/postbox-agent/**"
+  - "**/tests/postbox-agent-hermes.bats"
 ---
 
 # Postbox agent (mail for the Hermes, agy and Codex panes)
@@ -58,6 +60,39 @@ named open pane, or every open pane with no names: a Hermes pane gets
 record's wake method. The only method there is a way to run is `notice`: a
 desktop notice, a `notice (no way into an idle <kind>)` line, and the mail
 marked told.
+
+**The Hermes plugin** (`dot_local/share/postbox-agent/hermes/postbox-wake/`)
+runs inside Hermes, because nothing outside can reach a running session. It is
+inert outside the pane: no hook and no thread unless `CLAUDE_PEER_AGENT` is
+`hermes` and `~/bin/postbox-agent` is executable. Its thread looks every 30
+seconds or on the nudge; its hooks put the note and the line into the next
+model call and hand a send to the courier.
+
+- **Start.** Hermes loads plugins before its CLI exists (with `-w` it fetches
+  first), so the thread waits up to 60 seconds (`START_WAIT`) for the CLI
+  reference, then opens with `inject`, or with `notice` if there is none. A
+  reference that comes later re-runs `open --wake inject`, which rewrites the
+  pane's own record. A TUI or gateway pane never has one: it registers a minute
+  after it starts and gets the notice.
+- **Idle** is read fresh every time, and twice around an inject: before the
+  gated `due`, and again right before `inject_message`, because `due` forks and
+  can take seconds, and an inject into a running turn interrupts it. Only
+  `_agent_running` being exactly `False` is idle.
+- **The switch.** `git config postbox.agent.hermes-inject false`, read once at
+  the start, leaves the pane the notice.
+- **One gated ask per newest id.** A decline is remembered, so it counts a mail
+  and not a tick; a failed peek drops the memory.
+- **A send's answer** comes inside Hermes' `{"result": …}` envelope, with or
+  without `structuredContent`; the plugin takes the mail server's object out of
+  it for the courier. A send Hermes reports as failed is not handed on.
+- **The `cwd` it hands the courier** is the directory that holds its record
+  (`$(postbox dir)/agents`), not its own: the courier passes over a session
+  standing in `cwd`, and the Hermes process stands where its pane was opened
+  (`-w` does not move it), which can be Lead's checkout.
+- **Private names**, read at Hermes 0.19.0: `ctx._manager._cli_ref` and the
+  CLI's `_agent_running`. If an update renames one, nothing is injected: the
+  pane gets the notice, or `courier.log` gets `declined: cannot see whether
+  Hermes is busy`, once.
 
 **Hooks** (`hook codex|agy <event>`, the payload on stdin, always exit 0).
 The pane is `$POSTBOX_AGENT_NAME` when set, else the open record whose `dir` is
