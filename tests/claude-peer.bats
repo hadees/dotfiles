@@ -5079,6 +5079,16 @@ stopmark() { echo "$(git -C "$REPO/.claude/worktrees/alpha" rev-parse --absolute
   [[ "$output" == *"lead is Lead's name"* ]]
 }
 
+@test "run: a branch named agy or codex is refused, nothing made: it is the agent pane's worktree" {
+  for b in agy codex; do
+    run sh "$BIN" run "$b"
+    [ "$status" -eq 1 ]
+    [ "$output" = "claude-peer: '$b' is not a branch a peer can run on: $b is an agent pane's worktree" ]
+    no git show-ref --verify -q "refs/heads/$b"
+  done
+  [ ! -e "$REPO/.claude" ]
+}
+
 # --- overlays ----------------------------------------------------------------------
 # An overlay is a ~/.config/chezmoi/<name>.toml (other than chezmoi.toml) whose
 # `chezmoi --config <cfg> source-path` is a git repository. A chezmoi stub answers

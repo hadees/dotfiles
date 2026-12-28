@@ -16,8 +16,8 @@ leader's cwd and is pinned there, so the script moves, not the shell:
 through an interactive shell, so it is the `.functions` wrapper and, being a
 directory no other session is in, raises no second-session question. A slot is a
 name (`alpha`, `beta`, …; lowercase letters, digits, `-` and `_`; not `next`,
-`lead`, `claude`, `hermes`, `agy` or `codex`, and a branch whose slug is `lead`
-is refused), and its
+`lead`, `claude`, `hermes`, `agy` or `codex`, and a branch whose slug is `lead`,
+`agy` or `codex` is refused), and its
 worktree is the slot's: new, it is detached at `origin/HEAD` (the branch is
 Claude's to create once it knows what it is working on), and the base is
 recorded in `claude-peer.base` beside the claim, once (from `origin/HEAD`;
@@ -438,8 +438,8 @@ line 2 the caller's directory). Another live pid is exit 3, a dead one is taken
 over, and `--release --pid <n>` removes only its own. `--fresh` is the Ideas
 pane's fresh-tree rule. There is **no claim** and no `CLAUDE_PEER_WORKTREE`: a
 claim would make Lead's roll-call announce a peer that never registers as a
-Claude; so no roll-call and no Session Status row. A branch named `agy` or
-`codex` (`run agy`) still lands there. Picker: `art --agent <kind> --pick`.
+Claude; so no roll-call and no Session Status row. Picker: `art --agent <kind>
+--pick`.
 
 **Overlay peers (retired: `install` builds no pair; the bar is in
 `claude-peer-bar.md`; the code below stays until the step that deletes it).** A tab of

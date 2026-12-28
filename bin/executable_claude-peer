@@ -12,17 +12,18 @@
 # (<repo>/.claude/worktrees/<slug>), ported from bin/executable_worktabs
 # rather than called.
 #
-# Two more Workgroups, not extra peers on the builtin Claude Code one: peers
-# spawn eagerly when a workgroup is entered, and the builtin is entered on
-# every claude job. `Claude Peers` is Lead, the Ideas pane (slot ideas), the Console and the PRs viewer;
-# the Ideas pane waits (below), so entering it on every claude job costs a
-# blocked shell, not a Claude. `Claude Peers + Hermes` is the same plus a Hermes
-# pane, a twin because a pane cannot remove itself from a workgroup: where no
-# Hermes profile routes the directory the other definition must be the one
-# entered. There is no Diff peer. Which one a tab enters is the claude()
-# wrapper's choice, made before the job starts: it sets the session variable
-# user.claudePeerEnter to "<key>:<nonce>" (`here` prints the key: base, or
-# base/hermes where Hermes routes) and one variable-changed Enter Workgroup
+# Eight Workgroups of our own, not extra peers on the builtin Claude Code one:
+# peers spawn eagerly when a workgroup is entered, and the builtin is entered on
+# every claude job. `Claude Peers` is Lead, the Ideas pane (slot ideas), the
+# Console and the PRs viewer; the Ideas pane waits (below), so entering it on
+# every claude job costs a blocked shell, not a Claude. The other seven add one
+# pane per agent of a set of Hermes, agy and Codex (`Claude Peers + Hermes +
+# Codex`), one definition per set because a pane cannot remove itself from a
+# workgroup: the one entered must name only agents that route there. There is no
+# Diff peer. Which one a tab enters is the claude() wrapper's choice, made
+# before the job starts: it sets the session variable user.claudePeerEnter to
+# "<key>:<nonce>" (`here` prints the base of the key; claude() adds /hermes,
+# /agy and /codex where they route) and one variable-changed Enter Workgroup
 # trigger per workgroup, matching its key, enters it. `default peers` disables
 # the Enter trigger iTerm2's onboarding fires on a `claude` job in every profile
 # and writes those triggers (the Settings window cannot make one: it drops their
@@ -261,12 +262,12 @@
 #                            per branch, exit 1 on any conflict
 #   workgroup                print the "Claude Peers" Workgroup definition JSON
 #                            (Lead, Ideas, Console, PRs) that install would write
-#   install                  write that and "Claude Peers + Hermes" (the same
-#                            plus a Hermes pane) into iTerm2's preferences;
-#                            iTerm2 must be quit. It builds no overlay pair
-#                            ("Claude Peers + Overlays" and the Hermes twin) and
-#                            removes one an earlier install wrote, with the
-#                            overlays state file
+#   install                  write the eight Workgroups (that one, and one per
+#                            set of Hermes, agy and Codex panes) into iTerm2's
+#                            preferences; iTerm2 must be quit. It builds no
+#                            overlay pair ("Claude Peers + Overlays" and the
+#                            Hermes twin) and removes one an earlier install
+#                            wrote, with the overlays state file
 #   here                     the key claude() sends to choose the workgroup for
 #                            this directory (base; overlays in the public
 #                            chezmoi source once install wrote the overlay
@@ -2355,7 +2356,10 @@ cmd_run() {
     name=$(session_name "$slot")
   else
     valid_branch "$b"
-    [ "$(slug_of "$b")" != lead ] || die "'$b' is not a branch a peer can run on: lead is Lead's name"
+    case $(slug_of "$b") in
+      lead) die "'$b' is not a branch a peer can run on: lead is Lead's name";;
+      agy|codex) die "'$b' is not a branch a peer can run on: $b is an agent pane's worktree";;
+    esac
     out=$(worktree_checkout "$repo" "$b") || exit 1
     name=$(session_name "$(slug_of "$b")")
   fi
