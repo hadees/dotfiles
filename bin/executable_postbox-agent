@@ -57,6 +57,7 @@ is_kind() { case $1 in hermes|agy|codex) ;; *) return 1 ;; esac; }
 is_name() { case $1 in ''|*[!A-Za-z]*) return 1 ;; esac; }
 is_number() { case $1 in ''|*[!0-9]*) return 1 ;; esac; }
 alive() { is_number "$1" && kill -0 "$1" 2>/dev/null; }
+have_python() { command -v python3 >/dev/null 2>&1 || { warn 'no python3 on PATH'; return 1; }; }
 
 # The key a directory is named by: its real path relative to $HOME, or the
 # absolute path outside it. Ported from key_of in bin/executable_postbox.
@@ -518,6 +519,7 @@ hook_run() { # kind event  (stdin: the payload)
   if [ "$agent_kind $event" = 'agy tool' ]; then
     case $payload in *send_message*|*reply_message*) ;; *) return 0 ;; esac
   fi
+  have_python || return 0
   # One field a line. agy leaves a zero or false field out of its payload.
   fields=$(printf '%s' "$payload" | python3 -c '
 import json, sys
@@ -664,7 +666,7 @@ agent_args() {
     esac
     shift 2
   done
-  [ -x "$P" ] && url=$("$P" url) || exit 3
+  [ "$akind" = hermes ] || have_python || exit 1
   case $akind in
     codex) chome=${chome:-${CODEX_HOME:-$HOME/.codex}} ;;
     agy) chome=$HOME/.gemini/config ;;
@@ -677,6 +679,9 @@ agent_args() {
   esac
 }
 
+# connect and settings name postbox's endpoint; disconnect needs no postbox.
+need_url() { [ -x "$P" ] && url=$("$P" url) || exit 3; }
+
 our_link() { [ -L "$link" ] && [ "$(readlink "$link")" = "$plugin" ]; }
 
 mcp_lines() { printf 'mcp_servers:\n  postbox:\n    url: %s\n' "$url"; }
@@ -684,6 +689,7 @@ mcp_lines() { printf 'mcp_servers:\n  postbox:\n    url: %s\n' "$url"; }
 # <home>/.postbox-agent-added-mcp says the MCP entry is ours to remove.
 cmd_connect() {
   agent_args "$@"
+  need_url
   case $akind in
     hermes)
       [ -d "$pdir" ] || { warn "no Hermes profile at $pdir"; exit 1; }
@@ -723,6 +729,7 @@ cmd_disconnect() {
   agent_args "$@"
   if [ "$akind" = hermes ]; then
     our_link || return 0
+    command -v hermes >/dev/null 2>&1 || { warn "no hermes on PATH; $link is left"; exit 1; }
     hermes -p "$profile" plugins disable postbox-wake && rm "$link" || exit 1
     return
   fi
@@ -730,6 +737,8 @@ cmd_disconnect() {
   edit_hooks remove "$akind" "$chome/hooks.json" ||
     { warn "$chome/hooks.json is not a JSON object of hooks; left as it is"; exit 1; }
   [ -f "$chome/.postbox-agent-added-mcp" ] || return 0
+  command -v "$akind" >/dev/null 2>&1 ||
+    { warn "no $akind on PATH; its postbox MCP entry is left in $chome"; exit 1; }
   if [ "$akind" = codex ]; then
     CODEX_HOME=$chome codex mcp remove postbox || exit 1
   else
@@ -740,6 +749,7 @@ cmd_disconnect() {
 
 cmd_settings() {
   agent_args "$@"
+  need_url
   case $akind in
     codex)
       printf 'CODEX_HOME=%s codex mcp add postbox --url %s\n%s/hooks.json:\n' "$chome" "$url" "$chome"

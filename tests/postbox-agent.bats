@@ -956,6 +956,39 @@ PostToolUse * $(ours agy tool "echo '{}'")" ]
   [ "$status" -eq 2 ]
 }
 
+# bare <tool...>: a PATH directory holding only these.
+bare() {
+  local t
+  rm -rf "$BATS_TEST_TMPDIR/bare" && mkdir -p "$BATS_TEST_TMPDIR/bare"
+  for t in "$@"; do ln -s "$(command -v "$t")" "$BATS_TEST_TMPDIR/bare/$t"; done
+}
+
+@test "disconnect: needs no postbox, and says when python3 or the agent's CLI is missing" {
+  mkdir -p "$HOME/.codex" "$HOME/.local/share/postbox-agent/hermes/postbox-wake" "$HOME/.hermes"
+  "$PA" connect codex >/dev/null
+  "$PA" connect hermes --profile default >/dev/null
+  bare date
+  run env PATH="$BATS_TEST_TMPDIR/bare" "$PA" disconnect codex
+  [ "$status" -eq 1 ]
+  [ "$output" = 'postbox-agent: no python3 on PATH' ]
+  bare date python3 readlink
+  run env PATH="$BATS_TEST_TMPDIR/bare" "$PA" disconnect codex
+  [ "$status" -eq 1 ]
+  [ "$output" = "postbox-agent: no codex on PATH; its postbox MCP entry is left in $HOME/.codex" ]
+  [ -f "$HOME/.codex/.postbox-agent-added-mcp" ]
+  run env PATH="$BATS_TEST_TMPDIR/bare" "$PA" disconnect hermes --profile default
+  [ "$status" -eq 1 ]
+  [ "$output" = "postbox-agent: no hermes on PATH; $HOME/.hermes/plugins/postbox-wake is left" ]
+  [ -L "$HOME/.hermes/plugins/postbox-wake" ]
+  export POSTBOX_AGENT_POSTBOX="$BATS_TEST_TMPDIR/nothing"
+  "$PA" disconnect codex
+  [ ! -f "$HOME/.codex/.postbox-agent-added-mcp" ]
+  "$PA" disconnect hermes --profile default
+  [ ! -L "$HOME/.hermes/plugins/postbox-wake" ]
+  run "$PA" connect codex
+  [ "$status" -eq 3 ]
+}
+
 @test "settings: prints the blocks and changes nothing" {
   for kind in codex agy 'hermes --profile default'; do
     # shellcheck disable=SC2086
