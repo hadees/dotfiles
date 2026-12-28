@@ -39,9 +39,10 @@
 #   status [name]            supervisor + backend state, tailnet, hostname, expiry
 #   exposure [--tsv | --port <n>]
 #                            what each daemon lets in from its tailnet:
-#                            shields-up, down, policy (asserted in git config
-#                            tailnet-daemon.<name>.incoming) or open; --port
-#                            exits 1 when any admits <n>, naming no tailnet
+#                            shields-up, down, policy (asserted as
+#                            tailnet-daemon.<name>.incoming in
+#                            ~/.config/git/config) or open; --port exits 1
+#                            when any admits <n>, naming no tailnet
 #   logs <name> [tail args]  the daemon's log
 #   system                   the app's / root daemon's tailnet (the "system" one)
 #   peer <name> <host>       exit 0 if <host> is a node of that tailnet, or an
@@ -678,8 +679,9 @@ exposure_unknown() { # name reason
   printf 'open\t*\n'
 }
 
-# The assertion is read from the global config only: a repository's own config
-# must not be able to close a port.
+# The assertion is read from that one file: chezmoi does not manage it and a
+# repository's own config cannot reach it. `git config --global` would skip it
+# while ~/.gitconfig exists.
 exposure_of() { # name -> "state<TAB>ports"
   ex_s=$(sock_path "$1")
   [ -S "$ex_s" ] || { printf 'down\t-\n'; return; }
@@ -695,7 +697,7 @@ exposure_of() { # name -> "state<TAB>ports"
     false) ;;
     *) exposure_unknown "$1" 'no ShieldsUp in debug prefs'; return;;
   esac
-  if ex_v=$(command git config --global --includes --get "tailnet-daemon.$1.incoming" 2>/dev/null); then
+  if ex_v=$(command git config --file "${XDG_CONFIG_HOME:-$HOME/.config}/git/config" --get "tailnet-daemon.$1.incoming" 2>/dev/null); then
     case $ex_v in
       policy) printf 'policy\t-\n'; return;;
       policy:*)

@@ -963,7 +963,8 @@ prefs() { # name ShieldsUp-value
   printf '{\n\t"RouteAll": true,\n\t"ShieldsUp": %s,\n\t"WantRunning": true\n}\n' "$2" > "$TS_FIXTURES/$1.prefs"
 }
 assert_incoming() { # name value
-  git config --file "$GIT_CONFIG_GLOBAL" "tailnet-daemon.$1.incoming" "$2"
+  mkdir -p "$HOME/.config/git"
+  git config --file "$HOME/.config/git/config" "tailnet-daemon.$1.incoming" "$2"
 }
 
 @test "tailnet exposure --tsv: shields-up, open, and policy only with shields down" {
@@ -1026,17 +1027,24 @@ tsv_is() {
     "$(printf 'tailnet: personal: no usable tailscale CLI, read as open\ntailnet: work: no usable tailscale CLI, read as open')"
 }
 
-@test "tailnet exposure: the assertion comes from the global config and its includes, never a repo's" {
+@test "tailnet exposure: the assertion comes from ~/.config/git/config only, not ~/.gitconfig or a repo's" {
   prefs personal true
   prefs work false
   local repo
   repo=$(make_repo https://github.com/octo-work-org/repo.git)
   cd "$repo"
   git config tailnet-daemon.work.incoming policy
-  [ "$(git config --get tailnet-daemon.work.incoming)" = policy ]
+  unset GIT_CONFIG_GLOBAL   # so ~/.gitconfig is git's global file, as on a real machine
+  git config --file "$HOME/.gitconfig" tailnet-daemon.work.incoming policy
+  [ "$(git config --global --get tailnet-daemon.work.incoming)" = policy ]
   tsv_is "$(printf 'personal\tshields-up\t-\nwork\topen\t*')"
-  git config --file "$BATS_TEST_TMPDIR/included" tailnet-daemon.work.incoming policy
-  git config --file "$GIT_CONFIG_GLOBAL" include.path "$BATS_TEST_TMPDIR/included"
+  assert_incoming work policy
+  tsv_is "$(printf 'personal\tshields-up\t-\nwork\tpolicy\t-')"
+  # XDG_CONFIG_HOME moves the file.
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
+  tsv_is "$(printf 'personal\tshields-up\t-\nwork\topen\t*')"
+  mkdir -p "$XDG_CONFIG_HOME/git"
+  git config --file "$XDG_CONFIG_HOME/git/config" tailnet-daemon.work.incoming policy
   tsv_is "$(printf 'personal\tshields-up\t-\nwork\tpolicy\t-')"
 }
 
