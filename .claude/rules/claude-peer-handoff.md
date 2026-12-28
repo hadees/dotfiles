@@ -23,9 +23,14 @@ lead)"` is the by-hand form. Lead's to stop or re-task is a slot whose
 (`claude-peer claim <worktree>`); a `by pane` claim is the operator's own
 start. `stop` is the guard (**Stop**, below), so Lead never forces unasked. Re-tasking is a message to an
 idle peer, or `stop` then `start --handoff`. The Hermes pane has no claim and
-no `start`, so Lead uses Hermes only by `hermes_peer -z "<task>"`: the pane's
-gate and repository note (`hermes.md`), then the wrapper. Overlay peers and
-peers of another profile are not Lead's. The merge gate is in `merge-gate.md`.
+no `start`, so Lead tasks Hermes only by `hermes_peer -z "<task>"`: the pane's
+gate and repository note (`hermes.md`), then the wrapper. Lead may ask or tell
+the Hermes, agy and Codex panes something by postbox mail, addressed to what
+`postbox-agent name <kind>` prints. It never hands one work by mail, because the
+pane is told that no sender's name can be proven: a task for Hermes stays
+`hermes_peer -z "<task>"`, and one for agy or Codex is typed in its pane.
+Overlay peers and peers of another profile are not Lead's. The merge gate is in
+`merge-gate.md`.
 
 **Stop.** `stop <slot> [--force]` finds the claude under the claim's pid by its
 registry record, `sessions/<pid>.json` in `$CLAUDE_CONFIG_DIR`, Claude Code's own
