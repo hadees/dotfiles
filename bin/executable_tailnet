@@ -739,7 +739,7 @@ cmd_exposure() {
         $2 == "policy" && !index("," $3 ",", "," port ",") { policy++; next }
         { admit++ }
         END { if (admit) { printf "open (%d tailnet daemon(s) admit port %s)\n", admit, port; exit 1 }
-              if (!NR) print "closed (no tailnet daemons)"
+              if (!NR) print "closed (no daemons installed by tailnet)"
               else printf "closed (%d shields-up, %d by asserted policy, %d down)\n", up, policy, down }';;
     *) usage;;
   esac

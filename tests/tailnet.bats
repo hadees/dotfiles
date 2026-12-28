@@ -1098,7 +1098,7 @@ tsv_is() {
   rm -r "$STATE/personal" "$STATE/work"
   run "$TAILNET_BIN" exposure --port 8765
   [ "$status" -eq 0 ]
-  [ "$output" = "closed (no tailnet daemons)" ]
+  [ "$output" = "closed (no daemons installed by tailnet)" ]
   run "$TAILNET_BIN" exposure --tsv
   [ "$status" -eq 0 ]
   [ -z "$output" ]

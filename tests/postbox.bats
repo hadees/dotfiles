@@ -1372,7 +1372,7 @@ fake_tailnet() { # line exit-status
 @test "exposure: with no tailnet script there is no daemon, so closed" {
   run "$PB" exposure
   [ "$status" -eq 0 ]
-  [ "$output" = "closed (no tailnet daemons)" ]
+  [ "$output" = "closed (no daemons installed by tailnet)" ]
 }
 
 @test "status: prints the exposure line, and the agents line only with a postbox-agent" {

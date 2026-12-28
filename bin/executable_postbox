@@ -729,7 +729,7 @@ cmd_register() {
 # (.claude/rules/tailnet.md); its line and status are passed on.
 cmd_exposure() {
   t=${POSTBOX_TAILNET:-$HOME/bin/tailnet}
-  [ -x "$t" ] || { printf 'closed (no tailnet daemons)\n'; return 0; }
+  [ -x "$t" ] || { printf 'closed (no daemons installed by tailnet)\n'; return 0; }
   "$t" exposure --port "$(port)"
 }
 
