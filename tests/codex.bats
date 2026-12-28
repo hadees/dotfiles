@@ -203,6 +203,17 @@ close QuietFox --pid $pid" ]
   [ ! -e "$STUB/postbox-agent.calls" ]
 }
 
+@test "codex: an empty codex.home is no pin, so the account's home is named and CODEX_HOME passes" {
+  routed
+  git -C "$REPO" config codex.home ''
+  CODEX_HOME=/elsewhere in_repo codex
+  [ "$status" -eq 0 ]
+  rmdir "$CXHOME"
+  in_repo codex
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"codex.home.personal-account names "* ]]
+}
+
 @test "codex_peer: waiting without a terminal asks in words: Return starts, c continues, q leaves" {
   routed
   CLAUDE_PEER_AGENT_WAIT=1 in_repo codex_peer <<<$'\nc\nx\nq'

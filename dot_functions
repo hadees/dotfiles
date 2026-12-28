@@ -851,7 +851,7 @@ function codex() {
 	emulate -L zsh;
 	local dir key=codex.home;
 	dir="$(codex_home)" || { command codex "$@"; return; };
-	command git config --get codex.home >/dev/null 2>&1 || key="codex.home.$(gh_account_for_cwd)";
+	[[ -n "$(command git config --get codex.home 2>/dev/null)" ]] || key="codex.home.$(gh_account_for_cwd)";
 	if [[ ! -d $dir ]]; then
 		print -ru2 -- "codex: $key names $dir, which does not exist — mkdir it, then CODEX_HOME=$dir command codex login (bypass: command codex)";
 		return 1;
