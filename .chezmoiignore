@@ -114,5 +114,6 @@ Library/LaunchAgents/local.claude-codex.plist
 .config/claude-peer
 .config/claude-codex
 .config/iterm2
+.local/share/postbox-agent
 .chezmoiscripts/**
 {{ end -}}

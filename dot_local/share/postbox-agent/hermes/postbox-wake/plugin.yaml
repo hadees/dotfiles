@@ -1,0 +1,6 @@
+name: postbox-wake
+version: 1.0.0
+description: "Postbox mail for the Hermes pane of the Claude Peers tab: wakes an idle CLI, tells a busy one. Inert elsewhere."
+hooks:
+  - pre_llm_call
+  - post_tool_call
