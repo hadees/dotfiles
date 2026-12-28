@@ -147,7 +147,7 @@ exposed() {
   if [ $((now - at)) -ge 60 ] || [ "$at" -gt "$now" ]; then
     "$P" exposure >/dev/null 2>&1
     erc=$?
-    printf '%s %s\n' "$now" "$erc" > "$agents/exposure"
+    printf '%s %s\n' "$now" "$erc" > "$agents/exposure.$$" && mv "$agents/exposure.$$" "$agents/exposure"
   fi
   [ "$erc" != 0 ]
 }
