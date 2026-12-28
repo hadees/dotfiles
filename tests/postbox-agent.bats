@@ -9,6 +9,13 @@
 load helpers/agent-peers
 
 setup() {
+  # Pin python3 while HOME is still real: an asdf shim finds no version under a
+  # fake one.
+  if py="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)"; then
+    mkdir -p "$BATS_TEST_TMPDIR/pybin" && ln -s "$py" "$BATS_TEST_TMPDIR/pybin/python3"
+    export PATH="$BATS_TEST_TMPDIR/pybin:$PATH"
+  fi
+  unset POSTBOX_AGENT_NAME ANTIGRAVITY_LS_ADDRESS CODEX_HOME XDG_STATE_HOME
   export HOME="$BATS_TEST_TMPDIR/home"
   export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig"
   export GIT_CONFIG_SYSTEM=/dev/null
@@ -461,10 +468,492 @@ dead_pid() { sleep 0 & echo "$!"; wait; }
   [ "$output" = '0 open, 0 wakes and 0 declines in the last hour' ]
 }
 
-@test "the hook verbs are not built yet" {
-  for verb in hook connect disconnect settings; do
-    run "$PA" "$verb" codex
-    [ "$status" -eq 2 ]
-    [[ "$output" == *"not built yet"* ]]
+# --- open again -------------------------------------------------------------
+
+@test "open: the same pid's record is rewritten" {
+  "$PA" open hermes --pid "$$" >/dev/null
+  grep -qx 'wake=notice' "$AGENTS/QuietFox.rec"
+  run "$PA" open hermes --pid "$$" --wake inject
+  [ "$status" -eq 0 ]
+  grep -qx 'wake=inject' "$AGENTS/QuietFox.rec"
+  [ "$(grep -c '^wake=' "$AGENTS/QuietFox.rec")" -eq 1 ]
+}
+
+# --- the hooks --------------------------------------------------------------
+
+# An agent pane of <kind> in its own worktree; WT is that directory.
+agent_pane() {
+  WT="$REPO/.claude/worktrees/$1"
+  mkdir -p "$WT"
+  "$PA" open "$1" --dir "$WT" --pid "$$" "$REPO" >/dev/null
+}
+
+hook() { printf '%s' "$3" | "$PA" hook "$1" "$2"; }
+
+codex_in() { printf '{"session_id":"0199-abc","cwd":"%s"%s}' "${1:-$WT}" "${2:+,$2}"; }
+agy_in() { printf '{"conversationId":"ec33-41","cwd":"%s"%s}' "${1:-$WT}" "${2:+,$2}"; }
+
+# The text agy injects, or the decision and reason it is given.
+injected() { printf '%s' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["injectSteps"][0]["systemMessage"]["systemMessage"])'; }
+decision() { printf '%s' "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["decision"], d["reason"])'; }
+
+# A python3 that only leaves a mark.
+no_python() {
+  mkdir -p "$BATS_TEST_TMPDIR/nopy"
+  printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$BATS_TEST_TMPDIR/python.ran" >"$BATS_TEST_TMPDIR/nopy/python3"
+  chmod +x "$BATS_TEST_TMPDIR/nopy/python3"
+  export PATH="$BATS_TEST_TMPDIR/nopy:$PATH"
+}
+
+unread() { "$PA" text QuietFox unread BoldOwl; }
+exposed_line() { "$PA" text QuietFox exposed; }
+wake_line() { "$PA" text QuietFox wake BoldOwl; }
+
+@test "hook codex start: the session is recorded, the note and the line are printed, once" {
+  agent_pane codex
+  mail 5 BoldOwl
+  run hook codex start "$(codex_in)"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$("$PA" note QuietFox)
+$(unread)" ]
+  grep -qx 'session=0199-abc' "$AGENTS/QuietFox.rec"
+  [ "$(cat "$AGENTS/QuietFox.told")" = 5 ]
+  run hook codex prompt "$(codex_in)"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "hook codex prompt: the pane is busy and shown the line" {
+  agent_pane codex
+  mail 5 BoldOwl
+  run hook codex prompt "$(codex_in)"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(unread)" ]
+  grep -Eq '^busy [0-9]+$' "$AGENTS/QuietFox.turn"
+  [ "$(cat "$AGENTS/QuietFox.told")" = 5 ]
+  [ ! -f "$AGENTS/QuietFox.wakes" ]
+}
+
+@test "hook: while exposed, start, prompt and invocation say only that mail waits" {
+  agent_pane codex
+  mail 5 BoldOwl
+  : >"$STUB/exposure.open"
+  run hook codex start "$(codex_in)"
+  [ "${lines[1]}" = "$(exposed_line)" ]
+  [[ "$output" != *BoldOwl,* && "$output" != *"from BoldOwl"* ]]
+  rm "$AGENTS/QuietFox.told"
+  run hook codex prompt "$(codex_in)"
+  [ "$output" = "$(exposed_line)" ]
+  "$PA" close QuietFox
+  agent_pane agy
+  rm "$AGENTS/QuietFox.told"
+  run hook agy invocation "$(agy_in)"
+  [ "$(injected)" = "$("$PA" note QuietFox)
+$(exposed_line)" ]
+  rm "$AGENTS/QuietFox.told"
+  run hook agy invocation "$(agy_in)"
+  [ "$(injected)" = "$(exposed_line)" ]
+}
+
+@test "hook: with the daemon down there is no line and nothing is marked told" {
+  agent_pane codex
+  mail
+  : >"$STUB/daemon.down"
+  run hook codex prompt "$(codex_in)"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  "$PA" close QuietFox
+  agent_pane agy
+  "$PA" session QuietFox ec33-41
+  run hook agy invocation "$(agy_in)"
+  [ "$output" = '{}' ]
+  run hook agy stop "$(agy_in "" '"terminationReason":"NO_TOOL_CALL"')"
+  [ "$output" = '{}' ]
+  [ ! -f "$AGENTS/QuietFox.told" ]
+}
+
+@test "hook codex stop: one continuation a held turn, counted as a wake" {
+  agent_pane codex
+  "$PA" turn QuietFox busy
+  mail 5 BoldOwl
+  run hook codex stop "$(codex_in "" '"stop_hook_active":false')"
+  [ "$status" -eq 0 ]
+  [ "$(decision)" = "block $(wake_line)" ]
+  [ "$(cat "$AGENTS/QuietFox.told")" = 5 ]
+  [ "$(cut -f2 "$AGENTS/QuietFox.wakes")" = BoldOwl ]
+  grep -q '^busy ' "$AGENTS/QuietFox.turn"
+  mail 6 BoldOwl
+  run hook codex stop "$(codex_in "" '"stop_hook_active":true')"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  grep -q '^idle ' "$AGENTS/QuietFox.turn"
+  [ "$(cat "$AGENTS/QuietFox.told")" = 5 ]
+}
+
+@test "hook agy stop: continues a finished turn once, and no other ending" {
+  agent_pane agy
+  mail 5 BoldOwl
+  for more in '"terminationReason":"NO_TOOL_CALL","continuationActive":true' '"terminationReason":"USER_CANCELED"' '"executionNum":1'; do
+    "$PA" turn QuietFox busy
+    run hook agy stop "$(agy_in "" "$more")"
+    [ "$status" -eq 0 ]
+    [ "$output" = '{}' ]
+    grep -q '^idle ' "$AGENTS/QuietFox.turn"
   done
+  [ ! -f "$AGENTS/QuietFox.told" ]
+  run hook agy stop "$(agy_in "" '"terminationReason":"NO_TOOL_CALL"')"
+  [ "$(decision)" = "continue $(wake_line)" ]
+  [ "$(cut -f2 "$AGENTS/QuietFox.wakes")" = BoldOwl ]
+}
+
+@test "hook stop: no decline continues a turn" {
+  agent_pane codex
+  stopped() {
+    run hook codex stop "$(codex_in)"
+    [ "$status" -eq 0 ] && [ -z "$output" ] && grep -q '^idle ' "$AGENTS/QuietFox.turn"
+  }
+  mail 5 BoldOwl 0
+  git -C "$REPO" config postbox.agent.wake false
+  stopped
+  git -C "$REPO" config --unset postbox.agent.wake
+  mail 5 BoldOwl 3
+  stopped
+  mail 5 BoldOwl 0
+  wakes 6 CalmHeron 10
+  stopped
+  rm "$AGENTS/QuietFox.wakes" "$AGENTS/exposure"
+  : >"$STUB/exposure.open"
+  stopped
+  [ "$(declined)" = 'off deep capped exposed ' ]
+  [ ! -f "$AGENTS/QuietFox.told" ]
+}
+
+@test "hook: the pane is named by the environment, else by the payload's directory" {
+  agent_pane codex
+  mail
+  ln -s "$WT" "$BATS_TEST_TMPDIR/link"
+  run hook codex prompt "$(codex_in "$BATS_TEST_TMPDIR/link")"
+  [ "$output" = "$(unread)" ]
+  rm "$AGENTS/QuietFox.told"
+  run hook codex prompt "$(codex_in "$REPO")"
+  [ -z "$output" ]
+  POSTBOX_AGENT_NAME=QuietFox run hook codex prompt "$(codex_in "$REPO")"
+  [ "$output" = "$(unread)" ]
+  rm "$AGENTS/QuietFox.told"
+  # Another agent's hooks, run inside this pane, are not this pane's.
+  POSTBOX_AGENT_NAME=QuietFox run hook agy invocation "$(agy_in)"
+  [ "$output" = '{}' ]
+  run hook agy invocation "$(agy_in)"
+  [ "$output" = '{}' ]
+  "$PA" close QuietFox
+  "$PA" open codex --dir "$WT" --pid "$(dead_pid)" "$REPO" >/dev/null
+  run hook codex prompt "$(codex_in)"
+  [ -z "$output" ]
+  [ ! -f "$AGENTS/QuietFox.told" ]
+}
+
+@test "hook agy start: the note and the line as one injected step; the env name is logged, never its value" {
+  agent_pane agy
+  mail 5 BoldOwl
+  run hook agy start "$(agy_in)"
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [ "$(injected)" = "$("$PA" note QuietFox)
+$(unread)" ]
+  grep -qx 'session=ec33-41' "$AGENTS/QuietFox.rec"
+  [ "$(cat "$AGENTS/QuietFox.told")" = 5 ]
+  grep -q 'agent: QuietFox (agy): agentapi env absent$' "$LOG"
+  ANTIGRAVITY_LS_ADDRESS=127.0.0.1:5555 run hook agy start "$(agy_in)"
+  grep -q 'agentapi env present$' "$LOG"
+  run grep -c 5555 "$LOG"
+  [ "$output" = 0 ]
+}
+
+@test "hook agy invocation: the first stands in for a start that never ran, once" {
+  agent_pane agy
+  # agy leaves a zero invocationNum out of its payload.
+  run hook agy invocation "$(agy_in)"
+  [ "$(injected)" = "$("$PA" note QuietFox)" ]
+  grep -qx 'session=ec33-41' "$AGENTS/QuietFox.rec"
+  grep -q '^busy ' "$AGENTS/QuietFox.turn"
+  run hook agy invocation "$(agy_in "" '"invocationNum":0')"
+  [ "$output" = '{}' ]
+  mail 5 BoldOwl
+  run hook agy invocation "$(agy_in "" '"invocationNum":1')"
+  [ "$output" = '{}' ]
+  [ ! -f "$AGENTS/QuietFox.told" ]
+  run hook agy invocation "$(agy_in "" '"invocationNum":0')"
+  [ "$(injected)" = "$(unread)" ]
+  [ "$(cat "$AGENTS/QuietFox.told")" = 5 ]
+  [ "$(grep -c 'agentapi env' "$LOG")" -eq 1 ]
+}
+
+@test "hook: with no record, or a tool that sends nothing, no python3 starts" {
+  WT="$REPO"
+  no_python
+  run hook codex prompt "$(codex_in)"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run hook agy stop "$(agy_in)"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{}' ]
+  POSTBOX_AGENT_POSTBOX="$BATS_TEST_TMPDIR/nothing" run hook agy invocation "$(agy_in)"
+  [ "$output" = '{}' ]
+  [ ! -f "$BATS_TEST_TMPDIR/python.ran" ]
+  "$PA" open agy --dir "$REPO" --pid "$$" "$REPO" >/dev/null
+  run hook agy tool "$(agy_in "" '"toolCall":{"name":"run_command","args":{}}')"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{}' ]
+  [ ! -f "$BATS_TEST_TMPDIR/python.ran" ]
+}
+
+courier_field() { python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1])).get(sys.argv[2])))' "$STUB/courier.stdin" "$1"; }
+
+@test "hook codex sent: the courier gets the payload under the pane's name and directory" {
+  agent_pane codex
+  export POSTBOX_AGENT_NAME=QuietFox
+  run hook codex sent "$(codex_in "$REPO" '"tool_name":"mcp__postbox__send_message","tool_input":{"to":["BoldOwl"]},"tool_response":"sent"')"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(cat "$STUB/courier.sender")" = QuietFox ]
+  [ "$(courier_field cwd)" = "\"$WT\"" ]
+  [ "$(courier_field tool_name)" = '"mcp__postbox__send_message"' ]
+  [ "$(courier_field tool_input)" = '{"to": ["BoldOwl"]}' ]
+  [ "$(courier_field tool_response)" = '"sent"' ]
+  [ "$(courier_field session_id)" = '"0199-abc"' ]
+}
+
+@test "hook agy tool: the send is put into the courier's shape, in the pane's directory" {
+  agent_pane agy
+  export POSTBOX_AGENT_NAME=QuietFox
+  run hook agy tool "$(agy_in "$REPO" '"toolCall":{"name":"send_message","args":{"to":["BoldOwl"],"subject":"hi"}}')"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{}' ]
+  [ "$(cat "$STUB/courier.sender")" = QuietFox ]
+  [ "$(courier_field cwd)" = "\"$WT\"" ]
+  [ "$(courier_field tool_name)" = '"mcp__postbox__send_message"' ]
+  [ "$(courier_field tool_input)" = '{"to": ["BoldOwl"], "subject": "hi"}' ]
+  [ ! -f "$LOG" ]
+  run hook agy tool "$(agy_in "" '"toolCall":{"name":"reply_message","args":{"message_id":3}}')"
+  [ "$output" = '{}' ]
+  grep -q 'agent: QuietFox (agy): sent, recipients not in the call$' "$LOG"
+}
+
+# The call_mcp_tool arguments are read from agy 1.6.4's binary and the
+# CallToolResult fields from Codex 0.180.0's source; neither was observed.
+agy_mcp() { # server tool arguments [more]
+  agy_in "" "\"toolCall\":{\"name\":\"call_mcp_tool\",\"args\":{\"ServerName\":\"$1\",\"ToolName\":\"$2\",\"Arguments\":$3}}${4:+,$4}"
+}
+codex_sent() { # tool_response
+  codex_in "" "\"tool_name\":\"mcp__postbox__reply_message\",\"tool_input\":{\"message_id\":3},\"tool_response\":$1"
+}
+
+@test "hook agy tool: call_mcp_tool is unwrapped, and only postbox's two sends go on" {
+  agent_pane agy
+  export POSTBOX_AGENT_NAME=QuietFox
+  run hook agy tool "$(agy_mcp postbox reply_message '{"to":["BoldOwl"]}')"
+  [ "$output" = '{}' ]
+  [ "$(courier_field tool_name)" = '"mcp__postbox__reply_message"' ]
+  [ "$(courier_field tool_input)" = '{"to": ["BoldOwl"]}' ]
+  [ "$(courier_field cwd)" = "\"$WT\"" ]
+  [ ! -f "$LOG" ]
+  rm "$STUB/courier.stdin"
+  run hook agy tool "$(agy_mcp other send_message '{"to":["BoldOwl"]}')"
+  [ "$output" = '{}' ]
+  run hook agy tool "$(agy_mcp postbox fetch_inbox '{"note":"send_message"}')"
+  [ "$output" = '{}' ]
+  [ ! -f "$STUB/courier.stdin" ]
+}
+
+@test "hook: a failed send is not handed to the courier" {
+  agent_pane agy
+  export POSTBOX_AGENT_NAME=QuietFox
+  run hook agy tool "$(agy_mcp postbox send_message '{"to":["BoldOwl"]}' '"error":"refused"')"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{}' ]
+  "$PA" close QuietFox
+  agent_pane codex
+  run hook codex sent "$(codex_sent '{"content":[{"type":"text","text":"refused"}],"isError":true}')"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -f "$STUB/courier.stdin" ]
+}
+
+@test "hook codex sent: the answer is taken out of the tool result" {
+  agent_pane codex
+  export POSTBOX_AGENT_NAME=QuietFox
+  text='[{"type": "text", "text": "{\"to\": [\"BoldOwl\"]}"}]'
+  hook codex sent "$(codex_sent "{\"content\":$text,\"isError\":false}")"
+  [ "$(courier_field tool_response)" = "$text" ]
+  hook codex sent "$(codex_sent "{\"content\":$text,\"structuredContent\":{\"deliveries\":[]}}")"
+  [ "$(courier_field tool_response)" = '{"deliveries": []}' ]
+  hook codex sent "$(codex_sent "{\"content\":$text,\"structuredContent\":{\"ok\":true}}")"
+  [ "$(courier_field tool_response)" = "$text" ]
+}
+
+@test "hook sent: a record with no directory keeps the payload's, and says so" {
+  "$PA" open codex --pid "$$" "$REPO" >/dev/null
+  export POSTBOX_AGENT_NAME=QuietFox
+  run hook codex sent "$(codex_in "$REPO" '"tool_name":"mcp__postbox__send_message","tool_input":{}')"
+  [ "$(courier_field cwd)" = "\"$REPO\"" ]
+  grep -q 'agent: QuietFox (codex): sent, no directory of its own$' "$LOG"
+}
+
+@test "hook: nothing a sender wrote reaches any output" {
+  for kind in codex agy; do
+    agent_pane "$kind"
+    printf '1\t5\tBoldOwl\t-\t9 planted subject 9\n' >"$STUB/unread.QuietFox"
+    if [ "$kind" = codex ]; then
+      all=$(hook codex start "$(codex_in)"; rm "$AGENTS/QuietFox.told"
+        hook codex prompt "$(codex_in)"; rm "$AGENTS/QuietFox.told"; hook codex stop "$(codex_in)")
+    else
+      all=$(hook agy start "$(agy_in)"; rm "$AGENTS/QuietFox.told"
+        hook agy invocation "$(agy_in)"; rm "$AGENTS/QuietFox.told"
+        hook agy stop "$(agy_in "" '"terminationReason":"NO_TOOL_CALL"')")
+    fi
+    [[ "$all" == *BoldOwl* ]]
+    [[ "$all" != *planted* ]]
+    "$PA" close QuietFox
+    rm "$AGENTS/QuietFox.told" "$AGENTS/QuietFox.wakes"
+  done
+}
+
+# --- connect ----------------------------------------------------------------
+
+# Same JSON, whatever the layout.
+same_json() { python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])) != json.load(open(sys.argv[2])))' "$1" "$2"; }
+# `<event> <matcher> <command>` for every handler under <key>.
+handlers() {
+  python3 -c '
+import json, sys
+for event, entries in json.load(open(sys.argv[1]))[sys.argv[2]].items():
+    for e in entries:
+        for h in e.get("hooks", [e]):
+            print(event, e.get("matcher", "-"), h["command"])' "$1" "$2"
+}
+ours() { printf '[ -x ~/bin/postbox-agent ] && exec ~/bin/postbox-agent hook %s %s || %s' "$1" "$2" "$3"; }
+
+@test "connect codex: the MCP entry and four handlers, and twice is one set" {
+  mkdir -p "$HOME/.codex"
+  run "$PA" connect codex
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"/hooks in a Codex session of $HOME/.codex"* ]]
+  [ "$(handlers "$HOME/.codex/hooks.json" hooks)" = "SessionStart - $(ours codex start true)
+UserPromptSubmit - $(ours codex prompt true)
+Stop - $(ours codex stop true)
+PostToolUse mcp__postbox__send_message|mcp__postbox__reply_message $(ours codex sent true)" ]
+  grep -qx 'mcp add postbox --url http://127.0.0.1:1/mcp/' "$STUB/codex.calls"
+  grep -q "CODEX_HOME=$HOME/.codex\$" "$STUB/codex.env"
+  cp "$HOME/.codex/hooks.json" "$BATS_TEST_TMPDIR/once"
+  echo 'postbox  http://127.0.0.1:1/mcp/  -  enabled' >"$STUB/codex.out"
+  "$PA" connect codex >/dev/null
+  cmp "$HOME/.codex/hooks.json" "$BATS_TEST_TMPDIR/once"
+  [ "$(grep -c '^mcp add' "$STUB/codex.calls")" -eq 1 ]
+}
+
+@test "connect codex: keeps what is there, and disconnect restores it" {
+  chome="$BATS_TEST_TMPDIR/codex-home"
+  mkdir -p "$chome"
+  printf '%s\n' '{"description":"mine","hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}],"PreToolUse":[]}}' >"$chome/hooks.json"
+  cp "$chome/hooks.json" "$BATS_TEST_TMPDIR/fixture"
+  CODEX_HOME="$chome" "$PA" connect codex >/dev/null
+  [ "$(handlers "$chome/hooks.json" hooks | grep -c ' mine$')" -eq 1 ]
+  [ "$(handlers "$chome/hooks.json" hooks | wc -l)" -eq 5 ]
+  "$PA" disconnect codex --home "$chome"
+  same_json "$chome/hooks.json" "$BATS_TEST_TMPDIR/fixture"
+  grep -qx 'mcp remove postbox' "$STUB/codex.calls"
+}
+
+@test "disconnect codex: an MCP entry that was already there stays" {
+  mkdir -p "$HOME/.codex"
+  echo 'postbox  http://127.0.0.1:1/mcp/  -  enabled' >"$STUB/codex.out"
+  "$PA" connect codex >/dev/null
+  "$PA" disconnect codex
+  [ ! -f "$HOME/.codex/hooks.json" ]
+  run grep -Ec '^mcp (add|remove)' "$STUB/codex.calls"
+  [ "$output" = 0 ]
+}
+
+@test "connect: a hooks.json that is not a JSON object is refused and left" {
+  mkdir -p "$HOME/.codex"
+  for bad in '{not json' '[1]' '{"hooks":[1]}' '{"hooks":{"Stop":{}}}'; do
+    printf '%s\n' "$bad" >"$HOME/.codex/hooks.json"
+    run "$PA" connect codex
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"left as it is"* ]]
+    [ "$(cat "$HOME/.codex/hooks.json")" = "$bad" ]
+  done
+  [ ! -f "$STUB/codex.calls" ]
+  run "$PA" connect codex --home "$BATS_TEST_TMPDIR/none"
+  [ "$status" -eq 1 ]
+  [ ! -d "$BATS_TEST_TMPDIR/none" ]
+}
+
+@test "connect agy: one named hook with four events and the MCP entry; disconnect takes both out" {
+  cfg="$HOME/.gemini/config"
+  mkdir -p "$cfg"
+  printf '%s\n' '{"lint":{"Stop":[{"type":"command","command":"mine"}]}}' >"$cfg/hooks.json"
+  cp "$cfg/hooks.json" "$BATS_TEST_TMPDIR/fixture"
+  "$PA" connect agy >/dev/null
+  echo 'postbox  http  enabled  http://127.0.0.1:1/mcp/' >"$STUB/agy.out"
+  "$PA" connect agy >/dev/null
+  [ "$(handlers "$cfg/hooks.json" postbox)" = "SessionStart - $(ours agy start "echo '{}'")
+PreInvocation - $(ours agy invocation "echo '{}'")
+Stop - $(ours agy stop "echo '{}'")
+PostToolUse * $(ours agy tool "echo '{}'")" ]
+  [ "$(handlers "$cfg/hooks.json" lint)" = 'Stop - mine' ]
+  grep -qx 'mcp add postbox http://127.0.0.1:1/mcp/' "$STUB/agy.calls"
+  [ "$(grep -c '^mcp add' "$STUB/agy.calls")" -eq 1 ]
+  "$PA" disconnect agy
+  same_json "$cfg/hooks.json" "$BATS_TEST_TMPDIR/fixture"
+  grep -qx 'mcp remove postbox' "$STUB/agy.calls"
+}
+
+@test "connect hermes: the plugin link and enable, the line to add; disconnect removes them" {
+  plugin="$HOME/.local/share/postbox-agent/hermes/postbox-wake"
+  pdir="$HOME/.hermes/profiles/fixture"
+  mkdir -p "$plugin" "$pdir"
+  run "$PA" connect hermes --profile fixture
+  [ "$status" -eq 0 ]
+  [ "$(readlink "$pdir/plugins/postbox-wake")" = "$plugin" ]
+  [[ "$output" == *"add to $pdir/config.yaml:"*"mcp_servers:"*"url: http://127.0.0.1:1/mcp/" ]]
+  grep -qx -- '-p fixture plugins enable --no-allow-tool-override postbox-wake' "$STUB/hermes.calls"
+  echo '  postbox   http://127.0.0.1:1/mcp/   all   enabled' >"$STUB/hermes.out"
+  run "$PA" connect hermes --profile fixture
+  [ "$status" -eq 0 ]
+  [[ "$output" != *mcp_servers* ]]
+  "$PA" disconnect hermes --profile fixture >/dev/null
+  [ ! -e "$pdir/plugins/postbox-wake" ]
+  grep -qx -- '-p fixture plugins disable postbox-wake' "$STUB/hermes.calls"
+}
+
+@test "connect hermes: the default profile is the root home; a missing one and a foreign link are refused" {
+  mkdir -p "$HOME/.local/share/postbox-agent/hermes/postbox-wake" "$HOME/.hermes/plugins/postbox-wake"
+  run "$PA" connect hermes --profile nobody
+  [ "$status" -eq 1 ]
+  [ ! -d "$HOME/.hermes/profiles/nobody" ]
+  run "$PA" connect hermes --profile default
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"left as it is"* ]]
+  "$PA" disconnect hermes --profile default
+  [ -d "$HOME/.hermes/plugins/postbox-wake" ]
+  [ ! -f "$STUB/hermes.calls" ]
+  run "$PA" connect hermes --profile ../x
+  [ "$status" -eq 2 ]
+  run "$PA" connect hermes
+  [ "$status" -eq 2 ]
+}
+
+@test "settings: prints the blocks and changes nothing" {
+  for kind in codex agy 'hermes --profile default'; do
+    # shellcheck disable=SC2086
+    run "$PA" settings $kind
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"http://127.0.0.1:1/mcp/"* ]]
+  done
+  run "$PA" settings agy
+  [[ "$output" == *"hook agy invocation"* ]]
+  [ ! -e "$HOME/.codex" ]
+  [ ! -e "$HOME/.gemini" ]
+  [ ! -e "$HOME/.hermes" ]
 }
