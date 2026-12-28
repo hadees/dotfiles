@@ -736,7 +736,19 @@ courier_field() { python3 -c 'import json,sys; print(json.dumps(json.load(open(s
   [ ! -f "$LOG" ]
   run hook agy tool "$(agy_in "" '"toolCall":{"name":"reply_message","args":{"message_id":3}}')"
   [ "$output" = '{}' ]
+  [ "$(courier_field tool_name)" = '"mcp__postbox__reply_message"' ]
   grep -q 'agent: QuietFox (agy): sent, recipients not in the call$' "$LOG"
+}
+
+@test "hook agy tool: another tool that names a sending tool is not a send" {
+  agent_pane agy
+  export POSTBOX_AGENT_NAME=QuietFox
+  run hook agy tool "$(agy_in "" '"toolCall":{"name":"run_command","args":{"command":"grep send_message","to":["BoldOwl"]}}')"
+  [ "$output" = '{}' ]
+  run hook agy tool "$(agy_in "" '"toolCall":{"name":"edit_file","args":{"text":"reply_message"}}')"
+  [ "$output" = '{}' ]
+  [ ! -f "$STUB/courier.stdin" ]
+  [ ! -f "$LOG" ]
 }
 
 # The call_mcp_tool arguments are read from agy 1.6.4's binary and the

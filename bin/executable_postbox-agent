@@ -475,13 +475,16 @@ named = True
 if sys.argv[1] == "tool":
     if d.get("error"):
         sys.exit(1)
-    args = (d.get("toolCall") or {}).get("args") or {}
-    tool = "send_message"
+    call = d.get("toolCall") or {}
+    args = call.get("args") or {}
+    tool = call.get("name")
     if "ToolName" in args:  # call_mcp_tool
-        tool = args["ToolName"]
-        if args.get("ServerName") != "postbox" or tool not in ("send_message", "reply_message"):
+        if args.get("ServerName") != "postbox":
             sys.exit(1)
+        tool = args["ToolName"]
         args = args.get("Arguments") or {}
+    if tool not in ("send_message", "reply_message"):
+        sys.exit(1)
     named = any(args.get(k) for k in ("to", "cc", "bcc"))
     d = {"tool_name": "mcp__postbox__" + tool, "cwd": d.get("cwd"), "tool_input": args}
 else:
