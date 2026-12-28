@@ -16,8 +16,8 @@ leader's cwd and is pinned there, so the script moves, not the shell:
 through an interactive shell, so it is the `.functions` wrapper and, being a
 directory no other session is in, raises no second-session question. A slot is a
 name (`alpha`, `beta`, …; lowercase letters, digits, `-` and `_`; not `next`,
-`lead`, `claude` or `hermes`, and a branch whose slug is `lead` is refused),
-and its
+`lead`, `claude`, `hermes`, `agy` or `codex`, and a branch whose slug is `lead`,
+`agy` or `codex` is refused), and its
 worktree is the slot's: new, it is detached at `origin/HEAD` (the branch is
 Claude's to create once it knows what it is working on), and the base is
 recorded in `claude-peer.base` beside the claim, once (from `origin/HEAD`;
@@ -33,15 +33,14 @@ definition costs three plain shells per claude tab instead of three Claudes.
 The script deploys on every machine class — those three need only git; the
 iTerm2 verbs refuse off macOS.
 
-The definitions are **two more** Workgroups, never extra peers on the builtin:
-peers spawn at entry and the builtin is entered on every `claude` job.
-`Claude Peers` (`claudePeer.workgroup`) is Lead, Ideas, Console and PRs, and `Claude Peers + Hermes`
-(`claudePeer.h`) adds a Hermes pane (`claude-peer hermes --wait`): the pane cannot remove
-itself, so a repo where no Hermes profile routes gets the definition without it, chosen
-before entry. The bar and the retired overlay pair are in `claude-peer-bar.md`. There is no Diff peer, and
-nothing is copied from `builtin.claudeCode`. `build_base` returns the sessions
-for an id prefix and `with_hermes` the twin of a definition. `install` no longer builds the overlay pair
-(**Overlay peers**). `claude-peer install` writes both into the `Workgroups` key (JSON
+The definitions are **eight** Workgroups of their own, never extra peers on the
+builtin: peers spawn at entry and the builtin is entered on every `claude` job.
+`Claude Peers` (`claudePeer.workgroup`) is Lead, Ideas, Console and PRs, and the
+other seven add one pane per agent of a set of Hermes, agy and Codex
+(`claude-peer <kind> --wait`): a pane cannot remove itself, so the definition is
+chosen before entry. Ids, names and builders: `claude-peer-bar.md`. There is no
+Diff peer, nothing is copied from `builtin.claudeCode`, and no overlay pair is
+built (**Overlay peers**). `claude-peer install` writes the eight into the `Workgroups` key (JSON
 in a data value; replace by id, else append), refuses while iTerm2 runs, and
 edits the custom prefs folder's plist when `LoadPrefsFromCustomFolder` is on,
 else the domain. Both are forced:
@@ -50,7 +49,7 @@ launch replaces the domain's syncable keys from the folder
 (`:1768-1830`), so `defaults write` or an edit while iTerm2 runs is lost. That
 plist is tracked here and rewritten by iTerm2 at every quit, so the edit is
 the same drift as any save and is not committed back. `status` prints
-`store:`, `iterm2:`, `workgroup:`, `hermes:` and `default:`, `overlays:` where the
+`store:`, `iterm2:`, `workgroup:`, `hermes:`, `agents:` and `default:`, `overlays:` where the
 machine, the store or the state file has any, and inside a
 repository `peers:`. It reads the store that is true at that moment: the
 preferences domain while iTerm2 runs (its memory is what counts; the folder
@@ -78,9 +77,10 @@ choice is the `claude()` wrapper's, made before the job starts. It sets the
 session variable `user.claudePeerEnter` (an OSC 1337 `SetUserVar` escape,
 written to the terminal) to `<key>:<nonce>`, and one variable-changed Enter
 Workgroup trigger per workgroup, matching `^<key>:`, enters it. The keys:
-`claudePeer.workgroup` is `base`, `claudePeer.h` is `base/hermes`,
-`claudePeer.v.<name>` is `<name>` and `claudePeer.v.<name>.h` is
-`<name>/hermes`. `claude-peer here` prints the key for the directory: `overlays` when all hold,
+`claudePeer.workgroup` is `base`, the other seven are `base` plus `/hermes`,
+`/agy` and `/codex` per member, in that order (`claudePeer.h` is `base/hermes`,
+`claudePeer.ac` is `base/agy/codex`), `claudePeer.v.<name>` is `<name>` and
+`claudePeer.v.<name>.h` is `<name>/hermes`. `claude-peer here` prints the key for the directory: `overlays` when all hold,
 tested in this order so the common case costs one file test (the state file
 `${XDG_STATE_HOME:-~/.local/state}/claude-peer/overlays`, one line of names, written by
 `install` after the definitions went in, read by `here` and by `overlay <N>`, and absent or empty otherwise; the caller is in a
@@ -89,7 +89,9 @@ main checkout of the repository holding `chezmoi source-path` (`public_root`); t
 has an overlay now), else `base`, always exit 0 with no stderr. The state file is the gate:
 a deployed script whose definitions are not installed yet must not send a key no trigger
 matches, which would put every tab of the public source in no workgroup. The wrapper adds
-`/hermes` where `hermes_profile` routes it, the gate `hermes_peer` uses. The nonce (`$EPOCHREALTIME`) makes a second launch
+`/hermes` where `hermes_profile` routes it, the gate `hermes_peer` uses, and
+`/agy` and `/codex` where `agy.md` and `codex.md` say, only when the keys file
+lists the key (`claude-peer-bar.md`, "The keys file"). The nonce (`$EPOCHREALTIME`) makes a second launch
 in one tab a second change; whether it enters again after the workgroup was
 exited is live check L15. The wrapper sends the key only **after** the
 second-session question has been passed (an `n` sends nothing and launches
@@ -115,7 +117,7 @@ of disabling the job trigger: a `claude` not started through the wrapper
 (`command claude`, an editor terminal) enters no workgroup, and `claude
 --version` no longer does either. As a slot pane waits, entering costs a
 blocked `sh` (Ideas), a shell (Console), `gh dash` running (PRs), an idle shell
-where Hermes routes, and no Claude, row, registry record or worktree until a peer starts.
+per agent that routes, and no Claude, row, registry record or worktree until a peer starts.
 `status` prints `default:` as `peers (<n> profiles, <k> workgroups by
 variable)`, `builtin` or `mixed`, and a second line when the enter file and the
 triggers disagree (the file missing means the wrapper sends nothing; iTerm2's
@@ -401,7 +403,7 @@ frame; `art --screen [--slot]` prints the quiet screen as a pane would pad it, f
 or `CLAUDE_PEER_SIZE`: the operator's preview and the screen tests' reference. The figure is
 the operator's approved original, not Anthropic's mascot; a private override file may differ.
 
-**The Hermes peer** exists only in `Claude Peers + Hermes`, and is a plain shell
+**The Hermes peer** exists only in the definitions with `h` in their id, and is a plain shell
 unless a Hermes profile routes the directory; the gate below is now the second
 line of defence, speaking only when somebody enters that definition by hand
 where nothing routes. `claude-peer hermes [--wait] [-- hermes args…]` needs no repository,
@@ -420,7 +422,24 @@ holds unpushed commits (leftovers are reaped by the next start once a day old),
 and Hermes appends `.worktrees/` to the tracked `.gitignore` of whichever
 checkout the leader stands in, once, if that line is missing (Hermes 0.19.0
 `cli.py`). The Hermes peer has no Session Status row (rows come from Claude
-Code hooks) and is not part of the leader's roll-call.
+Code hooks) and is not part of the leader's roll-call. The command exports
+`CLAUDE_PEER_AGENT=hermes`.
+
+**The agy and Codex peers**, `claude-peer agy|codex [--wait]`, are in the
+definitions that name them. Each exports `CLAUDE_PEER_AGENT=<kind>`, with
+`--wait` (unless `claude-peer.start` is `auto`) exports
+`CLAUDE_PEER_AGENT_WAIT=1` instead of settling, and `exec`s an interactive shell
+that calls `agy_peer` or `codex_peer`, then stays a shell. The account gates are
+in those functions (`agy.md`, `codex.md`). The agent's worktree is kept,
+`<repo>/.claude/worktrees/<kind>`, since "continue" is per directory:
+`agent-tree <kind> [--fresh] --pid <n> [<dir>]` prints it, made as a slot's is,
+and holds it in `<git common dir>/claude-peer.agent/<kind>` (line 1 the pid,
+line 2 the caller's directory). Another live pid is exit 3, a dead one is taken
+over, and `--release --pid <n>` removes only its own. `--fresh` is the Ideas
+pane's fresh-tree rule. There is **no claim** and no `CLAUDE_PEER_WORKTREE`: a
+claim would make Lead's roll-call announce a peer that never registers as a
+Claude; so no roll-call and no Session Status row. Picker: `art --agent <kind>
+--pick`.
 
 **Overlay peers (retired: `install` builds no pair; the bar is in
 `claude-peer-bar.md`; the code below stays until the step that deletes it).** A tab of
