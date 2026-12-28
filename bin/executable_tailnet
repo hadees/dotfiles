@@ -37,6 +37,11 @@
 #   up <name> [tailscale up flags]   log that daemon in (browser auth), also
 #                            re-auth after key expiry; same fixed flags every time
 #   status [name]            supervisor + backend state, tailnet, hostname, expiry
+#   exposure [--tsv | --port <n>]
+#                            what each daemon lets in from its tailnet:
+#                            shields-up, down, policy (asserted in git config
+#                            tailnet-daemon.<name>.incoming) or open; --port
+#                            exits 1 when any admits <n>, naming no tailnet
 #   logs <name> [tail args]  the daemon's log
 #   system                   the app's / root daemon's tailnet (the "system" one)
 #   peer <name> <host>       exit 0 if <host> is a node of that tailnet, or an
@@ -645,6 +650,79 @@ cmd_status() {
   [ "$found" = 1 ] || printf 'tailnet: nothing installed (tailnet install <name>)\n'
 }
 
+# --- exposure: what a daemon lets in from its tailnet -----------------------
+
+# `debug prefs` of one daemon; fails when it does not answer within 2 seconds.
+# Polled, not `timeout`: macOS has none of its own.
+daemon_prefs() { # cli sock
+  "$1" --socket="$2" debug prefs 2>/dev/null &
+  dp_pid=$! dp_i=0
+  while kill -0 "$dp_pid" 2>/dev/null; do
+    [ "$dp_i" -lt 20 ] || { kill -9 "$dp_pid" 2>/dev/null; break; }
+    sleep 0.1
+    dp_i=$((dp_i + 1))
+  done
+  wait "$dp_pid" 2>/dev/null
+}
+
+# Everything not shown to be closed is `open`, a missing CLI and a value of the
+# assertion that does not parse included.
+exposure_of() { # name -> "state<TAB>ports"
+  ex_s=$(sock_path "$1")
+  [ -S "$ex_s" ] || { printf 'down\t-\n'; return; }
+  if ex_c=$(cli); then
+    ex_prefs=$(daemon_prefs "$ex_c" "$ex_s") || { printf 'down\t-\n'; return; }
+    if printf '%s\n' "$ex_prefs" | grep -q '^[[:space:]]*"ShieldsUp": *true'; then
+      printf 'shields-up\t-\n'
+      return
+    fi
+  fi
+  if ex_v=$(command git config --get "tailnet-daemon.$1.incoming" 2>/dev/null); then
+    case $ex_v in
+      policy) printf 'policy\t-\n'; return;;
+      policy:*)
+        ex_p=${ex_v#policy:}
+        case $ex_p in
+          ''|*[!0-9,]*|,*|*,|*,,*|0*|*,0*) ;;
+          *) printf 'policy\t%s\n' "$ex_p"; return;;
+        esac;;
+    esac
+    printf 'tailnet: a tailnet-daemon.<name>.incoming value is not policy or policy:<port>[,<port>...], read as open\n' >&2
+  fi
+  printf 'open\t*\n'
+}
+
+exposure_rows() {
+  for n in $(names); do
+    printf '%s\t%s\n' "$n" "$(exposure_of "$n")"
+  done
+}
+
+cmd_exposure() {
+  case ${1-} in
+    '')
+      exposure_rows | awk -F'\t' '
+        { row[NR] = $0; if (length($1) > w) w = length($1) }
+        END { if (!NR) print "tailnet: nothing installed (tailnet install <name>)"
+              for (i = 1; i <= NR; i++) { split(row[i], f, "\t"); printf "%-" w "s  %-10s  %s\n", f[1], f[2], f[3] } }';;
+    --tsv)
+      [ $# -eq 1 ] || usage
+      exposure_rows;;
+    --port)
+      [ $# -eq 2 ] || usage
+      case $2 in ''|*[!0-9]*|0*) usage;; esac
+      exposure_rows | awk -F'\t' -v port="$2" '
+        $2 == "shields-up" { up++; next }
+        $2 == "down" { down++; next }
+        $2 == "policy" && !index("," $3 ",", "," port ",") { policy++; next }
+        { admit++ }
+        END { if (admit) { printf "open (%d tailnet daemon(s) admit port %s)\n", admit, port; exit 1 }
+              if (!NR) print "closed (no tailnet daemons)"
+              else printf "closed (%d shields-up, %d by asserted policy, %d down)\n", up, policy, down }';;
+    *) usage;;
+  esac
+}
+
 cmd_system() {
   system_cli >/dev/null || { printf 'system: no tailscale CLI on PATH\n'; return 1; }
   if json=$(system_status_json); then
@@ -876,6 +954,7 @@ case $cmd in
   run)        cmd_run "$@";;
   up)         cmd_up "$@";;
   status)     cmd_status "$@";;
+  exposure)   cmd_exposure "$@";;
   logs)       need_installed "${1-}"; n=$1; shift; [ $# -gt 0 ] || set -- -n 50; tail "$@" "$(state_dir "$n")/tailscaled.log";;
   system)     cmd_system;;
   peer)       need_installed "${1-}"; [ $# -eq 2 ] || usage; peer_in "$1" "$2"; pr=$?; [ "$pr" -ne 4 ] || pr=0; exit "$pr";;

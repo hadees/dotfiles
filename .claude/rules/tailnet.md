@@ -171,6 +171,21 @@ kernel mount is what makes the rclone daemon exit. `tailnet-doctor` adds
 `rclone:`/`mounts:` lines only when a `tailnet-mount.*` key exists, so
 machines without the overlay stay noise-free.
 
+**What a daemon lets in.** A userspace tailscaled hands tailnet connections
+to loopback, so a loopback-only service is as private as these daemons.
+`tailnet exposure` is the one reader of that: `--tsv` gives a row per daemon
+(name, state, ports), `--port <n>` exits 1 when any daemon admits `<n>` and
+names no tailnet, and no argument prints the table. Three states are closed:
+`shields-up` (`debug prefs` says so), `down` (no socket, or no answer within 2
+seconds) and `policy`; everything else is `open`. `policy` is an assertion a
+person made after measuring from another node of that tailnet, because the
+script cannot see the tailnet's policy:
+`git config --global tailnet-daemon.<name>.incoming policy`, or
+`policy:<port>[,<port>…]` naming the ports the policy leaves open. A change
+of the policy makes it stale, and a stale one reads closed while the port is
+open, so measure again after any policy change. `postbox` and any other
+loopback service read this verb and never `debug prefs` themselves.
+
 Once per machine: `tailnet install <name> && tailnet up <name>` per tailnet
 (browser login as that account; approve the device in its admin console),
 overlays supply the mappings. Tests: `tests/tailnet.bats` (stub
