@@ -235,12 +235,9 @@ call `ListAgents` would spend a model turn and a listing of every session on
 the machine in every leader, and eager `register_agent` a tool call in every
 one of the four or more agents a tab holds.
 
-Hermes joins neither route. It is not a Claude Code session and binds no
-inbox socket, so it cannot be reached natively; it is a postbox client where
-its profile configures the server, so it can send and fetch mail when asked,
-but nothing tells it a name, nothing wakes it, and under `hermes.worktree`
-its directory is a new random one per chat, so it has no stable address. It
-is not part of the roll-call.
+Hermes, agy and Codex are not Claude Code sessions: they bind no inbox
+socket and are not part of the roll-call. Their panes get a name, hear of mail
+and are woken through `bin/postbox-agent` (`.claude/rules/postbox-agent.md`).
 
 **An idle session gets woken, by a courier.** Hooks only run on a session's
 own events, so a session sitting at its prompt would never see mail until
@@ -262,7 +259,46 @@ profile. `--tools` restricts the relay to that one built-in tool;
 `.mode` pick the relay's model and permission mode, which should match the
 one your sessions run in, since a peer message from a different mode is
 held for approval. Measured: the wake lands in the target within seconds
-of the send, as an ordinary peer message.
+of the send, as an ordinary peer message. An agent pane sends through the
+same courier with `POSTBOX_SENDER` naming it (a vocabulary name, used in place
+of the directory's). The recipient names also go, detached, to `postbox-agent
+mailed` (`$POSTBOX_AGENT_CMD`) before the courier looks for `claude` or a live
+session; an agent sender whose recipients do not parse calls it with no names.
+`postbox.courier false` stops that call too.
+
+**`exposure` states the limit of "no token on loopback".** A userspace
+tailscaled hands tailnet connections to loopback, so the port is as private as
+those daemons. `postbox exposure` asks `tailnet exposure --port <port>`
+(`$POSTBOX_TAILNET`), the one reader (`.claude/rules/tailnet.md`), and passes
+its line and exit status on: 0 closed, anything else is not known to be closed.
+With no `tailnet` script it says `closed (no daemons installed by tailnet)`.
+Only the daemons `tailnet` installed are read; another userspace tailscaled is
+not seen. `status` prints that line, and `agents:` when `postbox-agent` is
+installed.
+
+**The verbs an agent pane needs.** `name --key <key>` names any key string by
+the directory rule, pins included; `project` and `url` print what a client
+connects with; `notify` is `tell_operator`. `unread <Name>` prints
+`count<TAB>newest<TAB>senders<TAB>depth`, at most five senders, newest first,
+each a vocabulary name or `?`, never a subject; `newest` is the newest id of
+the counted mail; exit 1 none, 3 no answer.
+`register <Name> <program> [task]` exits 0 (repeating it is safe), 1 with one
+line, 3 daemon not answering. Measured on `am` 0.3.36 against a second daemon
+in a scratch store:
+
+- `am agents register` goes through the daemon at `HTTP_PORT`: the daemon
+  answers `whois` for the agent at once, and a name it refuses comes back as
+  "register_agent via server failed". With no daemon there it writes
+  `STORAGE_ROOT` itself and exits 0, so `register` probes first and passes both
+  variables. **Without `HTTP_PORT` it reaches whatever listens on 8765**,
+  whatever `STORAGE_ROOT` says: a sandbox run of `am` needs both.
+- It prints a registration token and saves it under `STORAGE_ROOT/.identity`.
+  `send_message` and `fetch_inbox` work for that name without it.
+- `check-inbox` exits 0 and prints nothing for an empty inbox and for no daemon
+  alike, so `unread` probes first.
+- `check-inbox --json` gives `id`, `subject`, `from`, `importance` and
+  `created_ts`, no thread id, so `depth` is always `-`. `fetch_inbox` does carry
+  `thread_id`, but it stamps the message read.
 
 **Two facts about the default profile bit on day one.** With
 `CLAUDE_CONFIG_DIR` unset, which is how the wrapper launches `~/.claude`,
@@ -288,7 +324,8 @@ when it does.
 
 Commands: `name [--source] [dir]`, `names [root...]`, `install`, `uninstall
 [--purge]`, `start|stop|restart|status|logs`, `connect|disconnect`, `hook
-<event>`, `guard`, `courier`, `lead [dir]`, `lead-news`, `settings`, `dir`. `postbox-doctor` joins
-`doctor`.
+<event>`, `guard`, `courier`, `lead [dir]`, `lead-news`, `settings`, `dir`,
+`name --key`, `project`, `url`, `unread`, `register`, `notify`, `exposure`.
+`postbox-doctor` joins `doctor`.
 Tests: `tests/postbox.bats` (stub am/curl/minisign/launchctl/claude,
 sandboxed HOME and state, fixture directories only).

@@ -106,6 +106,9 @@ repo (Keychain / the tool's own config dir):
 | gh | `gh auth login` (as each account) | gh's keyring |
 | Claude Code | `claude auth login` under each profile dir (`claude-as <name> auth login`) | macOS Keychain, keyed on the config dir — cannot be copied between profiles |
 | wrangler | `wrangler auth create <profile>` (browser OAuth as that Cloudflare account) | `~/Library/Preferences/.wrangler/config/<profile>.toml` (macOS) / `~/.config/.wrangler/config/` |
+| Codex | `mkdir -p <home> && CODEX_HOME=<home> command codex login` (as each account) | that Codex home (`auth.json`) |
+| agy | sign in once; there is one sign-in per macOS user, not one per account | agy's own store |
+| Agent panes' mail | after `postbox install`: `postbox-agent connect codex --home <home>` (then trust the hooks with `/hooks` in that home), `postbox-agent connect agy`, `postbox-agent connect hermes --profile <name>` (it prints the `mcp_servers` lines to add) | no credential: hooks and MCP entries in each tool's own config |
 | tailnet | `tailnet install <name> && tailnet up <name>` (browser login as that Tailscale account) | `~/.local/state/tailnet/<name>/` — the daemon's node key and its proxy port |
 | tailnet mount | nothing of its own — ssh keys stay in 1Password's agent; optional one-time `/etc/synthetic.conf` entry for a fixed absolute path | overlay supplies `tailnet-mount.<name>.*`; rclone comes from the package lists |
 | git signing | nothing — an on-disk signing key on a mac that has one (see "An on-disk signing key (mac)"), else 1Password's SSH agent holds the key | the key file, else 1Password |
@@ -335,6 +338,57 @@ goes back to ssh through the 1Password agent.
 	browser = <alias>
 ```
 
+### Codex home per account, and the agy gate
+
+```gitconfig
+[codex "home"]
+	<account> = ~/.codex-<name>      # this account's CODEX_HOME: its login, sessions and config
+
+[agy]
+	account = <account>              # the account whose repositories get the agy pane
+```
+
+Both can be overridden for one checkout, with `git config` in that repository:
+
+```gitconfig
+[codex]
+	home = ~/.codex-<name>           # beats codex.home.<account>
+[agy]
+	peer = true                      # beats agy.account: `true` opens the pane, anything else closes it
+```
+
+Where a home applies, `codex` runs with `CODEX_HOME` set to it. It refuses when
+that directory does not exist, and, in a repository with its own `codex.home`,
+when `CODEX_HOME` already names another one; `command codex` bypasses both.
+With neither key, `codex` runs as installed. The Codex pane exists only where
+the mapped home is a directory.
+
+agy has one sign-in per macOS user, so these keys pick no account: they only
+decide where the agy pane exists. With `agy.account` unset, only a repository
+with `agy.peer = true` gets it.
+
+Both panes are part of the Claude Peers definitions, so they need
+`claude-peer install` (with iTerm2 quit). `codex-doctor` and `agy-doctor` show
+what the cwd resolves to; details are in `.claude/rules/codex.md` and `agy.md`.
+
+### Agent panes' mail — `postbox.agent.*`
+
+The Hermes, agy and Codex panes have their own postbox names. These keys are
+optional; each is read from git config in the pane's repository, so a global or
+overlay value applies everywhere and a repository's own stays there.
+
+| Key | Unset means | Effect |
+| --- | --- | --- |
+| `postbox.agent.wake` | wake | `false`: an idle pane is not woken and gets no desktop notice; it still learns of mail at its next turn |
+| `postbox.agent.wake-max` | 6 | wakes per pane in an hour; `0` is no cap |
+| `postbox.agent.wake-max-day` | 24 | wakes per pane in a day; `0` is no cap |
+| `postbox.agent.hermes-inject` | inject | `false`: an idle Hermes pane gets a desktop notice, nothing is injected into it |
+| `postbox.agent.exposed-ok` | not ok | `true`: a pane is told to read mail and woken even while `postbox exposure` reads `open` |
+
+Set `exposed-ok` only where you accept that whatever can reach postbox's port
+can write to the agent under any name. Details are in
+`.claude/rules/postbox-agent.md`.
+
 ### Workspace: terminal tabs to reopen (macOS)
 
 `~/bin/worktabs` opens one iTerm2 window per group with a tab per entry, each
@@ -506,6 +560,22 @@ Names are labels for `~/bin/tailnet`'s per-tailnet daemons ("personal",
 not overlay content. The mapping is only a *preference* — the wrappers still
 try every installed tailnet for a host — so an unmapped account merely loses
 the tie-break when two tailnets share a node name.
+
+`tailnet exposure` (and `postbox exposure`, which asks it) counts a running
+daemon that is not shields-up as reachable from its tailnet, because the script
+cannot see the tailnet's policy. After measuring from another node of that
+tailnet that the policy blocks the port, assert it by hand on that machine:
+
+```bash
+git config --file ~/.config/git/config tailnet-daemon.<name>.incoming policy
+# or policy:<port>[,<port>...], naming the ports the policy leaves open
+```
+
+This is never set by a template, an overlay's included: it is one machine's
+measurement, and it goes stale when the policy changes. It is read from that
+file only (`$XDG_CONFIG_HOME/git/config` when the variable is set), so
+`--global` and a repository's config do not count. Details are in
+`.claude/rules/tailnet.md`.
 
 ### Tailnet mounts — a remote directory as a local path
 
@@ -1085,7 +1155,9 @@ clean tree. A `publicguard preflight` that does all of this is not built.
    `denyguard settings`'s output into its `PreToolUse` array too, so Bash is
    covered the same as Read/Edit;
    `wrangler.profile.<account>` (or a `wrangler.<owner>/<repo>.profile` pin
-   for a one-off repo); `hermes.profile.<account>` if that account has a
+   for a one-off repo); `codex.home.<account>` if that account has its own
+   Codex login, and `agy.account` if agy is signed into that account;
+   `hermes.profile.<account>` if that account has a
    Hermes profile (a repo-level `hermes.profile` pin in one checkout's
    `.git/config` outranks it), and `hermes.worktree = true` if that machine's
    Hermes chats should run in throwaway worktrees instead of the live
@@ -1111,7 +1183,8 @@ clean tree. A `publicguard preflight` that does all of this is not built.
    wrapper resolves it, then `routes` to see the new account's projects take
    their column values and nothing else move.
 4. Once per machine: `gh auth login`, `claude auth login` in its profile,
-   `wrangler auth create <profile>`; on a mac that should commit unattended,
+   `wrangler auth create <profile>`, and `codex login` in its Codex home; on a
+   mac that should commit unattended,
    also the account's on-disk signing key and its registration as a Signing
    Key (see "An on-disk signing key (mac)" under Git identity).
 5. Nothing in the public repo changes.

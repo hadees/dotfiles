@@ -1,0 +1,62 @@
+#!/bin/sh
+# TEST STAND-IN for bin/executable_postbox-agent: `name`, `open`, `close`,
+# `due`, `told`, `text`, `note`, `notice` and `mailed`.
+#
+# Appends its arguments, one line a call, to
+# $BATS_TEST_TMPDIR/stub/postbox-agent.calls and answers from files in that
+# directory:
+#   name.<kind>    the name for a kind, else QuietFox
+#   open.rc        `open` prints nothing and exits with it
+#   due.<Name>     the line `due` prints; without it, and no .rc, exit 1
+#   due.<Name>.rc  the status, read as each form of `due` would give it: 4 is
+#                  exposed (the gated form exits 3), 3 is a decline by a gate
+#                  (`--peek` does not see it and exits 0)
+#   text.<what>    the line for `text <Name> <what>`, else a `stub ...` line
+#   note.<Name>    the line for `note <Name>`, else a `stub ...` line
+#   told.<Name>    written by `told`: `due` then exits 1 until due.<Name> has a
+#                  larger newest id
+#   noticed.<Name> written by `notice`, which exits 1 for an id not above it;
+#                  `due` does not read it
+d=${BATS_TEST_TMPDIR:?}/stub
+{ printf '%s' "$*" | tr '\n' ' '; echo; } >>"$d/postbox-agent.calls"
+
+case ${1:-} in
+  name)
+    if [ -f "$d/name.${2-}" ]; then cat "$d/name.$2"; else echo QuietFox; fi
+    ;;
+  open)
+    [ ! -f "$d/open.rc" ] || exit "$(cat "$d/open.rc")"
+    name=QuietFox
+    [ ! -f "$d/name.${2-}" ] || name=$(cat "$d/name.$2")
+    printf 'name\t%s\nproject\t%s\nlead\tBoldOwl\n' "$name" "$BATS_TEST_TMPDIR/project"
+    ;;
+  due)
+    rc=1
+    [ ! -f "$d/due.${2-}" ] || rc=0
+    [ ! -f "$d/due.${2-}.rc" ] || rc=$(cat "$d/due.$2.rc")
+    [ ! -f "$d/told.${2-}" ] || [ "$(cut -f2 "$d/due.$2")" -gt "$(cat "$d/told.$2")" ] || rc=1
+    if [ "${3-}" = --peek ]; then
+      [ "$rc" != 3 ] || rc=0
+    else
+      [ "$rc" != 4 ] || rc=3
+    fi
+    case $rc in
+      0) cat "$d/due.$2" ;;
+      4) printf '%s\t-\n' "$(cut -f1,2 "$d/due.$2")" ;;
+    esac
+    exit "$rc"
+    ;;
+  text)
+    if [ -f "$d/text.${3-}" ]; then cat "$d/text.$3"; else printf 'stub %s for %s from %s\n' "${3-}" "${2-}" "${4:--}"; fi
+    ;;
+  note)
+    if [ -f "$d/note.${2-}" ]; then cat "$d/note.$2"; else printf 'stub note for %s\n' "${2-}"; fi
+    ;;
+  told) printf '%s\n' "${3-}" >"$d/told.${2-}" ;;
+  notice)
+    [ ! -f "$d/noticed.${2-}" ] || [ "${3-}" -gt "$(cat "$d/noticed.$2")" ] || exit 1
+    printf '%s\n' "${3-}" >"$d/noticed.${2-}"
+    ;;
+  close | mailed) ;;
+  *) echo "postbox-agent stub: not stubbed: ${1-}" >&2; exit 2 ;;
+esac

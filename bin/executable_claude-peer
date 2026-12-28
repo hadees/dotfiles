@@ -12,17 +12,18 @@
 # (<repo>/.claude/worktrees/<slug>), ported from bin/executable_worktabs
 # rather than called.
 #
-# Two more Workgroups, not extra peers on the builtin Claude Code one: peers
-# spawn eagerly when a workgroup is entered, and the builtin is entered on
-# every claude job. `Claude Peers` is Lead, the Ideas pane (slot ideas), the Console and the PRs viewer;
-# the Ideas pane waits (below), so entering it on every claude job costs a
-# blocked shell, not a Claude. `Claude Peers + Hermes` is the same plus a Hermes
-# pane, a twin because a pane cannot remove itself from a workgroup: where no
-# Hermes profile routes the directory the other definition must be the one
-# entered. There is no Diff peer. Which one a tab enters is the claude()
-# wrapper's choice, made before the job starts: it sets the session variable
-# user.claudePeerEnter to "<key>:<nonce>" (`here` prints the key: base, or
-# base/hermes where Hermes routes) and one variable-changed Enter Workgroup
+# Eight Workgroups of our own, not extra peers on the builtin Claude Code one:
+# peers spawn eagerly when a workgroup is entered, and the builtin is entered on
+# every claude job. `Claude Peers` is Lead, the Ideas pane (slot ideas), the
+# Console and the PRs viewer; the Ideas pane waits (below), so entering it on
+# every claude job costs a blocked shell, not a Claude. The other seven add one
+# pane per agent of a set of Hermes, agy and Codex (`Claude Peers + Hermes +
+# Codex`), one definition per set because a pane cannot remove itself from a
+# workgroup: the one entered must name only agents that route there. There is no
+# Diff peer. Which one a tab enters is the claude() wrapper's choice, made
+# before the job starts: it sets the session variable user.claudePeerEnter to
+# "<key>:<nonce>" (`here` prints the base of the key; claude() adds /hermes,
+# /agy and /codex where they route) and one variable-changed Enter Workgroup
 # trigger per workgroup, matching its key, enters it. `default peers` disables
 # the Enter trigger iTerm2's onboarding fires on a `claude` job in every profile
 # and writes those triggers (the Settings window cannot make one: it drops their
@@ -133,6 +134,16 @@
 #                            shell that runs hermes_peer (hermes where a profile
 #                            routes here, else a one-line notice); no
 #                            repository or worktree needed
+#   agy|codex [--wait]       the agy and Codex peers, as hermes: an interactive shell
+#                            that runs agy_peer or codex_peer, which holds the
+#                            account gate (--wait: it asks before each session)
+#   agent-tree <agy|codex> [--fresh] --pid <n> [<dir>]
+#                            print that agent's worktree, <repo>/.claude/worktrees/
+#                            <kind>, made when missing and held for <n> (no claim);
+#                            --fresh moves a clean detached one to origin/HEAD;
+#                            exit 3 while another live pid holds it, 1 outside a
+#                            repository or when git fails. --release --pid <n>
+#                            [<dir>] gives it up (its own holder only), exit 0
 #   agents                   the removed Agents pane: one line and a plain shell,
 #                            for a tab opened on an installed older definition
 #   console                  the Console pane: peer-console's `pane` (the Console
@@ -251,12 +262,12 @@
 #                            per branch, exit 1 on any conflict
 #   workgroup                print the "Claude Peers" Workgroup definition JSON
 #                            (Lead, Ideas, Console, PRs) that install would write
-#   install                  write that and "Claude Peers + Hermes" (the same
-#                            plus a Hermes pane) into iTerm2's preferences;
-#                            iTerm2 must be quit. It builds no overlay pair
-#                            ("Claude Peers + Overlays" and the Hermes twin) and
-#                            removes one an earlier install wrote, with the
-#                            overlays state file
+#   install                  write the eight Workgroups (that one, and one per
+#                            set of Hermes, agy and Codex panes) into iTerm2's
+#                            preferences; iTerm2 must be quit. It builds no
+#                            overlay pair ("Claude Peers + Overlays" and the
+#                            Hermes twin) and removes one an earlier install
+#                            wrote, with the overlays state file
 #   here                     the key claude() sends to choose the workgroup for
 #                            this directory (base; overlays in the public
 #                            chezmoi source once install wrote the overlay
@@ -295,6 +306,9 @@
 #                            still), the pane's wait (0 Return, 1 q, 3 none), or
 #                            its picker (0 fresh, 4 continue, 5 resume, 1 shell,
 #                            6 Esc, 3 no picker here)
+#   art --agent <agy|codex> --pick
+#                            that pane's picker: 0 fresh, 4 continue, 1 shell, 6
+#                            Esc, 3 no picker here
 #   art --screen [--slot <slot>]
 #                            the quiet waiting screen, padded as a pane pads it,
 #                            for this terminal or CLAUDE_PEER_SIZE
@@ -486,15 +500,12 @@ slot_checkout() {
   return $rc
 }
 
-slot_pick() {
+# repo name -> the worktree <repo>/.claude/worktrees/<name>, made (detached) when it is
+# not registered; sets wt and act (created|reused). A slot's and an agent pane's.
+slot_tree() {
   wt=$1/.claude/worktrees/$2
   if git -C "$1" worktree list --porcelain | grep -qx "worktree $wt"; then
     [ -d "$wt" ] || die "$2: $wt is registered but missing; git worktree prune (from $1), then start it again"
-    if claim_live "$wt"; then
-      cf=$(claim_file "$wt")
-      warn "$2: in use by the peers of $(sed -n 2p "$cf") (pid $(sed -n 1p "$cf"))"
-      return 3
-    fi
     act=reused
   elif [ -e "$wt" ]; then
     die "$2: $wt exists but is not a git worktree"
@@ -505,9 +516,29 @@ slot_pick() {
     git_immune -C "$1" worktree add -q --detach "$wt" "$base" || die "$2: git worktree add failed"
     act=created
   fi
+}
+
+slot_pick() {
+  slot_tree "$1" "$2"
+  if claim_live "$wt"; then
+    cf=$(claim_file "$wt")
+    warn "$2: in use by the peers of $(sed -n 2p "$cf") (pid $(sed -n 1p "$cf"))"
+    return 3
+  fi
   write_base "$1" "$wt" "$act"
   write_claim "$wt" "$3"
   printf '%s\t%s\t%s\n' "$2" "$wt" "$act"
+}
+
+# A clean detached tree starts from where the remote's head is now, not from where it
+# was when the tree was made; no fetch, and anything else is left as it is
+# (not when its commits are on no branch of the remote's: the move would hide them).
+tree_fresh() { # worktree
+  if ! git -C "$1" symbolic-ref -q HEAD >/dev/null 2>&1 \
+     && [ -z "$(git -C "$1" status --porcelain 2>/dev/null)" ] \
+     && git -C "$1" merge-base --is-ancestor HEAD origin/HEAD >/dev/null 2>&1; then
+    git_immune -C "$1" checkout -q --detach origin/HEAD 2>/dev/null || true
+  fi
 }
 
 # wt name [claude args...]: the only place a session starts. A child, not an
@@ -538,8 +569,9 @@ POOL_DEFAULT='alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu
 # LC_ALL=C: in a UTF-8 locale [a-z] also matches capitals. `next` is the word
 # `start` uses for "whatever the pane would take", so it is not a slot.
 # next is `start`'s word for "whatever the pane would take"; lead is Lead's
-# name; claude and hermes are kept free for an agent segment in names later.
-slot_ok() { case $1 in next|lead|claude|hermes) return 1;; esac; printf '%s\n' "$1" | LC_ALL=C grep -Eq '^[a-z][a-z0-9_-]*$'; }
+# name; claude and hermes are kept free for an agent segment in names later; agy and
+# codex name the agent panes' own worktrees (agent-tree).
+slot_ok() { case $1 in next|lead|claude|hermes|agy|codex) return 1;; esac; printf '%s\n' "$1" | LC_ALL=C grep -Eq '^[a-z][a-z0-9_-]*$'; }
 # The one place a session name is composed: <repo>-<slot>. Needs rname.
 session_name() { printf '%s-%s\n' "$rname" "$1"; }
 # repo slot -> the slot's worktree. Everything that looks for a slot's claim asks here.
@@ -1034,14 +1066,7 @@ pane_go() {
   pg_l=$(label_of "$pg_taken") pg_sf=$(stop_file "$pg_wt")
   pg_h0= pg_b0=
   if [ -n "$pg_ideas" ]; then
-    # a clean detached slot starts from where the remote's head is now, not from where it
-    # was when the slot was made; no fetch, and anything else is left as it is
-    # (not when its commits are on no branch of the remote's: the move would hide them)
-    if [ "$pg_mode" = fresh ] && ! git -C "$pg_wt" symbolic-ref -q HEAD >/dev/null 2>&1 \
-       && [ -z "$(git -C "$pg_wt" status --porcelain 2>/dev/null)" ] \
-       && git -C "$pg_wt" merge-base --is-ancestor HEAD origin/HEAD >/dev/null 2>&1; then
-      git -C "$pg_wt" checkout -q --detach origin/HEAD >/dev/null 2>&1 || true
-    fi
+    [ "$pg_mode" != fresh ] || tree_fresh "$pg_wt"
     pg_h0=$(git -C "$pg_wt" rev-parse HEAD 2>/dev/null)
     pg_b0=$(git -C "$pg_wt" symbolic-ref -q --short HEAD 2>/dev/null)
     [ -z "$pg_over" ] || ( cd -- "$repo" && log_add "$(label_of "$pg_taken")" note "pane over cap: $pg_over" ) 2>/dev/null
@@ -1559,6 +1584,45 @@ herm_pick() {
     @fresh) return 0;;
     @continue) return 4;;
     @resume) return 5;;
+    *) return 1;;
+  esac
+}
+
+# The agy and Codex panes' picker: the Hermes one with no figure and three rows, in fzf's
+# own colours. 0 fresh, 4 continue, 1 shell, 6 Esc. 3, silent: as herm_pick's.
+agent_pick() { # agy|codex
+  [ -t 0 ] && [ -t 1 ] || return 3
+  case $(git config --get claude-peer.picker 2>/dev/null) in list|off) return 3;; esac
+  command -v fzf >/dev/null 2>&1 && fzf_ok || return 3
+  gp_label=$1
+  [ "$1" != codex ] || gp_label=Codex
+  gp_repo=$(repo_root_q) || gp_repo=$(pwd -P)
+  # shellcheck disable=SC2046
+  set -- $(stty size 2>/dev/null)
+  [ $# -ge 2 ] || return 3
+  gp_l=0 gp_rt=0
+  if [ "$2" -ge 80 ]; then gp_l=$((($2 - 58) / 2)); gp_rt=$(($2 - 58 - gp_l)); fi
+  gp_cols=$(fzf_colors)
+  # shellcheck disable=SC2086
+  gp_pick=$(printf '%s\n' \
+      "@fresh	fresh     A new session" \
+      "@continue	continue  Pick up the last conversation" \
+      "@shell	shell     Drop to a shell" |
+    ( unset FZF_DEFAULT_OPTS FZF_DEFAULT_OPTS_FILE
+      exec fzf $gp_cols --color=header:-1 \
+        --no-multi --no-sort --no-mouse --layout=reverse --header-first \
+        --height=6 --info=hidden --no-separator \
+        --margin="0,$gp_rt,0,$gp_l" --pointer='▸' --gutter=' ' \
+        --delimiter='\t' --with-nth=2 --prompt="$gp_label ▸ " \
+        --header="$(printf '%s · %s\n\033[2m%s\033[0m' "$gp_label" "$(rname_of "$gp_repo")" '↵ start · esc hide')" ))
+  case $? in
+    0) ;;
+    1|130) return 6;;
+    *) return 3;;
+  esac
+  case ${gp_pick%%	*} in
+    @fresh) return 0;;
+    @continue) return 4;;
     *) return 1;;
   esac
 }
@@ -2292,7 +2356,10 @@ cmd_run() {
     name=$(session_name "$slot")
   else
     valid_branch "$b"
-    [ "$(slug_of "$b")" != lead ] || die "'$b' is not a branch a peer can run on: lead is Lead's name"
+    case $(slug_of "$b") in
+      lead) die "'$b' is not a branch a peer can run on: lead is Lead's name";;
+      agy|codex) die "'$b' is not a branch a peer can run on: $b is an agent pane's worktree";;
+    esac
     out=$(worktree_checkout "$repo" "$b") || exit 1
     name=$(session_name "$(slug_of "$b")")
   fi
@@ -2350,6 +2417,7 @@ cmd_hermes() {
     [ "$1" = -- ] || usage
     shift
   fi
+  CLAUDE_PEER_AGENT=hermes; export CLAUDE_PEER_AGENT
   if [ "$hw" = 1 ] && [ "$(git config --get claude-peer.start 2>/dev/null)" != auto ]; then
     CLAUDE_PEER_HERMES_WAIT=1; export CLAUDE_PEER_HERMES_WAIT
   else
@@ -2357,6 +2425,77 @@ cmd_hermes() {
   fi
   HERMES_SH='if typeset -f hermes_peer >/dev/null 2>&1; then hermes_peer "$@"; else echo "claude-peer: hermes_peer is not defined in this shell; plain shell (chezmoi apply)"; fi; exec "${SHELL:-/bin/sh}" -i'
   exec "${SHELL:-/bin/sh}" -i -c "$HERMES_SH" claude-peer "$@"
+}
+
+# <agy|codex> [--wait]: as cmd_hermes. The shell function (agy_peer, codex_peer) holds
+# the account gate and, with CLAUDE_PEER_AGENT_WAIT=1, the waiting.
+cmd_agent_pane() {
+  ap_k=$1; shift
+  ap_w=0
+  if [ "${1-}" = --wait ]; then ap_w=1; shift; fi
+  [ $# -eq 0 ] || usage
+  CLAUDE_PEER_AGENT=$ap_k; export CLAUDE_PEER_AGENT
+  if [ "$ap_w" = 1 ] && [ "$(git config --get claude-peer.start 2>/dev/null)" != auto ]; then
+    CLAUDE_PEER_AGENT_WAIT=1; export CLAUDE_PEER_AGENT_WAIT
+  else
+    settle
+  fi
+  AGENT_SH="if typeset -f ${ap_k}_peer >/dev/null 2>&1; then ${ap_k}_peer \"\$@\"; else echo \"claude-peer: ${ap_k}_peer is not defined in this shell; plain shell (chezmoi apply)\"; fi; exec \"\${SHELL:-/bin/sh}\" -i"
+  exec "${SHELL:-/bin/sh}" -i -c "$AGENT_SH" claude-peer
+}
+
+# <agy|codex> [--fresh] --pid <n> [<dir>] -> the agent pane's worktree, <main
+# checkout>/.claude/worktrees/<kind>, made or reused as a slot's is and held in <git
+# common dir>/claude-peer.agent/<kind> (line 1 the pid, line 2 the caller's directory).
+# No claim and no CLAUDE_PEER_WORKTREE: a claim would put a peer that never registers as
+# a Claude in Lead's roll-call. --release --pid <n> gives up its own holder only.
+cmd_agent_tree() {
+  case ${1-} in agy|codex) at_k=$1; shift;; *) usage;; esac
+  at_fresh= at_rel= at_pid=
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --fresh) at_fresh=1;;
+      --release) at_rel=1;;
+      --pid) [ $# -ge 2 ] || usage; at_pid=$2; shift;;
+      -*) usage;;
+      *) break;;
+    esac
+    shift
+  done
+  [ $# -le 1 ] || usage
+  case $at_pid in ''|*[!0-9]*) usage;; esac
+  if [ -n "$at_rel" ]; then
+    [ -z "${1-}" ] || cd -- "$1" 2>/dev/null || exit 0
+    repo=$(repo_root_q) || exit 0
+    at_f=$repo/.git/claude-peer.agent/$at_k
+    [ "$(sed -n 1p "$at_f" 2>/dev/null)" != "$at_pid" ] || rm -f "$at_f"
+    exit 0
+  fi
+  [ -z "${1-}" ] || cd -- "$1" 2>/dev/null || die "cannot enter $1"
+  repo=$(repo_root) || exit 1
+  peer_lock "$repo"
+  ( agent_take "$repo" "$at_k" "$at_pid" "$at_fresh" )
+  at_rc=$?
+  peer_unlock "$repo"
+  return $at_rc
+}
+
+# repo kind pid fresh, under the repo lock
+agent_take() {
+  at_f=$1/.git/claude-peer.agent/$2
+  at_h=$(sed -n 1p "$at_f" 2>/dev/null)
+  case $at_h in
+    ''|*[!0-9]*|"$3") ;;
+    *) if kill -0 "$at_h" 2>/dev/null; then warn "$2 is already open for $1 (pid $at_h)"; return 3; fi;;
+  esac
+  wt=$(slot_wt "$1" "$2")
+  # a failure is one stderr line, git's own words in it
+  at_err=$({ slot_tree "$1" "$2" && write_base "$1" "$wt" "$act"; } 2>&1) ||
+    { printf '%s\n' "$at_err" | paste -s -d ' ' - >&2; return 1; }
+  [ -z "$at_err" ] || printf '%s\n' "$at_err" >&2
+  [ -z "$4" ] || tree_fresh "$wt"
+  mkdir -p "${at_f%/*}" && printf '%s\n%s\n' "$3" "$(pwd -P)" >"$at_f" || die "$2: cannot write $at_f"
+  printf '%s\n' "$wt"
 }
 
 # [--leader <dir>] [<dir>] -> worktree<TAB>pid<TAB>leader<TAB>label per live claim in the
@@ -4201,7 +4340,7 @@ prefs_store() {
   skind=folder; spath=${f%/}/com.googlecode.iterm2.plist
 }
 
-# peer_py <workgroup|install|status|default> <folder|domain> <plist path> [peers|builtin [overlay labels]]
+# peer_py <workgroup|keys|install|status|default> <folder|domain> <plist path> [peers|builtin [overlay labels]]
 # (the 5th of install is the overlay panes' bar labels, TAB separated, from overlay_labels;
 # install is given no overlay name. status: the 4th is the enter state, then the overlay
 # names now, the state file's first line, and the labels now)
@@ -4209,7 +4348,7 @@ prefs_store() {
 # NSData holding a JSON array), defaults for the domain.
 peer_py() {
   python3 -I - "$@" <<'PYEOF'
-import copy, json, os, plistlib, socket, stat, subprocess, sys, time
+import copy, itertools, json, os, plistlib, socket, stat, subprocess, sys, time
 
 GROUP, NAME, HGROUP, BUILTIN = "claudePeer.workgroup", "Claude Peers", "claudePeer.h", "builtin.claudeCode"
 mode, kind, path = sys.argv[1:4]
@@ -4270,10 +4409,37 @@ def with_hermes(group):
                                     parent=gid + ".main"))
     return twin
 
+# The agent panes a definition can add, in bar order: (kind, id letter, bar label).
+AGENTS = (("hermes", "h", "Hermes"), ("agy", "a", "agy"), ("codex", "c", "Codex"))
+
+def agent_sets():
+    """Every set of agent kinds, each in bar order, the empty one first."""
+    return [s for n in range(len(AGENTS) + 1) for s in itertools.combinations([a[0] for a in AGENTS], n)]
+
+def agents_id(kinds):
+    return "claudePeer." + "".join(letter for k, letter, _ in AGENTS if k in kinds) if kinds else GROUP
+
+def with_agents(group, kinds):
+    """The definition with one pane per agent kind, in bar order: id
+    claudePeer.<letters>, name "<name> + <label>" each, every session id moved
+    under the new id. For Hermes alone it equals with_hermes."""
+    gid = agents_id(kinds)
+    picked = [(k, label) for k, _, label in AGENTS if k in kinds]
+    old = next(s for s in group["sessions"] if s["kind"] == {"kind": "root"})["uniqueIdentifier"][:-len(".main")]
+    out = copy.deepcopy(group)
+    out.update(uniqueIdentifier=gid, name=" + ".join([group["name"]] + [label for _, label in picked]))
+    for s in out["sessions"]:
+        s["uniqueIdentifier"] = gid + s["uniqueIdentifier"][len(old):]
+        if "parentID" in s:
+            s["parentID"] = gid + s["parentID"][len(old):]
+    out["sessions"] += [session(gid + "." + k, label, "peer", "claude-peer %s --wait" % k, parent=gid + ".main")
+                        for k, label in picked]
+    return out
+
 def build():
-    """[Claude Peers, Claude Peers + Hermes]"""
+    """[Claude Peers, Claude Peers + Hermes, then one per other set of agent kinds]"""
     base = {"uniqueIdentifier": GROUP, "name": NAME, "sessions": build_base("claudePeer")}
-    return [base, with_hermes(base)]
+    return [base, with_hermes(base)] + [with_agents(base, k) for k in agent_sets()[2:]]
 
 OGROUP, OHGROUP = "claudePeer.v.overlays", "claudePeer.v.overlays.h"
 
@@ -4297,7 +4463,7 @@ def build_overlays(labels):
     Hermes keeps its place, so the second is built from the Hermes twin."""
     if not labels:
         return []
-    base, hermes_twin = build()
+    base, hermes_twin = build()[:2]
     return [with_overlays(base, OGROUP, "Claude Peers + Overlays", labels),
             with_overlays(hermes_twin, OHGROUP, "Claude Peers + Hermes + Overlays", labels)]
 
@@ -4311,14 +4477,10 @@ VAR_ENTER = 115  # iTermTriggerMatchTypeEventVariableChanged
 def key_of(gid):
     """The key the wrapper sends to enter a workgroup (claude() sets the variable
     to <key>:<nonce>); None for an id that is not one of ours."""
-    if gid == GROUP:
-        return "base"
-    if gid == HGROUP:
-        return "base/hermes"
     if gid.startswith("claudePeer.v."):
         name = gid[len("claudePeer.v."):]
         return name[:-2] + "/hermes" if name.endswith(".h") else name
-    return None
+    return next(("/".join(("base",) + k) for k in agent_sets() if agents_id(k) == gid), None)
 
 def is_var(t):
     return t.get("action") == ENTER and (t.get("eventParams") or {}).get("variableName") == VAR
@@ -4433,6 +4595,18 @@ if mode == "status":
             else:
                 print("%s: installed, out of date (%d sessions: %s); this version defines %d (%s) — claude-peer install (with iTerm2 quit)"
                       % (label, len(names), ", ".join(names), len(wnames), ", ".join(wnames)))
+        # the other agent sets, counted together
+        wants = build()[2:]
+        pairs = [(w, next((g for g in groups if g.get("uniqueIdentifier") == w["uniqueIdentifier"]), None)) for w in wants]
+        have_n = sum(1 for _, g in pairs if g)
+        old_n = sum(1 for w, g in pairs if g and shape(g) != shape(w))
+        if not have_n:
+            print("agents: not installed — claude-peer install (with iTerm2 quit)")
+        elif have_n == len(wants) and not old_n:
+            print("agents: installed (%d definitions)" % have_n)
+        else:
+            print("agents: %d of %d installed%s — claude-peer install (with iTerm2 quit)"
+                  % (have_n, len(wants), ", %d out of date" % old_n if old_n else ""))
         # overlays: said only when this machine, the store or the state file has any
         ovs = sys.argv[5].split() if len(sys.argv) > 5 else []
         ofile = sys.argv[6].split() if len(sys.argv) > 6 else []
@@ -4498,6 +4672,8 @@ if mode == "status":
         print("default: the triggers say peers but the enter file is missing, so claude() sends no key and nothing enters — claude-peer default peers")
 elif mode == "workgroup":
     print(json.dumps(build()[0], indent=2, sort_keys=True))
+elif mode == "keys":
+    print("\n".join(key_of(g["uniqueIdentifier"]) for g in build()))
 elif mode == "install":
     try:
         pl, was_binary = load(kind, path)
@@ -4629,6 +4805,9 @@ PYEOF
 # without it the wrapper stays silent, so a stale trigger enters nothing.
 enter_file() { printf '%s/claude-peer/enter\n' "${XDG_STATE_HOME:-$HOME/.local/state}"; }
 enter_state() { [ -r "$(enter_file)" ] && sed -n 1p "$(enter_file)"; return 0; }
+# The keys of the definitions `install` wrote, one per line: claude() sends a key
+# naming agy or codex only when it is listed here.
+keys_file() { printf '%s/claude-peer/keys\n' "${XDG_STATE_HOME:-$HOME/.local/state}"; }
 
 # The key the wrapper sends for this directory: the workgroup to enter.
 # `overlays` only inside the public chezmoi source, only when install has written
@@ -4656,6 +4835,8 @@ cmd_install() {
   prefs_store
   ovs=  # no overlay pair is built any more: the none-configured path removes a stale pair and the state file
   r=$(peer_py install "$skind" "$spath" "$(enter_state)" "$(overlay_labels "$ovs")") || exit 1
+  kf=$(keys_file)  # after the store: a key listed before its trigger exists enters nothing
+  mkdir -p "${kf%/*}" && peer_py keys domain "" >"$kf" || die "cannot write $kf"
   # after peer_py succeeded: `here` answers overlays only for a definition that is there
   ovf=$(overlays_file)
   if [ -n "$ovs" ]; then
@@ -4929,10 +5110,11 @@ cmd_context() {
 # [--slot <slot>] [--frame <name>] [--z all|near|near-mid|none] [--truecolor|--256]
 # | --screen [--slot <slot>]: the operator's preview of the sleeper, and the tests' handle.
 cmd_art() {
-  slot= ar_f=asleep ar_z=all ar_m= ar_s= ar_h= ar_at=0 ar_w= ar_p=
+  slot= ar_f=asleep ar_z=all ar_m= ar_s= ar_h= ar_at=0 ar_w= ar_p= ar_a=
   while [ $# -gt 0 ]; do
     case $1 in
       --hermes) ar_h=1;;
+      --agent) [ $# -ge 2 ] || usage; case $2 in agy|codex) ar_a=$2;; *) usage;; esac; shift;;
       --at) [ $# -ge 2 ] || usage; case $2 in ''|*[!0-9]*) usage;; esac; ar_at=$2; shift;;
       --wait) ar_w=1;;
       --pick) ar_p=1;;
@@ -4946,6 +5128,10 @@ cmd_art() {
     esac
     shift
   done
+  if [ -n "$ar_a" ]; then
+    [ -n "$ar_p" ] || usage
+    agent_pick "$ar_a"; return
+  fi
   if [ -n "$ar_h" ]; then
     [ -z "$ar_w" ] || { herm_wait; return; }
     [ -z "$ar_p" ] || { herm_pick; return; }
@@ -5270,6 +5456,8 @@ cmd=$1; shift
 case $cmd in
   run) cmd_run "$@";;
   hermes) cmd_hermes "$@";;
+  agy|codex) cmd_agent_pane "$cmd" "$@";;
+  agent-tree) cmd_agent_tree "$@";;
   agents) cmd_agents "$@";;
   console) cmd_console "$@";;
   prs) cmd_prs "$@";;

@@ -104,6 +104,11 @@ case " $* " in
     else
       cat "$TS_FIXTURES/system.json"
     fi;;
+  *" debug prefs "*)
+    d=${sock%/tailscaled.sock}; name=${d##*/}
+    [ -f "$TS_FIXTURES/$name.hang" ] && exec sleep 10
+    [ -f "$TS_FIXTURES/$name.prefs" ] || { echo "failed to connect to local tailscaled" >&2; exit 1; }
+    cat "$TS_FIXTURES/$name.prefs";;
   *" switch --list "*) printf 'ID    Tailnet          Account\n0001  personal-net     someone@example.com*\n0002  work-net         someone@example.org\n';;
   *" nc "*) echo "NC: $*";;
   *" up "*)
@@ -950,6 +955,155 @@ known_lan() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"system: Running, tailnet personal-net.ts.net"* ]]
   [[ "$output" == *"personal-net     someone@example.com*"* ]]
+}
+
+# --- script: exposure ------------------------------------------------------
+
+prefs() { # name ShieldsUp-value
+  printf '{\n\t"RouteAll": true,\n\t"ShieldsUp": %s,\n\t"WantRunning": true\n}\n' "$2" > "$TS_FIXTURES/$1.prefs"
+}
+assert_incoming() { # name value
+  mkdir -p "$HOME/.config/git"
+  git config --file "$HOME/.config/git/config" "tailnet-daemon.$1.incoming" "$2"
+}
+
+@test "tailnet exposure --tsv: shields-up, open, and policy only with shields down" {
+  prefs personal true
+  prefs work false
+  assert_incoming personal policy:22   # shields-up outranks the assertion
+  run "$TAILNET_BIN" exposure --tsv
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'personal\tshields-up\t-\nwork\topen\t*')" ]
+  assert_incoming work policy
+  run "$TAILNET_BIN" exposure --tsv
+  [ "$output" = "$(printf 'personal\tshields-up\t-\nwork\tpolicy\t-')" ]
+  assert_incoming work policy:22,47602
+  run "$TAILNET_BIN" exposure --tsv
+  [ "$output" = "$(printf 'personal\tshields-up\t-\nwork\tpolicy\t22,47602')" ]
+}
+
+# tsv_is <rows> [<stderr>]: the two streams of `exposure --tsv`, each exactly.
+tsv_is() {
+  "$TAILNET_BIN" exposure --tsv > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" || return 1
+  [ "$(cat "$BATS_TEST_TMPDIR/out")" = "$1" ] && [ "$(cat "$BATS_TEST_TMPDIR/err")" = "${2-}" ] && return 0
+  cat "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/err"
+  return 1
+}
+
+@test "tailnet exposure: a daemon that hangs or has no socket is down, which is closed" {
+  : > "$TS_FIXTURES/work.hang"
+  rm "$STATE/personal/tailscaled.sock"
+  : > "$TS_LOG"
+  SECONDS=0
+  tsv_is "$(printf 'personal\tdown\t-\nwork\tdown\t-')"
+  [ "$SECONDS" -lt 8 ]
+  ! grep -q "personal/tailscaled.sock" "$TS_LOG" || false
+  run "$TAILNET_BIN" exposure --port 8765
+  [ "$status" -eq 0 ]
+  [ "$output" = "closed (0 shields-up, 0 by asserted policy, 2 down)" ]
+}
+
+@test "tailnet exposure: a failing or unreadable debug prefs is open, even with policy asserted" {
+  # personal: no prefs fixture, so the stub CLI fails. work: no ShieldsUp line.
+  echo '{}' > "$TS_FIXTURES/work.prefs"
+  assert_incoming personal policy
+  assert_incoming work policy
+  tsv_is "$(printf 'personal\topen\t*\nwork\topen\t*')" \
+    "$(printf 'tailnet: personal: debug prefs failed, read as open\ntailnet: work: no ShieldsUp in debug prefs, read as open')"
+  run "$TAILNET_BIN" exposure --port 8765
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"open (2 tailnet daemon(s) admit port 8765)"* ]]
+  [[ "$output" != *personal* && "$output" != *work* ]]
+}
+
+@test "tailnet exposure: a socket with no usable CLI is open" {
+  # A tailscaled with no sibling, and the only tailscale a shim for the app:
+  # cli refuses both, so no real CLI is reachable from here.
+  mkdir "$BATS_TEST_TMPDIR/lonely"
+  mv "$BIN/tailscaled" "$BATS_TEST_TMPDIR/lonely/"
+  printf '#!/bin/sh\n# exec /Applications/Tailscale.app/Contents/MacOS/Tailscale\nexit 1\n' > "$BIN/tailscale"
+  PATH="$BATS_TEST_TMPDIR/lonely:$PATH"
+  tsv_is "$(printf 'personal\topen\t*\nwork\topen\t*')" \
+    "$(printf 'tailnet: personal: no usable tailscale CLI, read as open\ntailnet: work: no usable tailscale CLI, read as open')"
+}
+
+@test "tailnet exposure: the assertion comes from ~/.config/git/config only, not ~/.gitconfig or a repo's" {
+  prefs personal true
+  prefs work false
+  local repo
+  repo=$(make_repo https://github.com/octo-work-org/repo.git)
+  cd "$repo"
+  git config tailnet-daemon.work.incoming policy
+  unset GIT_CONFIG_GLOBAL   # so ~/.gitconfig is git's global file, as on a real machine
+  git config --file "$HOME/.gitconfig" tailnet-daemon.work.incoming policy
+  [ "$(git config --global --get tailnet-daemon.work.incoming)" = policy ]
+  tsv_is "$(printf 'personal\tshields-up\t-\nwork\topen\t*')"
+  assert_incoming work policy
+  tsv_is "$(printf 'personal\tshields-up\t-\nwork\tpolicy\t-')"
+  # XDG_CONFIG_HOME moves the file.
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
+  tsv_is "$(printf 'personal\tshields-up\t-\nwork\topen\t*')"
+  mkdir -p "$XDG_CONFIG_HOME/git"
+  git config --file "$XDG_CONFIG_HOME/git/config" tailnet-daemon.work.incoming policy
+  tsv_is "$(printf 'personal\tshields-up\t-\nwork\tpolicy\t-')"
+}
+
+@test "tailnet exposure --port: shields down and nothing asserted admits it, and names no tailnet" {
+  prefs personal true
+  prefs work false
+  run "$TAILNET_BIN" exposure --port 8765
+  [ "$status" -eq 1 ]
+  [ "$output" = "open (1 tailnet daemon(s) admit port 8765)" ]
+}
+
+@test "tailnet exposure --port: policy:<ports> closes the others and admits the listed ones" {
+  prefs personal true
+  prefs work false
+  assert_incoming work policy:47602
+  run "$TAILNET_BIN" exposure --port 8765
+  [ "$status" -eq 0 ]
+  [ "$output" = "closed (1 shields-up, 1 by asserted policy, 0 down)" ]
+  run "$TAILNET_BIN" exposure --port 47602
+  [ "$status" -eq 1 ]
+  [ "$output" = "open (1 tailnet daemon(s) admit port 47602)" ]
+}
+
+@test "tailnet exposure: an assertion in any other form reads open, with one stderr line" {
+  prefs personal true
+  prefs work false
+  local v
+  for v in '' yes Policy policy: policy:ssh policy:22, policy:,22 policy:22,,23 policy:047602 'policy:22 23'; do
+    assert_incoming work "$v"
+    "$TAILNET_BIN" exposure --tsv > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err"
+    [ "$(cat "$BATS_TEST_TMPDIR/out")" = "$(printf 'personal\tshields-up\t-\nwork\topen\t*')" ] || { echo "value: $v"; false; }
+    [ "$(cat "$BATS_TEST_TMPDIR/err")" = "tailnet: work: its incoming assertion is not policy or policy:<port>[,<port>...], read as open" ] || { echo "value: $v"; false; }
+  done
+  run "$TAILNET_BIN" exposure --port 8765
+  [ "$status" -eq 1 ]
+  [[ "$output" != *work* ]]
+}
+
+@test "tailnet exposure: the table, no daemons, and bad usage" {
+  prefs personal true
+  prefs work false
+  run "$TAILNET_BIN" exposure
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "personal  shields-up  -" ]
+  [ "${lines[1]}" = "work      open        *" ]
+  local args
+  for args in --port '--port x' '--port 08765' '--tsv extra' --nope; do
+    run "$TAILNET_BIN" exposure $args
+    [ "$status" -eq 2 ] || { echo "args: $args"; false; }
+  done
+  rm -r "$STATE/personal" "$STATE/work"
+  run "$TAILNET_BIN" exposure --port 8765
+  [ "$status" -eq 0 ]
+  [ "$output" = "closed (no daemons installed by tailnet)" ]
+  run "$TAILNET_BIN" exposure --tsv
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run "$TAILNET_BIN" exposure
+  [ "$output" = "tailnet: nothing installed (tailnet install <name>)" ]
 }
 
 @test "tailnet nc: execs the daemon CLI's nc on that socket" {

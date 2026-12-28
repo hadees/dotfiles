@@ -150,7 +150,12 @@ second-session question is passed, and only on a launch that question applies
 to, `claude()` writes an OSC 1337 `SetUserVar=claudePeerEnter=<base64 of
 "<key>:<nonce>">` escape to the terminal; the key comes from `claude_peer_key`
 (`claude-peer here`, plus `/hermes` where `hermes_profile` routes the
-directory). Nothing is sent without `$ITERM_SESSION_ID`, inside a peer
+directory, then `/agy` where `agy_routed` says so and `/codex` where
+`codex_home` names a directory that exists). `/agy` and `/codex` are sent only
+when `claude-peer install` has written that exact key to
+`$XDG_STATE_HOME/claude-peer/keys`: a key no trigger matches opens a tab with no
+panes, so otherwise today's key goes. Nothing is sent without
+`$ITERM_SESSION_ID`, inside a peer
 (`$CLAUDE_PEER_WORKTREE`), or without the state file `claude-peer default peers`
 writes. `claude-doctor`'s `workgroup:` line shows the key or why there is none.
 The mechanism is in `claude-peer.md`. The launch also writes a record of the entry, which a restored pane checks (`claude-peer-restore.md`). On a launch that sent the key, the tab

@@ -171,6 +171,30 @@ kernel mount is what makes the rclone daemon exit. `tailnet-doctor` adds
 `rclone:`/`mounts:` lines only when a `tailnet-mount.*` key exists, so
 machines without the overlay stay noise-free.
 
+**What a daemon lets in.** A userspace tailscaled hands tailnet connections
+to loopback, so a loopback-only service is as private as these daemons.
+`tailnet exposure` is the one reader of that: `--tsv` gives a row per daemon
+(name, state, ports), `--port <n>` exits 1 when any daemon admits `<n>` and
+names no tailnet, and no argument prints the table. Three states are closed:
+`shields-up` (`debug prefs` says so), `down` (no socket, or no answer within 2
+seconds) and `policy`; everything else is `open`. What cannot be known is
+`open` too (no usable CLI, a failing `debug prefs`, output without a
+`ShieldsUp` line, an assertion that does not parse), with one stderr line
+giving the daemon (`--port` leaves the name out) and the reason. `policy` is
+an assertion a person made after measuring from another node of that tailnet,
+because the script cannot see the tailnet's policy:
+`git config --file ~/.config/git/config tailnet-daemon.<name>.incoming policy`,
+or `policy:<port>[,<port>…]` naming the ports the policy leaves open. It is read
+from that one file (`$XDG_CONFIG_HOME/git/config` when the variable is set):
+chezmoi does not manage it, so an apply cannot drop the assertion, and a
+repository's own config cannot reach it. `--global` is wrong for both writing
+and reading: it writes `~/.gitconfig`, which chezmoi deploys, and while that
+file exists its reads skip this one. A change of the policy makes the assertion
+stale, and a stale one reads closed while the port is open, so measure again
+after any policy change.
+`postbox` and any other loopback service read this verb and never
+`debug prefs` themselves.
+
 Once per machine: `tailnet install <name> && tailnet up <name>` per tailnet
 (browser login as that account; approve the device in its admin console),
 overlays supply the mappings. Tests: `tests/tailnet.bats` (stub

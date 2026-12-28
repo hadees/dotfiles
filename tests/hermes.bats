@@ -35,6 +35,7 @@ case " $* " in
 esac
 touch "$BATS_TEST_TMPDIR/hermes-invoked"
 printf '%s' "${HERMES_ENVIRONMENT_HINT-}" > "$BATS_TEST_TMPDIR/hermes-hint"
+printf '%s' "${CLAUDE_PEER_AGENT-}" > "$BATS_TEST_TMPDIR/hermes-peer-agent"
 echo "ARGS=$*"
 STUB
   # Stub ollama: log the invocation (with OLLAMA_HOST) and bring the fake
@@ -545,6 +546,16 @@ PEER_NONE="claude-peer: no Hermes profile for this account; plain shell (hermes-
   [ "$status" -eq 0 ]
   [ "$output" = "ARGS=-p hardened -z task" ]
   [[ "$(cat "$BATS_TEST_TMPDIR/hermes-hint")" == 'You are the Hermes peer'* ]]
+}
+
+@test "hermes_peer: a one-shot does not pass the pane's agent mark on" {
+  repo=$(make_repo hardened)
+  make_profile hardened openrouter 'https://example.invalid/api/v1'
+  CLAUDE_PEER_AGENT=hermes hermes_peer_in "$repo" chat
+  [ "$(cat "$BATS_TEST_TMPDIR/hermes-peer-agent")" = hermes ]
+  CLAUDE_PEER_AGENT=hermes hermes_peer_in "$repo" '-z task; print -r -- "after=$CLAUDE_PEER_AGENT"'
+  [ -z "$(cat "$BATS_TEST_TMPDIR/hermes-peer-agent")" ]
+  [ "${lines[1]}" = after=hermes ]
 }
 
 @test "hermes_peer: from a linked worktree the note names the checkout Lead stands in" {

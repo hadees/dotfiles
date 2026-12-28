@@ -28,7 +28,7 @@ executable will run, a version-manager shim followed to the install it
 selects for the cwd (or "not installed under the selected node"), and the
 version read off the install without executing it (npm `package.json`,
 cask/native path segment). `doctor` runs them all (git, gh, claude,
-wrangler, hermes, tailnet, worktabs, postbox, remote-mcp, workboard, workset,
+wrangler, hermes, codex, agy, tailnet, worktabs, postbox, remote-mcp, workboard, workset,
 onepassword (its `signer:` line says whether git in the cwd signs through
 1Password), iterm2 — the last two
 are not per-repo, but 1Password is what signing and `~/.extra` rest on and
@@ -48,6 +48,12 @@ silent there and this is where it shows. `doctor` itself opens with a
 the caller, and the calling shell's non-default pattern/glob options —
 read before any `emulate`, so a pasted transcript says which shell it
 came from.
+
+`codex-doctor` traces the Codex home for the cwd and what the Claude Peers
+Codex pane would run, without running codex (`codex.md`).
+
+`agy-doctor` says whether the cwd gets the Claude Peers agy pane and by which
+key, without running agy, which it does not wrap (`agy.md`).
 
 `gh-doctor` prints three more lines after its account lines. `issues:` says
 `stamp guard on`, `stamp guard off (this owner has not opted in:
