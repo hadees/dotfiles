@@ -73,9 +73,10 @@ bin/workboard
 .local/share/workboard
 {{ end -}}
 
-# A __pycache__ beside the work board's parts would be deployed from the working tree
+# A __pycache__ beside these parts would be deployed from the working tree
 .local/libexec/workboard/__pycache__
 .local/libexec/disk-room/__pycache__
+.local/share/postbox-agent/hermes/postbox-wake/__pycache__
 
 {{ if or (ne .chezmoi.os "darwin") (ne .machineClass "mac") -}}
 # The work board's LaunchAgent is for the mac class on macOS only
