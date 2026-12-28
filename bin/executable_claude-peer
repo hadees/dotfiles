@@ -4201,7 +4201,7 @@ prefs_store() {
   skind=folder; spath=${f%/}/com.googlecode.iterm2.plist
 }
 
-# peer_py <workgroup|install|status|default> <folder|domain> <plist path> [peers|builtin [overlay labels]]
+# peer_py <workgroup|keys|install|status|default> <folder|domain> <plist path> [peers|builtin [overlay labels]]
 # (the 5th of install is the overlay panes' bar labels, TAB separated, from overlay_labels;
 # install is given no overlay name. status: the 4th is the enter state, then the overlay
 # names now, the state file's first line, and the labels now)
@@ -4209,7 +4209,7 @@ prefs_store() {
 # NSData holding a JSON array), defaults for the domain.
 peer_py() {
   python3 -I - "$@" <<'PYEOF'
-import copy, json, os, plistlib, socket, stat, subprocess, sys, time
+import copy, itertools, json, os, plistlib, socket, stat, subprocess, sys, time
 
 GROUP, NAME, HGROUP, BUILTIN = "claudePeer.workgroup", "Claude Peers", "claudePeer.h", "builtin.claudeCode"
 mode, kind, path = sys.argv[1:4]
@@ -4270,10 +4270,37 @@ def with_hermes(group):
                                     parent=gid + ".main"))
     return twin
 
+# The agent panes a definition can add, in bar order: (kind, id letter, bar label).
+AGENTS = (("hermes", "h", "Hermes"), ("agy", "a", "agy"), ("codex", "c", "Codex"))
+
+def agent_sets():
+    """Every set of agent kinds, each in bar order, the empty one first."""
+    return [s for n in range(len(AGENTS) + 1) for s in itertools.combinations([a[0] for a in AGENTS], n)]
+
+def agents_id(kinds):
+    return "claudePeer." + "".join(letter for k, letter, _ in AGENTS if k in kinds) if kinds else GROUP
+
+def with_agents(group, kinds):
+    """The definition with one pane per agent kind, in bar order: id
+    claudePeer.<letters>, name "<name> + <label>" each, every session id moved
+    under the new id. For Hermes alone it equals with_hermes."""
+    gid = agents_id(kinds)
+    picked = [(k, label) for k, _, label in AGENTS if k in kinds]
+    old = next(s for s in group["sessions"] if s["kind"] == {"kind": "root"})["uniqueIdentifier"][:-len(".main")]
+    out = copy.deepcopy(group)
+    out.update(uniqueIdentifier=gid, name=" + ".join([group["name"]] + [label for _, label in picked]))
+    for s in out["sessions"]:
+        s["uniqueIdentifier"] = gid + s["uniqueIdentifier"][len(old):]
+        if "parentID" in s:
+            s["parentID"] = gid + s["parentID"][len(old):]
+    out["sessions"] += [session(gid + "." + k, label, "peer", "claude-peer %s --wait" % k, parent=gid + ".main")
+                        for k, label in picked]
+    return out
+
 def build():
-    """[Claude Peers, Claude Peers + Hermes]"""
+    """[Claude Peers, Claude Peers + Hermes, then one per other set of agent kinds]"""
     base = {"uniqueIdentifier": GROUP, "name": NAME, "sessions": build_base("claudePeer")}
-    return [base, with_hermes(base)]
+    return [base, with_hermes(base)] + [with_agents(base, k) for k in agent_sets()[2:]]
 
 OGROUP, OHGROUP = "claudePeer.v.overlays", "claudePeer.v.overlays.h"
 
@@ -4297,7 +4324,7 @@ def build_overlays(labels):
     Hermes keeps its place, so the second is built from the Hermes twin."""
     if not labels:
         return []
-    base, hermes_twin = build()
+    base, hermes_twin = build()[:2]
     return [with_overlays(base, OGROUP, "Claude Peers + Overlays", labels),
             with_overlays(hermes_twin, OHGROUP, "Claude Peers + Hermes + Overlays", labels)]
 
@@ -4311,14 +4338,10 @@ VAR_ENTER = 115  # iTermTriggerMatchTypeEventVariableChanged
 def key_of(gid):
     """The key the wrapper sends to enter a workgroup (claude() sets the variable
     to <key>:<nonce>); None for an id that is not one of ours."""
-    if gid == GROUP:
-        return "base"
-    if gid == HGROUP:
-        return "base/hermes"
     if gid.startswith("claudePeer.v."):
         name = gid[len("claudePeer.v."):]
         return name[:-2] + "/hermes" if name.endswith(".h") else name
-    return None
+    return next(("/".join(("base",) + k) for k in agent_sets() if agents_id(k) == gid), None)
 
 def is_var(t):
     return t.get("action") == ENTER and (t.get("eventParams") or {}).get("variableName") == VAR
@@ -4433,6 +4456,18 @@ if mode == "status":
             else:
                 print("%s: installed, out of date (%d sessions: %s); this version defines %d (%s) — claude-peer install (with iTerm2 quit)"
                       % (label, len(names), ", ".join(names), len(wnames), ", ".join(wnames)))
+        # the other agent sets, counted together
+        wants = build()[2:]
+        pairs = [(w, next((g for g in groups if g.get("uniqueIdentifier") == w["uniqueIdentifier"]), None)) for w in wants]
+        have_n = sum(1 for _, g in pairs if g)
+        old_n = sum(1 for w, g in pairs if g and shape(g) != shape(w))
+        if not have_n:
+            print("agents: not installed — claude-peer install (with iTerm2 quit)")
+        elif have_n == len(wants) and not old_n:
+            print("agents: installed (%d definitions)" % have_n)
+        else:
+            print("agents: %d of %d installed%s — claude-peer install (with iTerm2 quit)"
+                  % (have_n, len(wants), ", %d out of date" % old_n if old_n else ""))
         # overlays: said only when this machine, the store or the state file has any
         ovs = sys.argv[5].split() if len(sys.argv) > 5 else []
         ofile = sys.argv[6].split() if len(sys.argv) > 6 else []
@@ -4498,6 +4533,8 @@ if mode == "status":
         print("default: the triggers say peers but the enter file is missing, so claude() sends no key and nothing enters — claude-peer default peers")
 elif mode == "workgroup":
     print(json.dumps(build()[0], indent=2, sort_keys=True))
+elif mode == "keys":
+    print("\n".join(key_of(g["uniqueIdentifier"]) for g in build()))
 elif mode == "install":
     try:
         pl, was_binary = load(kind, path)
@@ -4629,6 +4666,9 @@ PYEOF
 # without it the wrapper stays silent, so a stale trigger enters nothing.
 enter_file() { printf '%s/claude-peer/enter\n' "${XDG_STATE_HOME:-$HOME/.local/state}"; }
 enter_state() { [ -r "$(enter_file)" ] && sed -n 1p "$(enter_file)"; return 0; }
+# The keys of the definitions `install` wrote, one per line: claude() sends a key
+# naming agy or codex only when it is listed here.
+keys_file() { printf '%s/claude-peer/keys\n' "${XDG_STATE_HOME:-$HOME/.local/state}"; }
 
 # The key the wrapper sends for this directory: the workgroup to enter.
 # `overlays` only inside the public chezmoi source, only when install has written
@@ -4656,6 +4696,8 @@ cmd_install() {
   prefs_store
   ovs=  # no overlay pair is built any more: the none-configured path removes a stale pair and the state file
   r=$(peer_py install "$skind" "$spath" "$(enter_state)" "$(overlay_labels "$ovs")") || exit 1
+  kf=$(keys_file)  # after the store: a key listed before its trigger exists enters nothing
+  mkdir -p "${kf%/*}" && peer_py keys domain "" >"$kf" || die "cannot write $kf"
   # after peer_py succeeded: `here` answers overlays only for a definition that is there
   ovf=$(overlays_file)
   if [ -n "$ovs" ]; then

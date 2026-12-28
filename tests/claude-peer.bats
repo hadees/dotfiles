@@ -2409,6 +2409,27 @@ groups() {
 # pyget <json> <python expression over g>
 pyget() { python3 -I -c 'import json, sys; g = json.loads(sys.argv[1]); print(eval(sys.argv[2]))' "$1" "$2"; }
 
+# The eight definitions install writes, in order.
+GIDS="claudePeer.workgroup claudePeer.h claudePeer.a claudePeer.c claudePeer.ha claudePeer.hc claudePeer.ac claudePeer.hac"
+# The store's ids after an install over the fixture builtin, as pyget prints them.
+ALL_IDS="['builtin.claudeCode', 'claudePeer.workgroup', 'claudePeer.h', 'claudePeer.a', 'claudePeer.c', 'claudePeer.ha', 'claudePeer.hc', 'claudePeer.ac', 'claudePeer.hac']"
+
+# said <written|replaced>: what install says of the eight definitions
+said() {
+  local n out=
+  for n in "" " + Hermes" " + agy" " + Codex" " + Hermes + agy" " + Hermes + Codex" " + agy + Codex" " + Hermes + agy + Codex"; do
+    out="$out${out:+ and }\"Claude Peers$n\" $1"
+  done
+  printf '%s' "$out"
+}
+
+# var_params <profile>: what params prints for the eight variable triggers
+var_params() {
+  local g out=
+  for g in $GIDS; do out="$out${out:+ }$1:$g:v"; done
+  printf '%s' "$out"
+}
+
 @test "workgroup: Claude Peers is four sessions, Lead the root, Ideas, Console and PRs, no Diff, no Hermes" {
   mkprefs "$BATS_TEST_TMPDIR/prefs.plist"
   CLAUDE_PEER_PREFS="$BATS_TEST_TMPDIR/prefs.plist" run sh "$BIN" workgroup
@@ -2457,23 +2478,23 @@ pyget() { python3 -I -c 'import json, sys; g = json.loads(sys.argv[1]); print(ev
   cmp "$BATS_TEST_TMPDIR/prefs.plist" "$BATS_TEST_TMPDIR/before.plist"
 }
 
-@test "install: folder store gains both workgroups after the builtin, which is untouched; a second run replaces them" {
+@test "install: folder store gains the eight workgroups after the builtin, which is untouched; a second run replaces them" {
   stubs
   mkprefs "$BATS_TEST_TMPDIR/prefs.plist"
   export CLAUDE_PEER_PREFS="$BATS_TEST_TMPDIR/prefs.plist"
   before=$(pyget "$(groups "$CLAUDE_PEER_PREFS")" 'json.dumps(g[0], sort_keys=True)')
   run sh "$BIN" install
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"Claude Peers" written and "Claude Peers + Hermes" written in '"$CLAUDE_PEER_PREFS"* ]]
+  [[ "$output" == *"$(said written) in $CLAUDE_PEER_PREFS"* ]]
   g=$(groups "$CLAUDE_PEER_PREFS")
-  [ "$(pyget "$g" '[x["uniqueIdentifier"] for x in g]')" = "['builtin.claudeCode', 'claudePeer.workgroup', 'claudePeer.h']" ]
+  [ "$(pyget "$g" '[x["uniqueIdentifier"] for x in g]')" = "$ALL_IDS" ]
   [ "$(pyget "$g" 'json.dumps(g[0], sort_keys=True)')" = "$before" ]
   grep -q '<?xml' "$CLAUDE_PEER_PREFS"
   [ "$(python3 -I -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["Ponies"])' "$CLAUDE_PEER_PREFS")" = sentinel ]
   run sh "$BIN" install
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"Claude Peers" replaced and "Claude Peers + Hermes" replaced'* ]]
-  [ "$(pyget "$(groups "$CLAUDE_PEER_PREFS")" 'len(g)')" = 3 ]
+  [[ "$output" == *"$(said replaced)"* ]]
+  [ "$(pyget "$(groups "$CLAUDE_PEER_PREFS")" 'len(g)')" = 9 ]
   # a binary plist stays binary
   mkprefs "$BATS_TEST_TMPDIR/bin.plist" binary
   CLAUDE_PEER_PREFS="$BATS_TEST_TMPDIR/bin.plist" run sh "$BIN" install
@@ -2488,7 +2509,7 @@ pyget() { python3 -I -c 'import json, sys; g = json.loads(sys.argv[1]); print(ev
   run sh "$BIN" install
   [ "$status" -eq 0 ]
   [[ "$output" == *"written in the com.googlecode.iterm2 domain"* ]]
-  [ "$(pyget "$(groups "$FAKE_DOMAIN")" '[x["uniqueIdentifier"] for x in g]')" = "['builtin.claudeCode', 'claudePeer.workgroup', 'claudePeer.h']" ]
+  [ "$(pyget "$(groups "$FAKE_DOMAIN")" '[x["uniqueIdentifier"] for x in g]')" = "$ALL_IDS" ]
 }
 
 @test "install: a Workgroups value that is not JSON is refused, nothing written" {
@@ -2513,6 +2534,7 @@ pyget() { python3 -I -c 'import json, sys; g = json.loads(sys.argv[1]); print(ev
   [[ "$output" == *"iterm2: not running (install allowed)"* ]]
   [[ "$output" == *"workgroup: not installed"* ]]
   [[ "$output" == *"hermes: not installed"* ]]
+  [[ "$output" == *"agents: not installed — claude-peer install (with iTerm2 quit)"* ]]
   [[ "$output" != *"builtin:"* ]]
   FAKE_PROCS=iTerm2 run sh "$BIN" status
   [[ "$output" == *"iterm2: running"* ]]
@@ -2520,6 +2542,7 @@ pyget() { python3 -I -c 'import json, sys; g = json.loads(sys.argv[1]); print(ev
   run sh "$BIN" status
   [[ "$output" == *"workgroup: installed (4 sessions: Lead, Ideas, Console, PRs)"* ]]
   [[ "$output" == *"hermes: installed (5 sessions: Lead, Ideas, Console, PRs, Hermes)"* ]]
+  [[ "$output" == *$'\n'"agents: installed (6 definitions)"$'\n'* ]]
   FAKE_OS=Linux run sh "$BIN" status
   [[ "$output" == *"status needs macOS"* ]]
   FAKE_OS=Linux run sh "$BIN" install
@@ -2589,6 +2612,95 @@ PY
   FAKE_PROCS=iTerm2 run sh "$BIN" status
   [[ "$output" == *"workgroup: not installed"* ]]
   [[ "$output" == *"hermes: not installed"* ]]
+}
+
+@test "status: the agents line counts what is installed and what is out of date" {
+  stubs
+  mkprefs "$BATS_TEST_TMPDIR/domain.plist"
+  export FAKE_DOMAIN="$BATS_TEST_TMPDIR/domain.plist"
+  CLAUDE_PEER_PREFS="$FAKE_DOMAIN" sh "$BIN" install >/dev/null
+  # edit <python over gs>: rewrite the installed definitions
+  edit() {
+    python3 -I - "$FAKE_DOMAIN" "$1" <<'PY'
+import json, plistlib, sys
+pl = plistlib.load(open(sys.argv[1], "rb"))
+gs = json.loads(pl["Workgroups"])
+exec(sys.argv[2])
+pl["Workgroups"] = json.dumps(gs).encode()
+plistlib.dump(pl, open(sys.argv[1], "wb"))
+PY
+  }
+  edit 'gs[:] = [g for g in gs if g["uniqueIdentifier"] != "claudePeer.ac"]'
+  run sh "$BIN" status
+  [[ "$output" == *$'\n'"agents: 5 of 6 installed — claude-peer install (with iTerm2 quit)"$'\n'* ]]
+  edit 'next(g for g in gs if g["uniqueIdentifier"] == "claudePeer.a")["sessions"].pop()'
+  run sh "$BIN" status
+  [[ "$output" == *"agents: 5 of 6 installed, 1 out of date — claude-peer install (with iTerm2 quit)"* ]]
+  [[ "$output" == *"workgroup: installed (4 sessions: "* ]]
+}
+
+# each definition with an agent pane, as install writes it
+@test "install: the definitions with agent panes are today's four under their own id, then one pane per agent in bar order" {
+  stubs
+  mkprefs "$BATS_TEST_TMPDIR/prefs.plist"
+  CLAUDE_PEER_PREFS="$BATS_TEST_TMPDIR/prefs.plist" sh "$BIN" install >/dev/null
+  groups "$BATS_TEST_TMPDIR/prefs.plist" >"$BATS_TEST_TMPDIR/groups.json"
+  python3 -I - "$BATS_TEST_TMPDIR/groups.json" <<'PY'
+import json, sys
+gs = {g["uniqueIdentifier"]: g for g in json.load(open(sys.argv[1]))}
+base = gs["claudePeer.workgroup"]["sessions"]
+label = {"hermes": "Hermes", "agy": "agy", "codex": "Codex"}
+for gid, kinds in (("claudePeer.a", ["agy"]), ("claudePeer.c", ["codex"]),
+                   ("claudePeer.ha", ["hermes", "agy"]), ("claudePeer.hc", ["hermes", "codex"]),
+                   ("claudePeer.ac", ["agy", "codex"]), ("claudePeer.hac", ["hermes", "agy", "codex"])):
+    g = gs[gid]
+    s = g["sessions"]
+    assert g["name"] == " + ".join(["Claude Peers"] + [label[k] for k in kinds]), g["name"]
+    ids = [gid + x for x in [".main", ".ideas", ".console", ".prs"] + ["." + k for k in kinds]]
+    assert [x["uniqueIdentifier"] for x in s] == ids, s
+    assert [x["displayName"] for x in s] == ["Lead", "Ideas", "Console", "PRs"] + [label[k] for k in kinds], s
+    assert [x["command"] for x in s] == [x["command"] for x in base] + ["claude-peer %s --wait" % k for k in kinds], s
+    assert s[0]["kind"] == {"kind": "root"} and "parentID" not in s[0], s
+    assert all(x["kind"] == {"kind": "peer"} and x["parentID"] == gid + ".main" for x in s[1:]), s
+PY
+}
+
+@test "workgroup: the definition with agent panes, for Hermes alone, is the Hermes twin" {
+  sed -n "/^peer_py() {/,/^PYEOF\$/p" "$BIN" | sed '1,2d;$d' >"$BATS_TEST_TMPDIR/peer.py"
+  python3 -I - "$BATS_TEST_TMPDIR/peer.py" <<'PY'
+import contextlib, io, sys
+src = open(sys.argv[1]).read()
+sys.argv = ["-", "workgroup", "domain", ""]
+ns = {}
+with contextlib.redirect_stdout(io.StringIO()):
+    exec(src, ns)
+base = ns["build"]()[0]
+assert ns["with_agents"](base, ("hermes",)) == ns["with_hermes"](base)
+PY
+}
+
+@test "install: writes one key per definition, replaced not appended; a refused or failed install writes none" {
+  stubs
+  mkprefs "$BATS_TEST_TMPDIR/prefs.plist" junk
+  export CLAUDE_PEER_PREFS="$BATS_TEST_TMPDIR/prefs.plist"
+  keys="$XDG_STATE_HOME/claude-peer/keys"
+  run sh "$BIN" install
+  [ "$status" -eq 1 ]
+  [ ! -e "$keys" ]
+  mkprefs "$CLAUDE_PEER_PREFS"
+  FAKE_PROCS=iTerm2 run sh "$BIN" install
+  [ "$status" -eq 1 ]
+  [ ! -e "$keys" ]
+  sh "$BIN" install >/dev/null
+  sh "$BIN" install >/dev/null
+  [ "$(cat "$keys")" = "base
+base/hermes
+base/agy
+base/codex
+base/hermes/agy
+base/hermes/codex
+base/agy/codex
+base/hermes/agy/codex" ]
 }
 
 # --- hermes ----------------------------------------------------------------------
@@ -2800,7 +2912,7 @@ enter_file() { echo "$XDG_STATE_HOME/claude-peer/enter"; }
   [ "$status" -eq 0 ]
   [[ "$output" == *"picks the workgroup of each tab"*"2 of 2 profiles changed"* ]]
   [ "$(cat "$(enter_file)")" = peers ]
-  [ "$(params "$CLAUDE_PEER_PREFS")" = "One:builtin.claudeCode:j* One:claudePeer.workgroup:v One:claudePeer.h:v Two:builtin.claudeCode:j* Two:claudePeer.workgroup:v Two:claudePeer.h:v Other:someone.else:j" ]
+  [ "$(params "$CLAUDE_PEER_PREFS")" = "One:builtin.claudeCode:j* $(var_params One) Two:builtin.claudeCode:j* $(var_params Two) Other:someone.else:j" ]
   # the trigger as iTerm2 holds it (L9)
   python3 -I - "$CLAUDE_PEER_PREFS" <<'PY'
 import plistlib, sys
@@ -2809,12 +2921,13 @@ vs = [t for b in pl["New Bookmarks"][:1] for t in b["Triggers"] if "eventParams"
 assert vs[0] == {"action": "iTermEnterWorkgroupTrigger", "matchType": 115, "parameter": "claudePeer.workgroup",
     "eventParams": {"variableName": "user.claudePeerEnter", "variableValueRegex": "^base:"},
     "disabled": 0, "regex": "", "contentregex": "", "partial": False}, vs[0]
-assert vs[1]["eventParams"]["variableValueRegex"] == "^base/hermes:", vs[1]
+assert [t["eventParams"]["variableValueRegex"] for t in vs] == ["^base%s:" % k for k in
+    ("", "/hermes", "/agy", "/codex", "/hermes/agy", "/hermes/codex", "/agy/codex", "/hermes/agy/codex")], vs
 assert pl["Ponies"] == "sentinel"
 PY
   run sh "$BIN" default peers
   [[ "$output" == *"0 of 2 profiles changed"* ]]
-  [ "$(params "$CLAUDE_PEER_PREFS" | wc -w)" -eq 7 ]
+  [ "$(params "$CLAUDE_PEER_PREFS" | wc -w)" -eq 19 ]
   run sh "$BIN" default builtin
   [ "$status" -eq 0 ]
   [ ! -e "$(enter_file)" ]
@@ -2869,7 +2982,13 @@ PY
   run sh "$BIN" install
   [ "$status" -eq 0 ]
   [[ "$output" == *"variable triggers changed in 2 profiles"* ]]
-  [ "$(params "$CLAUDE_PEER_PREFS")" = "One:builtin.claudeCode:j* One:claudePeer.workgroup:v One:claudePeer.v.web:v One:claudePeer.h:v Two:builtin.claudeCode:j* Two:claudePeer.workgroup:v Two:claudePeer.v.web:v Two:claudePeer.h:v Other:someone.else:j" ]
+  want=
+  for p in One Two; do
+    want="$want$p:builtin.claudeCode:j*"
+    for g in workgroup a c ha hc ac hac v.web h; do want="$want $p:claudePeer.$g:v"; done
+    want="$want "
+  done
+  [ "$(params "$CLAUDE_PEER_PREFS")" = "${want}Other:someone.else:j" ]
 }
 
 @test "install: without the enter file it touches no trigger" {
@@ -2921,7 +3040,7 @@ PY
   sh "$BIN" install >/dev/null
   sh "$BIN" default peers >/dev/null
   run sh "$BIN" status
-  [[ "$output" == *"default: peers (2 profiles, 2 workgroups by variable)"* ]]
+  [[ "$output" == *"default: peers (2 profiles, 8 workgroups by variable)"* ]]
   [[ "$output" != *"enter file"* ]]
   rm "$(enter_file)"
   run sh "$BIN" status
@@ -5187,8 +5306,8 @@ ov_prefs() {
   ov_prefs
   run sh "$BIN" install
   [ "$status" -eq 0 ]
-  [ "$output" = "claude-peer: \"Claude Peers\" written and \"Claude Peers + Hermes\" written in $CLAUDE_PEER_PREFS; start iTerm2, then Shell > Workgroups > Claude Peers in a plain tab" ]
-  [ "$(pyget "$(groups "$CLAUDE_PEER_PREFS")" '[x["uniqueIdentifier"] for x in g]')" = "['builtin.claudeCode', 'claudePeer.workgroup', 'claudePeer.h']" ]
+  [ "$output" = "claude-peer: $(said written) in $CLAUDE_PEER_PREFS; start iTerm2, then Shell > Workgroups > Claude Peers in a plain tab" ]
+  [ "$(pyget "$(groups "$CLAUDE_PEER_PREFS")" '[x["uniqueIdentifier"] for x in g]')" = "$ALL_IDS" ]
   [ ! -e "$OV_STATE" ]
   [ ! -e "$BATS_TEST_TMPDIR/chezmoi.log" ]
 }
@@ -5223,14 +5342,14 @@ PY
   printf '%s\n' "$*" >"$OV_STATE"
 }
 
-@test "install overlays: with overlays configured it builds only the two definitions, writes no state file, and never asks chezmoi" {
+@test "install overlays: with overlays configured it builds no overlay pair, writes no state file, and never asks chezmoi" {
   ov_prefs
   overlay_cfg fake1.toml "$(overlay_repo ov1)"
   overlay_cfg fake2.toml "$(overlay_repo ov2)"
   run sh "$BIN" install
   [ "$status" -eq 0 ]
-  [ "$output" = "claude-peer: \"Claude Peers\" written and \"Claude Peers + Hermes\" written in $CLAUDE_PEER_PREFS; start iTerm2, then Shell > Workgroups > Claude Peers in a plain tab" ]
-  [ "$(pyget "$(groups "$CLAUDE_PEER_PREFS")" '[x["uniqueIdentifier"] for x in g]')" = "['builtin.claudeCode', 'claudePeer.workgroup', 'claudePeer.h']" ]
+  [ "$output" = "claude-peer: $(said written) in $CLAUDE_PEER_PREFS; start iTerm2, then Shell > Workgroups > Claude Peers in a plain tab" ]
+  [ "$(pyget "$(groups "$CLAUDE_PEER_PREFS")" '[x["uniqueIdentifier"] for x in g]')" = "$ALL_IDS" ]
   [ ! -e "$OV_STATE" ]
   [ ! -e "$BATS_TEST_TMPDIR/chezmoi.log" ]
 }
@@ -5239,11 +5358,11 @@ PY
   ov_prefs
   sh "$BIN" install >/dev/null
   ov_seed fake1 fake2
-  [ "$(pyget "$(groups "$CLAUDE_PEER_PREFS")" 'len(g)')" = 5 ]
+  [ "$(pyget "$(groups "$CLAUDE_PEER_PREFS")" 'len(g)')" = 11 ]
   run sh "$BIN" install
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"Claude Peers" replaced and "Claude Peers + Hermes" replaced and "Claude Peers + Overlays" removed and "Claude Peers + Hermes + Overlays" removed'* ]]
-  [ "$(pyget "$(groups "$CLAUDE_PEER_PREFS")" '[x["uniqueIdentifier"] for x in g]')" = "['builtin.claudeCode', 'claudePeer.workgroup', 'claudePeer.h']" ]
+  [[ "$output" == *"$(said replaced) and \"Claude Peers + Overlays\" removed and \"Claude Peers + Hermes + Overlays\" removed"* ]]
+  [ "$(pyget "$(groups "$CLAUDE_PEER_PREFS")" '[x["uniqueIdentifier"] for x in g]')" = "$ALL_IDS" ]
   [ ! -e "$OV_STATE" ]
   # here answers base again, even in the public source with an overlay on the machine
   overlay_cfg fake1.toml "$(overlay_repo ov1)"
