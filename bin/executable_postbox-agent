@@ -463,17 +463,37 @@ print(json.dumps({"decision": sys.argv[1], "reason": sys.argv[2]}))' "$2" "$text
 }
 
 # An agent's send, handed to the courier under the pane's name and directory:
-# the courier passes over a Claude session in the payload's cwd. agy gives no
-# tool result, so its call is put into the courier's shape.
+# the courier passes over a Claude session in the payload's cwd. Each agent's
+# own envelope is taken off here and a failed send is not handed on. The shapes
+# are read from agy's binary and Codex's source, not observed. agy gives no
+# tool result, so its call alone is put into the courier's shape.
 relay_send() { # sent|tool
   out=$(printf '%s' "$payload" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 named = True
 if sys.argv[1] == "tool":
+    if d.get("error"):
+        sys.exit(1)
     args = (d.get("toolCall") or {}).get("args") or {}
+    tool = "send_message"
+    if "ToolName" in args:  # call_mcp_tool
+        tool = args["ToolName"]
+        if args.get("ServerName") != "postbox" or tool not in ("send_message", "reply_message"):
+            sys.exit(1)
+        args = args.get("Arguments") or {}
     named = any(args.get(k) for k in ("to", "cc", "bcc"))
-    d = {"tool_name": "mcp__postbox__send_message", "cwd": d.get("cwd"), "tool_input": args}
+    d = {"tool_name": "mcp__postbox__" + tool, "cwd": d.get("cwd"), "tool_input": args}
+else:
+    r = d.get("tool_response")
+    if isinstance(r, dict):  # CallToolResult
+        if r.get("isError"):
+            sys.exit(1)
+        s = r.get("structuredContent")
+        if isinstance(s, dict) and ("deliveries" in s or "to" in s):
+            d["tool_response"] = s
+        elif "content" in r:
+            d["tool_response"] = r["content"]
 if sys.argv[2] != "-":
     d["cwd"] = sys.argv[2]
 print("named" if named else "unnamed")

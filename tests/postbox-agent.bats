@@ -739,6 +739,58 @@ courier_field() { python3 -c 'import json,sys; print(json.dumps(json.load(open(s
   grep -q 'agent: QuietFox (agy): sent, recipients not in the call$' "$LOG"
 }
 
+# The call_mcp_tool arguments are read from agy 1.6.4's binary and the
+# CallToolResult fields from Codex 0.180.0's source; neither was observed.
+agy_mcp() { # server tool arguments [more]
+  agy_in "" "\"toolCall\":{\"name\":\"call_mcp_tool\",\"args\":{\"ServerName\":\"$1\",\"ToolName\":\"$2\",\"Arguments\":$3}}${4:+,$4}"
+}
+codex_sent() { # tool_response
+  codex_in "" "\"tool_name\":\"mcp__postbox__reply_message\",\"tool_input\":{\"message_id\":3},\"tool_response\":$1"
+}
+
+@test "hook agy tool: call_mcp_tool is unwrapped, and only postbox's two sends go on" {
+  agent_pane agy
+  export POSTBOX_AGENT_NAME=QuietFox
+  run hook agy tool "$(agy_mcp postbox reply_message '{"to":["BoldOwl"]}')"
+  [ "$output" = '{}' ]
+  [ "$(courier_field tool_name)" = '"mcp__postbox__reply_message"' ]
+  [ "$(courier_field tool_input)" = '{"to": ["BoldOwl"]}' ]
+  [ "$(courier_field cwd)" = "\"$WT\"" ]
+  [ ! -f "$LOG" ]
+  rm "$STUB/courier.stdin"
+  run hook agy tool "$(agy_mcp other send_message '{"to":["BoldOwl"]}')"
+  [ "$output" = '{}' ]
+  run hook agy tool "$(agy_mcp postbox fetch_inbox '{"note":"send_message"}')"
+  [ "$output" = '{}' ]
+  [ ! -f "$STUB/courier.stdin" ]
+}
+
+@test "hook: a failed send is not handed to the courier" {
+  agent_pane agy
+  export POSTBOX_AGENT_NAME=QuietFox
+  run hook agy tool "$(agy_mcp postbox send_message '{"to":["BoldOwl"]}' '"error":"refused"')"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{}' ]
+  "$PA" close QuietFox
+  agent_pane codex
+  run hook codex sent "$(codex_sent '{"content":[{"type":"text","text":"refused"}],"isError":true}')"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -f "$STUB/courier.stdin" ]
+}
+
+@test "hook codex sent: the answer is taken out of the tool result" {
+  agent_pane codex
+  export POSTBOX_AGENT_NAME=QuietFox
+  text='[{"type": "text", "text": "{\"to\": [\"BoldOwl\"]}"}]'
+  hook codex sent "$(codex_sent "{\"content\":$text,\"isError\":false}")"
+  [ "$(courier_field tool_response)" = "$text" ]
+  hook codex sent "$(codex_sent "{\"content\":$text,\"structuredContent\":{\"deliveries\":[]}}")"
+  [ "$(courier_field tool_response)" = '{"deliveries": []}' ]
+  hook codex sent "$(codex_sent "{\"content\":$text,\"structuredContent\":{\"ok\":true}}")"
+  [ "$(courier_field tool_response)" = "$text" ]
+}
+
 @test "hook sent: a record with no directory keeps the payload's, and says so" {
   "$PA" open codex --pid "$$" "$REPO" >/dev/null
   export POSTBOX_AGENT_NAME=QuietFox

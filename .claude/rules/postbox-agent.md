@@ -84,10 +84,22 @@ directory is the payload's `cwd`, and an agent's payload can name any
 directory, the main checkout among them, so `sent` and `tool` set `cwd` to the
 record's `dir`, the pane's own worktree; only a record with no `dir` keeps the
 payload's (`sent, no directory of its own`). The courier gets
-`POSTBOX_SENDER=<Name>`. agy gives the hook no tool result, so `tool` builds
-the courier's shape from the call's arguments; when they hold no `to`, `cc` or
-`bcc` it logs `sent, recipients not in the call`, the courier calls `mailed`
-with no names, and an idle Claude recipient waits for its next prompt.
+`POSTBOX_SENDER=<Name>`.
+
+**The courier's shape.** The hook takes off its agent's envelope and hands on
+no failed send; the courier reads one shape.
+
+| | codex | agy |
+| --- | --- | --- |
+| recipients | `tool_response` is the MCP result `{content, structuredContent?, isError?}`: `structuredContent` when it holds `deliveries` or `to`, else `content`; any other form as it comes | no tool result, so the shape is built from the call's arguments; a `call_mcp_tool` call (args `ServerName`, `ToolName`, `Arguments`) gives `Arguments` under `ToolName`, and only postbox's two sending tools go on |
+| failed | `isError` | a top-level `error` |
+
+Both envelopes are **read, not driven**: agy's from the 1.6.4 binary's
+argument names (its hooks page shows only `run_command`), Codex's from the
+0.180.0 source. The live probes of the agent-peers plan are where they are
+checked. When agy's arguments hold no `to`, `cc` or `bcc` the hook logs `sent,
+recipients not in the call`, the courier calls `mailed` with no names, and an
+idle Claude recipient waits for its next prompt.
 
 **`connect`** writes into the agent's own configuration and `disconnect` takes
 out only that; `settings` prints it for a person.
