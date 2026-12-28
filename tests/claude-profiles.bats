@@ -1508,6 +1508,48 @@ key_sent() {
   [ "$(key_sent)" != "$first" ]
 }
 
+# agy_routed is stood in for: claude_peer_key asks it only when it is defined.
+@test "workgroup key: every routed pane is appended in order, only when the keys file lists that key" {
+  peer_setup
+  repo=$(make_repo 'git@github.com:octo-personal/some-repo.git')
+  keys="$XDG_STATE_HOME/claude-peer/keys"
+  printf '%s\n' base base/hermes base/agy base/codex base/hermes/agy base/hermes/codex \
+    base/agy/codex base/hermes/agy/codex >"$keys"
+  mkdir -p "$HOME/codex-fixture"
+  key_of_repo() {
+    run zsh -c "source '$DOTFUNCTIONS'; $1 cd '$repo'; claude_peer_key"
+  }
+  for h in '' /hermes; do
+    for a in '' /agy; do
+      for c in '' /codex; do
+        git -C "$repo" config --unset hermes.profile || true
+        git -C "$repo" config --unset codex.home || true
+        [ -z "$h" ] || git -C "$repo" config hermes.profile fixture-agent
+        [ -z "$c" ] || git -C "$repo" config codex.home '~/codex-fixture'
+        rc=1
+        [ -z "$a" ] || rc=0
+        key_of_repo "agy_routed() { return $rc; };"
+        [ "$output" = "base$h$a$c" ]
+      done
+    done
+  done
+  # a home that is not there adds nothing
+  git -C "$repo" config codex.home "$HOME/nowhere"
+  key_of_repo ''
+  [ "$output" = base/hermes ]
+  # the wider key missing from the file, or no file: today's key
+  git -C "$repo" config codex.home "$HOME/codex-fixture"
+  printf '%s\n' base base/hermes base/codex >"$keys"
+  key_of_repo ''
+  [ "$output" = base/hermes ]
+  printf 'base/hermes/codex\n' >"$keys"
+  key_of_repo ''
+  [ "$output" = base/hermes/codex ]
+  rm "$keys"
+  key_of_repo ''
+  [ "$output" = base/hermes ]
+}
+
 @test "workgroup key: sent after the second-session question is answered y, never when it is answered n" {
   peer_setup
   repo=$(make_repo 'git@github.com:octo-personal/some-repo.git')
