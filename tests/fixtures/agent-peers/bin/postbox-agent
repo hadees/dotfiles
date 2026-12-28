@@ -13,8 +13,10 @@
 #                  (`--peek` does not see it and exits 0)
 #   text.<what>    the line for `text <Name> <what>`, else a `stub ...` line
 #   note.<Name>    the line for `note <Name>`, else a `stub ...` line
-#   told.<Name>    written by `told` and `notice`, which mark the mail told:
-#                  `due` then exits 1 until due.<Name> has a larger newest id
+#   told.<Name>    written by `told`: `due` then exits 1 until due.<Name> has a
+#                  larger newest id
+#   noticed.<Name> written by `notice`, which exits 1 for an id not above it;
+#                  `due` does not read it
 d=${BATS_TEST_TMPDIR:?}/stub
 { printf '%s' "$*" | tr '\n' ' '; echo; } >>"$d/postbox-agent.calls"
 
@@ -50,7 +52,11 @@ case ${1:-} in
   note)
     if [ -f "$d/note.${2-}" ]; then cat "$d/note.$2"; else printf 'stub note for %s\n' "${2-}"; fi
     ;;
-  told | notice) printf '%s\n' "${3-}" >"$d/told.${2-}" ;;
+  told) printf '%s\n' "${3-}" >"$d/told.${2-}" ;;
+  notice)
+    [ ! -f "$d/noticed.${2-}" ] || [ "${3-}" -gt "$(cat "$d/noticed.$2")" ] || exit 1
+    printf '%s\n' "${3-}" >"$d/noticed.${2-}"
+    ;;
   close | mailed) ;;
   *) echo "postbox-agent stub: not stubbed: ${1-}" >&2; exit 2 ;;
 esac
