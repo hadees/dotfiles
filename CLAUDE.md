@@ -283,12 +283,12 @@ rule first.
 | `lsof-guard` | the opt-in `~/bin/lsof` guard, `lsof.guard`, the refusal tally |
 | `operator-asks` | the count of how often a session made the operator a step, its two hooks, the per-project denyguard check |
 | `worktabs` | the iTerm2 tab launcher, `workspace.*` config, the Alfred workflow |
-| `claude-peer` | Workgroup peers, named slot worktrees, claims, the Hermes peer, overlay peers |
+| `claude-peer` | Workgroup peers, named slot worktrees, claims, the Hermes, agy and Codex peers, overlay peers |
 | `claude-peer-handoff` | Lead and its name, `start --handoff`, `log idle`, the stop mark, what `stop` accepts and refuses |
 | `claude-peer-restore` | the entry record, the restored-pane check, the tab's Lead check |
 | `claude-peer-look` | the sleeper's motion: its timer, and `look` with its trigger and lock |
 | `claude-peer-caduceus` | the Hermes pane's figure and glint, read from the installed Hermes |
-| `claude-peer-bar` | the bar (Lead, Ideas, Console, PRs[, Hermes]); the jobs record; the queue; the Ideas pane's launch, cap, guardrails and clock |
+| `claude-peer-bar` | the bar (Lead, Ideas, Console, PRs[, Hermes][, agy][, Codex]); the jobs record; the queue; the Ideas pane's launch, cap, guardrails and clock |
 | `claude-peer-ideas` | the Ideas pane's list and pick, `queue shape`, `ideas similar` |
 | `claude-tab` | `claude-tab` list, attention, next, focus, save, restore, reopen; `tabname` |
 | `claude-tab-panel` | the needs-you list: its kinds, the tick, the server, the page |
@@ -301,12 +301,15 @@ rule first.
 | `pane-sight` | reading and picturing another pane, its scope gate and audit log, screen-heads-up |
 | `peer-console` | the Console pane's tool: run, stage, wait, the gate, the audit log, the refused-command net |
 | `branchname` | the branch label a prompt or status line shows, the detached-slot base record |
-| `postbox` | cross-profile session mail, its hooks, the courier, the roll-call |
+| `postbox` | cross-profile session mail, its hooks, the courier, the roll-call, `exposure` |
+| `postbox-agent` | mail for the Hermes, agy and Codex panes: names, the record, telling and waking with their gates, the hooks and the Hermes plugin |
 | `remote-mcp` | bearer-token MCP servers, the tailnet forwarder |
 | `wrangler` | Cloudflare auth profiles and bindings |
 | `doctors` | what each `*-doctor` prints, the `defined:` and `binary:` lines |
 | `hermes` | Hermes profiles, `hermes.worktree`, `hermes_peer` |
-| `tailnet` | a userspace tailscaled per tailnet, the ssh and curl wrappers, mounts |
+| `codex` | the Codex home per account, `codex_peer` |
+| `agy` | the one-account gate, `agy_peer` |
+| `tailnet` | a userspace tailscaled per tailnet, the ssh and curl wrappers, mounts, `exposure` |
 | `routes` | the fleet routing table |
 | `workset` | working sets, the profile rule, the guard hooks |
 | `iterm2-skill` | the iTerm2 skill's stamp and `verify.sh`, the tracked plist |
