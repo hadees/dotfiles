@@ -215,6 +215,48 @@ assert calls("notice") == ["notice QuietFox 8 BoldOwl"]
 PY
 }
 
+@test "a model call during the gated ask holds the notice back" {
+  git config --file "$GIT_CONFIG_GLOBAL" postbox.agent.hermes-inject false
+  drive <<'PY'
+ctx = start(Cli())
+passes()
+real = plugin.subprocess.run
+
+def run(argv, **kwargs):
+    done = real(argv, **kwargs)
+    if argv[1] == "due" and argv[-1] != "--peek":
+        ctx.hooks["pre_llm_call"]()
+    return done
+
+plugin.subprocess.run = run
+put("due.QuietFox", "1\t7\tBoldOwl")
+until(lambda: calls("told"))
+passes()
+assert calls("told") == ["told QuietFox 7"]
+assert not calls("notice")
+PY
+}
+
+@test "the notice names what the gated ask returned" {
+  git config --file "$GIT_CONFIG_GLOBAL" postbox.agent.hermes-inject false
+  drive <<'PY'
+ctx = start(Cli())
+passes()
+real = plugin.subprocess.run
+
+def run(argv, **kwargs):
+    if argv[1] == "due" and argv[-1] != "--peek":
+        put("due.QuietFox", "1\t8\tRedPond")
+    return real(argv, **kwargs)
+
+plugin.subprocess.run = run
+put("due.QuietFox", "1\t7\tBoldOwl")
+until(lambda: calls("notice"))
+passes()
+assert calls("notice") == ["notice QuietFox 8 RedPond"]
+PY
+}
+
 @test "a model call while the thread is looking or waking does not get the mail twice" {
   drive <<'PY'
 class Wakes(Ctx):

@@ -88,9 +88,12 @@ model call and hand a send to the courier.
 - **One gated ask per newest id.** A decline is remembered, so it counts a mail
   and not a tick; a failed peek drops the memory. Notice mode asks the same
   gated `due` before `notice`, and holds it back while `_agent_running` is
-  `True`. `notice` leaves the mail untold, so `due --peek` keeps answering and
-  the line waits for the next model call; the verb exits 1 for an id it has
-  already noticed, which keeps a restarted Hermes from a second notice.
+  `True`, read before the gated `due` and again after it, as around an inject;
+  the notice names the id and senders `due` returned, and is dropped when a
+  model call took the line meanwhile. `notice` leaves the mail untold, so
+  `due --peek` keeps answering and the line waits for the next model call; the
+  verb exits 1 for an id it has already noticed, which keeps a restarted Hermes
+  from a second notice.
 - **A send's answer** comes inside Hermes' `{"result": …}` envelope, with or
   without `structuredContent`; the plugin takes the mail server's object out of
   it for the courier. A send Hermes reports as failed is not handed on.

@@ -107,6 +107,10 @@ class Pane:
             self.record("declined: cannot see whether Hermes is busy")
         return False
 
+    def running(self):
+        """Known to be in a turn. A pane with no CLI reference is not."""
+        return getattr(self.cli(), "_agent_running", None) is True
+
     def nudge_time(self):
         try:
             return os.stat(os.path.join(self.state, "agents", self.name + ".nudge")).st_mtime_ns
@@ -200,11 +204,18 @@ class Pane:
             if newest != self.declined and self.idle():
                 self.wake(newest)
         # A turn known to be running holds the notice back.
-        elif (newest not in (self.noticed, self.declined)
-              and getattr(self.cli(), "_agent_running", None) is not True
-              and self.gated(newest)):
-            self.noticed = newest
-            self.run("notice", self.name, newest, senders)
+        elif newest not in (self.noticed, self.declined) and not self.running():
+            answer = self.gated(newest)
+            if not answer:
+                return
+            newest, senders = answer
+            with self.lock:
+                if newest == self.shown:
+                    return  # a model call had it while `due` ran
+            # Those forks take time: a turn begun meanwhile gets the line.
+            if not self.running():
+                self.noticed = newest
+                self.run("notice", self.name, newest, senders)
 
     def gated(self, asked):
         """The gated `due`: (newest, senders), or None; a decline is remembered."""
