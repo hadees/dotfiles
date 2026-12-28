@@ -14,13 +14,30 @@ the operator thought up, and runs the pane to think in. The rest of the script i
 
 ## The bar
 
-The bar is `Lead, Ideas, Console, PRs[, Hermes]`. **Ideas is the slot `ideas`** (session `<repo>-ideas`).
+The bar is `Lead, Ideas, Console, PRs[, Hermes][, agy][, Codex]`. **Ideas is the slot `ideas`** (session `<repo>-ideas`).
 `build_base` returns the root and three peers under an id prefix: `<prefix>.ideas` (command `claude-peer
 run --as ideas --wait`), `<prefix>.console` (label `Console`, command `claude-peer console`) and
 `<prefix>.prs` (label `PRs`, command `claude-peer prs`). `Claude Peers` (`claudePeer.workgroup`) has
-four sessions and `Claude Peers + Hermes` (`claudePeer.h`) five, Hermes last (`with_hermes` is
-unchanged). The root's id, which the Enter triggers are keyed to, is
-`<prefix>.main` as before.
+four sessions; a definition with agent panes adds one each after them. The root's id, which the
+Enter triggers are keyed to, is `<prefix>.main` as before.
+
+**The agent panes.** A pane cannot remove itself, so there is one definition per set of agents,
+eight in all. The kinds, in bar order, are `hermes` (letter `h`, label `Hermes`), `agy` (`a`,
+`agy`) and `codex` (`c`, `Codex`). A definition's id is `claudePeer.` plus the letters of its
+set (`claudePeer.h`, `claudePeer.ac`), its name `Claude Peers` plus ` + <label>` per member,
+its sessions the four moved under the id, then `<id>.<kind>` per member with command
+`claude-peer <kind> --wait`; its key is `base` plus `/<kind>` per member. `with_agents` builds
+them; `Claude Peers + Hermes` itself is still `with_hermes`, which the overlay pair uses, and a
+test holds the two equal. `status` says `workgroup:` and `hermes:` for the first two and counts
+the other six on one `agents:` line.
+The definitions double with each agent kind, so a fourth kind is the point to build only the
+sets a machine's configuration can route.
+
+**The keys file.** After the store is saved, `install` writes
+`${XDG_STATE_HOME:-~/.local/state}/claude-peer/keys`, the key of each of the eight, one per
+line. `claude()` sends a key naming `agy` or `codex` only when the file lists it: a key no
+trigger matches puts the tab in no workgroup, the reason the enter file exists
+(`claude-peer.md`, "The state file is the gate").
 
 **The Console pane** (`claude-peer console`, no argument) is a viewer with no slot, claim or
 worktree. It starts where the Lead stands and `exec`s
