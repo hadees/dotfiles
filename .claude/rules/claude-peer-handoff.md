@@ -29,7 +29,7 @@ the Hermes, agy and Codex panes something by postbox mail, addressed to what
 `postbox-agent name <kind>` prints. It never hands one work by mail, because the
 pane is told that no sender's name can be proven: a task for Hermes stays
 `hermes_peer -z "<task>"`; agy and Codex take work only from the operator, so do
-not ask him to relay one. Overlay peers and peers of another profile are not
+not ask them to relay one. Overlay peers and peers of another profile are not
 Lead's. The merge gate is in `merge-gate.md`.
 
 **Stop.** `stop <slot> [--force]` finds the claude under the claim's pid by its
