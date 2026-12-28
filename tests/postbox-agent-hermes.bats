@@ -147,16 +147,84 @@ until(lambda: calls("notice"))
 passes()
 assert calls("open")[0].endswith("--wake notice")
 assert calls("notice") == ["notice QuietFox 7 BoldOwl"]
-assert not ctx.injected and "due QuietFox" not in calls()
+assert not ctx.injected and calls().count("due QuietFox") == 1
+# `notice` marked it told, and its line still waits for the model
+context = ctx.hooks["pre_llm_call"]()["context"]
+assert context.endswith("stub unread for QuietFox from BoldOwl"), context
 PY
   git config --file "$GIT_CONFIG_GLOBAL" postbox.agent.hermes-inject false
-  rm "$STUB/postbox-agent.calls"
+  rm "$STUB/postbox-agent.calls" "$STUB/told.QuietFox"
   drive <<'PY'
 ctx = start(Cli())
 until(lambda: calls("notice"))
 passes()
 assert calls("open")[0].endswith("--wake notice")
 assert not ctx.injected
+PY
+}
+
+@test "the notice waits out a running turn and is not sent for a mail a gate declines" {
+  git config --file "$GIT_CONFIG_GLOBAL" postbox.agent.hermes-inject false
+  mail 7 BoldOwl
+  drive <<'PY'
+cli = Cli()
+cli._agent_running = True
+ctx = start(cli)
+passes()
+assert not calls("notice") and "due QuietFox" not in calls()
+put("due.QuietFox.rc", "3")  # postbox.agent.wake false, or past a cap
+cli._agent_running = False
+passes()
+assert not calls("notice") and calls().count("due QuietFox") == 1
+assert ctx.hooks["pre_llm_call"]()["context"].endswith("stub unread for QuietFox from BoldOwl")
+os.remove(stub + "/due.QuietFox.rc")
+put("due.QuietFox", "1\t8\tBoldOwl")
+until(lambda: calls("notice"))
+assert calls("notice") == ["notice QuietFox 8 BoldOwl"]
+PY
+}
+
+@test "a model call while the thread is looking or waking does not get the mail twice" {
+  drive <<'PY'
+class Wakes(Ctx):
+    def inject_message(self, content):
+        self.during = self.hooks["pre_llm_call"]()  # the turn the wake starts
+        return super().inject_message(content)
+
+cli = Cli()
+cli._agent_running = True
+ctx = Wakes(cli)
+plugin.register(ctx)
+hook = ctx.hooks["pre_llm_call"]
+passes()
+hook()  # the note
+real, raced, after = plugin.subprocess.run, [], []
+
+def run(argv, **kwargs):
+    done = real(argv, **kwargs)
+    # a model call that takes the line while a `due --peek` runs, and one at
+    # the start of the next pass
+    if ctx.racing and argv[-1] == "--peek" and not raced:
+        context = hook()
+        if context:
+            raced.append(context)
+    elif ctx.racing and argv[1] == "told" and not after:
+        after.append(hook())
+    return done
+
+ctx.racing = False
+plugin.subprocess.run = run
+put("due.QuietFox", "1\t7\tBoldOwl")
+until(lambda: calls("text QuietFox unread"))
+passes()
+ctx.racing = True
+until(lambda: after)
+assert after == [None], after
+ctx.racing = False
+put("due.QuietFox", "1\t8\tBoldOwl")
+cli._agent_running = False
+until(lambda: ctx.injected)
+assert ctx.during is None, ctx.during
 PY
 }
 

@@ -70,6 +70,7 @@ class Pane:
         self.note = None  # until a model call has had it
         self.pending = None  # (newest, line) for the next model call
         self.shown = None  # the newest a model call read, not yet `told`
+        self.lock = threading.Lock()  # pending and shown: two threads
         self.line = (None, "")  # the line for one (newest, due status)
         self.woke = None
         self.declined = None  # the newest a gate turned down
@@ -174,48 +175,68 @@ class Pane:
         if self.method == "notice" and self.may_inject and self.cli() is not None:
             if self.open("inject"):
                 self.record(f"wake is now inject: the CLI reference came after {self.waited()} s")
-        if self.shown:
-            newest, self.shown = self.shown, None
-            self.run("told", self.name, newest)
+        with self.lock:
+            shown, self.shown = self.shown, None
+        if shown:
+            self.run("told", self.name, shown)
         peek = self.run("due", self.name, "--peek")
         if peek.returncode not in (0, 4):
-            self.pending = None
+            with self.lock:
+                # `notice` marked that mail told: its line still waits for a
+                # model call.
+                if self.pending and self.pending[0] != self.noticed:
+                    self.pending = None
             self.declined = None  # `due` also exits 3 when the daemon is down
             return
         newest, senders = peek.stdout.strip().split("\t")[1:3]
-        if newest == self.woke:
-            self.pending = None
-            return
         exposed = peek.returncode == 4
         if self.line[0] != (newest, exposed):
             what = ("exposed",) if exposed else ("unread", senders)
             self.line = ((newest, exposed), self.run("text", self.name, *what).stdout.strip())
-        self.pending = (newest, self.line[1]) if self.line[1] else None
-        if exposed:
+        with self.lock:
+            # A model call or a wake may have had it, one while `due` ran.
+            had = newest in (self.woke, self.shown)
+            self.pending = (newest, self.line[1]) if self.line[1] and not had else None
+        if had or exposed:
             return
         if self.method == "inject":
             if newest != self.declined and self.idle():
                 self.wake(newest)
-        elif newest != self.noticed:
+        # A turn known to be running holds the notice back.
+        elif (newest not in (self.noticed, self.declined)
+              and getattr(self.cli(), "_agent_running", None) is not True
+              and self.gated(newest)):
             self.noticed = newest
             self.run("notice", self.name, newest, senders)
 
-    def wake(self, asked):
+    def gated(self, asked):
+        """The gated `due`: (newest, senders), or None; a decline is remembered."""
         due = self.run("due", self.name)
         if due.returncode == 3:
             self.declined = asked  # once per mail, not once per tick
-        if due.returncode:
+        return None if due.returncode else due.stdout.strip().split("\t")[1:3]
+
+    def wake(self, asked):
+        answer = self.gated(asked)
+        if not answer:
             return
-        newest, senders = due.stdout.strip().split("\t")[1:3]
+        newest, senders = answer
         text = self.run("text", self.name, "wake", senders).stdout.strip()
-        # Those two forks take time. On a running turn inject_message
-        # interrupts it, so ask again with nothing between this and the call.
-        if not text or not self.idle():
+        if not text:
             return
-        if self.ctx.inject_message(text):
+        # Taken off the next model call before the wake can start one.
+        with self.lock:
+            if newest == self.shown:
+                return  # a model call had it meanwhile
+            held, self.pending = self.pending, None
+        # Those forks take time. On a running turn inject_message
+        # interrupts it, so ask again with nothing between this and the call.
+        if self.idle() and self.ctx.inject_message(text):
             self.woke = newest
-            self.pending = None
             self.run("told", self.name, newest, "--wake", senders.split(",")[0])
+        else:
+            with self.lock:
+                self.pending = held
 
     def pre_llm_call(self, **_):
         """No subprocess here: the thread has the lines ready."""
@@ -224,9 +245,11 @@ class Pane:
             if self.note:
                 parts.append(self.note)
                 self.note = None
-            pending, self.pending = self.pending, None
+            with self.lock:
+                pending, self.pending = self.pending, None
+                if pending:
+                    self.shown = pending[0]
             if pending:
-                self.shown = pending[0]
                 parts.append(pending[1])
             return {"context": "\n\n".join(parts)} if parts else None
         except Exception:
