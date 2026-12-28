@@ -981,20 +981,63 @@ assert_incoming() { # name value
   [ "$output" = "$(printf 'personal\tshields-up\t-\nwork\tpolicy\t22,47602')" ]
 }
 
-@test "tailnet exposure: a daemon that errors, hangs or has no socket is down, which is closed" {
-  # personal: no prefs fixture, so the stub CLI fails. work: it never answers.
+# tsv_is <rows> [<stderr>]: the two streams of `exposure --tsv`, each exactly.
+tsv_is() {
+  "$TAILNET_BIN" exposure --tsv > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" || return 1
+  [ "$(cat "$BATS_TEST_TMPDIR/out")" = "$1" ] && [ "$(cat "$BATS_TEST_TMPDIR/err")" = "${2-}" ] && return 0
+  cat "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/err"
+  return 1
+}
+
+@test "tailnet exposure: a daemon that hangs or has no socket is down, which is closed" {
   : > "$TS_FIXTURES/work.hang"
-  SECONDS=0
-  run "$TAILNET_BIN" exposure --tsv
-  [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'personal\tdown\t-\nwork\tdown\t-')" ]
-  [ "$SECONDS" -lt 8 ]
-  rm "$STATE/work/tailscaled.sock"
+  rm "$STATE/personal/tailscaled.sock"
   : > "$TS_LOG"
+  SECONDS=0
+  tsv_is "$(printf 'personal\tdown\t-\nwork\tdown\t-')"
+  [ "$SECONDS" -lt 8 ]
+  ! grep -q "personal/tailscaled.sock" "$TS_LOG" || false
   run "$TAILNET_BIN" exposure --port 8765
   [ "$status" -eq 0 ]
   [ "$output" = "closed (0 shields-up, 0 by asserted policy, 2 down)" ]
-  ! grep -q "work/tailscaled.sock" "$TS_LOG"
+}
+
+@test "tailnet exposure: a failing or unreadable debug prefs is open, even with policy asserted" {
+  # personal: no prefs fixture, so the stub CLI fails. work: no ShieldsUp line.
+  echo '{}' > "$TS_FIXTURES/work.prefs"
+  assert_incoming personal policy
+  assert_incoming work policy
+  tsv_is "$(printf 'personal\topen\t*\nwork\topen\t*')" \
+    "$(printf 'tailnet: personal: debug prefs failed, read as open\ntailnet: work: no ShieldsUp in debug prefs, read as open')"
+  run "$TAILNET_BIN" exposure --port 8765
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"open (2 tailnet daemon(s) admit port 8765)"* ]]
+  [[ "$output" != *personal* && "$output" != *work* ]]
+}
+
+@test "tailnet exposure: a socket with no usable CLI is open" {
+  # A tailscaled with no sibling, and the only tailscale a shim for the app:
+  # cli refuses both, so no real CLI is reachable from here.
+  mkdir "$BATS_TEST_TMPDIR/lonely"
+  mv "$BIN/tailscaled" "$BATS_TEST_TMPDIR/lonely/"
+  printf '#!/bin/sh\n# exec /Applications/Tailscale.app/Contents/MacOS/Tailscale\nexit 1\n' > "$BIN/tailscale"
+  PATH="$BATS_TEST_TMPDIR/lonely:$PATH"
+  tsv_is "$(printf 'personal\topen\t*\nwork\topen\t*')" \
+    "$(printf 'tailnet: personal: no usable tailscale CLI, read as open\ntailnet: work: no usable tailscale CLI, read as open')"
+}
+
+@test "tailnet exposure: the assertion comes from the global config and its includes, never a repo's" {
+  prefs personal true
+  prefs work false
+  local repo
+  repo=$(make_repo https://github.com/octo-work-org/repo.git)
+  cd "$repo"
+  git config tailnet-daemon.work.incoming policy
+  [ "$(git config --get tailnet-daemon.work.incoming)" = policy ]
+  tsv_is "$(printf 'personal\tshields-up\t-\nwork\topen\t*')"
+  git config --file "$BATS_TEST_TMPDIR/included" tailnet-daemon.work.incoming policy
+  git config --file "$GIT_CONFIG_GLOBAL" include.path "$BATS_TEST_TMPDIR/included"
+  tsv_is "$(printf 'personal\tshields-up\t-\nwork\tpolicy\t-')"
 }
 
 @test "tailnet exposure --port: shields down and nothing asserted admits it, and names no tailnet" {
@@ -1025,7 +1068,7 @@ assert_incoming() { # name value
     assert_incoming work "$v"
     "$TAILNET_BIN" exposure --tsv > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err"
     [ "$(cat "$BATS_TEST_TMPDIR/out")" = "$(printf 'personal\tshields-up\t-\nwork\topen\t*')" ] || { echo "value: $v"; false; }
-    [ "$(wc -l < "$BATS_TEST_TMPDIR/err")" -eq 1 ] || { echo "value: $v"; false; }
+    [ "$(cat "$BATS_TEST_TMPDIR/err")" = "tailnet: work: its incoming assertion is not policy or policy:<port>[,<port>...], read as open" ] || { echo "value: $v"; false; }
   done
   run "$TAILNET_BIN" exposure --port 8765
   [ "$status" -eq 1 ]

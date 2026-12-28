@@ -652,32 +652,50 @@ cmd_status() {
 
 # --- exposure: what a daemon lets in from its tailnet -----------------------
 
-# `debug prefs` of one daemon; fails when it does not answer within 2 seconds.
-# Polled, not `timeout`: macOS has none of its own.
+# `debug prefs` of one daemon: 124 when it does not answer within 2 seconds, 1
+# when the CLI fails. Polled, not `timeout`: macOS has none of its own.
 daemon_prefs() { # cli sock
   "$1" --socket="$2" debug prefs 2>/dev/null &
   dp_pid=$! dp_i=0
   while kill -0 "$dp_pid" 2>/dev/null; do
-    [ "$dp_i" -lt 20 ] || { kill -9 "$dp_pid" 2>/dev/null; break; }
+    if [ "$dp_i" -ge 20 ]; then
+      kill -9 "$dp_pid" 2>/dev/null
+      wait "$dp_pid" 2>/dev/null
+      return 124
+    fi
     sleep 0.1
     dp_i=$((dp_i + 1))
   done
-  wait "$dp_pid" 2>/dev/null
+  wait "$dp_pid" 2>/dev/null || return 1
 }
 
-# Everything not shown to be closed is `open`, a missing CLI and a value of the
-# assertion that does not parse included.
+# What cannot be known reads `open`, never closed. --port sets ex_anon: its
+# output names no tailnet.
+exposure_unknown() { # name reason
+  ex_who=$1
+  [ -z "${ex_anon-}" ] || ex_who='a daemon'
+  printf 'tailnet: %s: %s, read as open\n' "$ex_who" "$2" >&2
+  printf 'open\t*\n'
+}
+
+# The assertion is read from the global config only: a repository's own config
+# must not be able to close a port.
 exposure_of() { # name -> "state<TAB>ports"
   ex_s=$(sock_path "$1")
   [ -S "$ex_s" ] || { printf 'down\t-\n'; return; }
-  if ex_c=$(cli); then
-    ex_prefs=$(daemon_prefs "$ex_c" "$ex_s") || { printf 'down\t-\n'; return; }
-    if printf '%s\n' "$ex_prefs" | grep -q '^[[:space:]]*"ShieldsUp": *true'; then
-      printf 'shields-up\t-\n'
-      return
-    fi
-  fi
-  if ex_v=$(command git config --get "tailnet-daemon.$1.incoming" 2>/dev/null); then
+  ex_c=$(cli) || { exposure_unknown "$1" 'no usable tailscale CLI'; return; }
+  ex_prefs=$(daemon_prefs "$ex_c" "$ex_s")
+  case $? in
+    0) ;;
+    124) printf 'down\t-\n'; return;;
+    *) exposure_unknown "$1" 'debug prefs failed'; return;;
+  esac
+  case $(printf '%s\n' "$ex_prefs" | sed -n 's/^[[:space:]]*"ShieldsUp": *\([a-z]*\).*/\1/p') in
+    true) printf 'shields-up\t-\n'; return;;
+    false) ;;
+    *) exposure_unknown "$1" 'no ShieldsUp in debug prefs'; return;;
+  esac
+  if ex_v=$(command git config --global --includes --get "tailnet-daemon.$1.incoming" 2>/dev/null); then
     case $ex_v in
       policy) printf 'policy\t-\n'; return;;
       policy:*)
@@ -687,7 +705,8 @@ exposure_of() { # name -> "state<TAB>ports"
           *) printf 'policy\t%s\n' "$ex_p"; return;;
         esac;;
     esac
-    printf 'tailnet: a tailnet-daemon.<name>.incoming value is not policy or policy:<port>[,<port>...], read as open\n' >&2
+    exposure_unknown "$1" 'its incoming assertion is not policy or policy:<port>[,<port>...]'
+    return
   fi
   printf 'open\t*\n'
 }
@@ -711,6 +730,7 @@ cmd_exposure() {
     --port)
       [ $# -eq 2 ] || usage
       case $2 in ''|*[!0-9]*|0*) usage;; esac
+      ex_anon=1
       exposure_rows | awk -F'\t' -v port="$2" '
         $2 == "shields-up" { up++; next }
         $2 == "down" { down++; next }
