@@ -1,0 +1,61 @@
+#!/bin/sh
+# TEST STAND-IN for bin/executable_postbox: `name`, `unread`, `register`,
+# `exposure`, `project`, `url`, `dir`, `notify` and `courier`.
+#
+# Appends its arguments, one line a call, to $BATS_TEST_TMPDIR/stub/postbox.calls
+# and answers from files in that directory:
+#   name.<sha>     the name for a key or directory, else QuietFox; <sha> is
+#                  `printf '%s' <key> | git hash-object --stdin`
+#   unread.<Name>  the line `unread` prints; without it, exit 1
+#   daemon.down    `unread` exits 3
+#   register.rc    the exit status of `register`, else 0
+#   exposure.open  `exposure` says open and exits 1
+# `courier` also saves its stdin to courier.stdin and POSTBOX_SENDER to
+# courier.sender.
+d=${BATS_TEST_TMPDIR:?}/stub
+{ printf '%s' "$*" | tr '\n' ' '; echo; } >>"$d/postbox.calls"
+
+case ${1:-} in
+  name)
+    shift
+    source=''
+    [ "${1-}" != --source ] || { source=yes; shift; }
+    if [ "${1-}" = --key ]; then
+      [ -n "${2-}" ] || exit 1
+      key=$2
+    else
+      key=${1:-.}
+    fi
+    f=$d/name.$(printf '%s' "$key" | git hash-object --stdin)
+    name=QuietFox
+    [ ! -f "$f" ] || name=$(cat "$f")
+    if [ -n "$source" ]; then printf '%s\thash\n' "$name"; else printf '%s\n' "$name"; fi
+    ;;
+  unread)
+    [ ! -f "$d/daemon.down" ] || exit 3
+    [ -f "$d/unread.${2-}" ] || exit 1
+    cat "$d/unread.$2"
+    ;;
+  register)
+    rc=0
+    [ ! -f "$d/register.rc" ] || rc=$(cat "$d/register.rc")
+    [ "$rc" != 1 ] || echo 'postbox stub: register failed' >&2
+    exit "$rc"
+    ;;
+  exposure)
+    if [ -f "$d/exposure.open" ]; then
+      echo 'open (1 tailnet daemon(s) admit port 8765)'
+      exit 1
+    fi
+    echo 'closed (1 shields-up, 0 by asserted policy, 0 down)'
+    ;;
+  project) printf '%s\n' "$BATS_TEST_TMPDIR/project" ;;
+  url) echo 'http://127.0.0.1:1/mcp/' ;;
+  dir) printf '%s\n' "$BATS_TEST_TMPDIR/state" ;;
+  notify) ;;
+  courier)
+    printf '%s\n' "${POSTBOX_SENDER-}" >"$d/courier.sender"
+    cat >"$d/courier.stdin"
+    ;;
+  *) echo "postbox stub: not stubbed: ${1-}" >&2; exit 2 ;;
+esac

@@ -1,0 +1,14 @@
+#!/bin/sh
+# TEST STAND-IN for an agent CLI: codex, agy and hermes are this same file
+# under their three names.
+#
+# Appends its arguments, one line a call, to $BATS_TEST_TMPDIR/stub/<tool>.calls,
+# and to <tool>.env the pane's three variables and CODEX_HOME. It prints
+# <tool>.out and exits with <tool>.rc when those files are there.
+d=${BATS_TEST_TMPDIR:?}/stub
+tool=${0##*/}
+{ printf '%s' "$*" | tr '\n' ' '; echo; } >>"$d/$tool.calls"
+printf 'CLAUDE_PEER_AGENT=%s POSTBOX_AGENT_NAME=%s POSTBOX_AGENT_KIND=%s CODEX_HOME=%s\n' \
+  "${CLAUDE_PEER_AGENT-}" "${POSTBOX_AGENT_NAME-}" "${POSTBOX_AGENT_KIND-}" "${CODEX_HOME-}" >>"$d/$tool.env"
+[ ! -f "$d/$tool.out" ] || cat "$d/$tool.out"
+[ ! -f "$d/$tool.rc" ] || exit "$(cat "$d/$tool.rc")"

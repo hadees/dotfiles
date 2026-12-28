@@ -1,0 +1,31 @@
+#!/bin/sh
+# TEST STAND-IN for bin/executable_tailnet: `exposure`, `exposure --tsv` and
+# `exposure --port <n>`.
+#
+# Appends its arguments, one line a call, to $BATS_TEST_TMPDIR/stub/tailnet.calls
+# and answers from exposure.tsv in that directory, one `name<TAB>state<TAB>ports`
+# row a daemon. Without the file there are no daemons.
+d=${BATS_TEST_TMPDIR:?}/stub
+{ printf '%s' "$*" | tr '\n' ' '; echo; } >>"$d/tailnet.calls"
+[ "${1-}" = exposure ] || { echo "tailnet stub: not stubbed: ${1-}" >&2; exit 2; }
+rows=$d/exposure.tsv
+[ -f "$rows" ] || rows=/dev/null
+
+case ${2-} in
+  --tsv) cat "$rows" ;;
+  --port)
+    awk -F '\t' -v port="${3:?}" '
+      { daemons++ }
+      $2 == "shields-up" { up++ }
+      $2 == "down" { down++ }
+      $2 == "open" { admit++ }
+      $2 == "policy" { if (index("," $3 ",", "," port ",")) admit++; else policy++ }
+      END {
+        if (admit) { printf "open (%d tailnet daemon(s) admit port %s)\n", admit, port; exit 1 }
+        if (!daemons) print "closed (no tailnet daemons)"
+        else printf "closed (%d shields-up, %d by asserted policy, %d down)\n", up, policy, down
+      }' "$rows"
+    ;;
+  '') awk -F '\t' '{ printf "%-12s %-10s %s\n", $1, $2, $3 }' "$rows" ;;
+  *) echo "tailnet stub: not stubbed: $*" >&2; exit 2 ;;
+esac
