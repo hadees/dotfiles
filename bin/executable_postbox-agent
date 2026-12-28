@@ -29,6 +29,14 @@
 #   postbox-agent mailed [Name...]
 #                             what the courier calls
 #   postbox-agent status [--line]
+#   postbox-agent hook codex|agy <event>
+#                             what the agent's hooks run: its payload on
+#                             stdin, always exit 0
+#   postbox-agent connect|disconnect|settings codex [--home <dir>]
+#   postbox-agent connect|disconnect|settings agy
+#   postbox-agent connect|disconnect|settings hermes --profile <name>
+#                             add the mail tools and the hooks to the agent's
+#                             own configuration, take them out, or print them
 set -u
 
 warn() { printf 'postbox-agent: %s\n' "$*" >&2; }
@@ -388,6 +396,341 @@ cmd_status() {
   printf 'caps: %s wakes an hour, %s a day\n' "$(cap postbox.agent.wake-max 6)" "$(cap postbox.agent.wake-max-day 24)"
 }
 
+# --- the agents' hooks ------------------------------------------------------
+
+# The pane a hook runs in: $POSTBOX_AGENT_NAME when set, else the open record
+# whose dir is the payload's cwd.
+hook_pane() { # kind cwd
+  if [ -n "${POSTBOX_AGENT_NAME-}" ]; then
+    load "$POSTBOX_AGENT_NAME" && [ "$kind" = "$1" ]
+    return
+  fi
+  [ -n "$2" ] && here=$(cd "$2" 2>/dev/null && pwd -P) || return 1
+  for f in "$agents"/*.rec; do
+    f=${f##*/}
+    load "${f%.rec}" && [ "$kind" = "$1" ] && [ "$dir" = "$here" ] && alive "$pid" && return 0
+  done
+  return 1
+}
+
+# What a turn boundary may be told, into line (empty: nothing) and newest.
+peek_line() {
+  line='' newest=''
+  out=$(cmd_due "$name" --peek)
+  case $? in
+    0) line=$(cmd_text "$name" unread "$(printf '%s\n' "$out" | cut -f3)") ;;
+    4) line=$(cmd_text "$name" exposed) ;;
+    *) return 0 ;;
+  esac
+  newest=$(printf '%s\n' "$out" | cut -f2)
+}
+told_line() { [ -z "$line" ] || mark_told "$newest"; }
+
+# A conversation's first words, into text: the note, then the line. Its id goes
+# into the record.
+start_text() { # session-id
+  (cmd_session "$name" "$1") >/dev/null 2>&1
+  peek_line
+  text=$(cmd_note "$name")
+  [ -z "$line" ] || text="$text
+$line"
+}
+
+agy_inject() {
+  python3 -c 'import json, sys
+print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": sys.argv[1]}}]}))' "$1"
+}
+
+# The name of ANTIGRAVITY_LS_ADDRESS only, never its value.
+agy_start() { # conversation-id
+  if [ -n "${ANTIGRAVITY_LS_ADDRESS+set}" ]; then log 'agentapi env present'; else log 'agentapi env absent'; fi
+  start_text "$1"
+  agy_inject "$text"
+}
+
+# A turn that ends: one continuation when the gated `due` allows a wake.
+hook_stop() { # continued-already(True|False) decision
+  if [ "$1" != True ] && out=$(cmd_due "$name"); then
+    senders=$(printf '%s\n' "$out" | cut -f3)
+    if text=$(cmd_text "$name" wake "$senders"); then
+      python3 -c 'import json, sys
+print(json.dumps({"decision": sys.argv[1], "reason": sys.argv[2]}))' "$2" "$text"
+      cmd_told "$name" "$(printf '%s\n' "$out" | cut -f2)" --wake "${senders%%,*}"
+      return
+    fi
+  fi
+  cmd_turn "$name" idle
+}
+
+# An agent's send, handed to the courier under the pane's name and directory:
+# the courier passes over a Claude session in the payload's cwd. agy gives no
+# tool result, so its call is put into the courier's shape.
+relay_send() { # sent|tool
+  out=$(printf '%s' "$payload" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+named = True
+if sys.argv[1] == "tool":
+    args = (d.get("toolCall") or {}).get("args") or {}
+    named = any(args.get(k) for k in ("to", "cc", "bcc"))
+    d = {"tool_name": "mcp__postbox__send_message", "cwd": d.get("cwd"), "tool_input": args}
+if sys.argv[2] != "-":
+    d["cwd"] = sys.argv[2]
+print("named" if named else "unnamed")
+print(json.dumps(d))' "$1" "$dir") || return 0
+  [ "$dir" != - ] || log 'sent, no directory of its own'
+  case $out in unnamed*) log 'sent, recipients not in the call' ;; esac
+  printf '%s\n' "${out#*
+}" | POSTBOX_SENDER=$name "$P" courier >/dev/null 2>&1
+}
+
+hook_run() { # kind event  (stdin: the payload)
+  agent_kind=$1 event=$2
+  state_init || return 0
+  # The hooks load in every run of the agent: with no pane open, stop here.
+  set -- "$agents"/*.rec
+  [ -f "$1" ] || return 0
+  payload=$(cat)
+  # agy runs `tool` after every tool call.
+  if [ "$agent_kind $event" = 'agy tool' ]; then
+    case $payload in *send_message*|*reply_message*) ;; *) return 0 ;; esac
+  fi
+  # One field a line. agy leaves a zero or false field out of its payload.
+  fields=$(printf '%s' "$payload" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+for key, absent in (("cwd", ""), ("session_id", ""), ("conversationId", ""), ("stop_hook_active", False),
+                    ("invocationNum", 0), ("continuationActive", False), ("terminationReason", "")):
+    print(str(d.get(key, absent)).replace("\n", " "))') || return 0
+  { IFS= read -r cwd; IFS= read -r session; IFS= read -r conversation; IFS= read -r active
+    IFS= read -r invocation; IFS= read -r continuing; IFS= read -r ended; } <<EOF
+$fields
+EOF
+  hook_pane "$agent_kind" "$cwd" || return 0
+  case "$agent_kind $event" in
+    'codex start') start_text "$session"; printf '%s\n' "$text"; told_line ;;
+    'codex prompt')
+      cmd_turn "$name" busy
+      peek_line
+      [ -z "$line" ] || printf '%s\n' "$line"
+      told_line ;;
+    'codex stop') hook_stop "$active" block ;;
+    'codex sent') relay_send sent ;;
+    'agy start') agy_start "$conversation"; told_line ;;
+    'agy invocation')
+      [ "$invocation" = 0 ] || return 0
+      cmd_turn "$name" busy
+      # agy runs SessionStart once per new conversation, so a continued one
+      # may never have run it.
+      if [ "$(rec_get session)" = - ]; then
+        agy_start "$conversation"
+      else
+        peek_line
+        [ -z "$line" ] || agy_inject "$line"
+      fi
+      told_line ;;
+    'agy stop')
+      [ "$ended" = NO_TOOL_CALL ] || continuing=True
+      hook_stop "$continuing" continue ;;
+    'agy tool') relay_send tool ;;
+  esac
+}
+
+# agy parses stdout strictly, so every agy branch prints exactly one object.
+cmd_hook() {
+  out=$(hook_run "${1-}" "${2-}")
+  [ -n "$out" ] || [ "${1-}" != agy ] || out='{}'
+  [ -z "$out" ] || printf '%s\n' "$out"
+  exit 0
+}
+
+# --- connect ----------------------------------------------------------------
+
+# The hook handlers of codex and agy: add them to <file>, remove them, or print
+# them. Exit 1, the file untouched, when it is not a JSON object of hooks.
+# Codex trusts a hook by a hash of its definition: the command strings are
+# frozen.
+edit_hooks() { # add|remove|print codex|agy [file]
+  python3 -c '
+import json, os, sys
+op, kind = sys.argv[1:3]
+path = sys.argv[3] if len(sys.argv) > 3 else None
+if kind == "codex":
+    key, fallback = "hooks", "true"
+    events = (("SessionStart", "start", None), ("UserPromptSubmit", "prompt", None), ("Stop", "stop", None),
+              ("PostToolUse", "sent", "mcp__postbox__send_message|mcp__postbox__reply_message"))
+else:
+    key, fallback = "postbox", "echo \x27{}\x27"
+    events = (("SessionStart", "start", None), ("PreInvocation", "invocation", None), ("Stop", "stop", None),
+              ("PostToolUse", "tool", "*"))
+data = {}
+if path and os.path.exists(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except ValueError:
+        sys.exit(1)
+if not isinstance(data, dict) or not isinstance(data.get(key, {}), dict):
+    sys.exit(1)
+root = data.get(key, {})
+changed = False
+for event, arg, matcher in events:
+    command = "[ -x ~/bin/postbox-agent ] && exec ~/bin/postbox-agent hook %s %s || %s" % (kind, arg, fallback)
+    entries = root.get(event, [])
+    if not isinstance(entries, list):
+        sys.exit(1)
+    def ours(h):
+        return isinstance(h, dict) and h.get("command") == command
+    def holds(e):
+        return isinstance(e, dict) and any(ours(h) for h in e.get("hooks") or [])
+    if op == "remove":
+        kept = []
+        for e in entries:
+            if holds(e):
+                e = dict(e, hooks=[h for h in e["hooks"] if not ours(h)])
+                if not e["hooks"]:
+                    continue
+            if not ours(e):
+                kept.append(e)
+        if kept != entries:
+            changed = True
+            if kept:
+                root[event] = kept
+            else:
+                del root[event]
+    elif not any(ours(e) or holds(e) for e in entries):
+        handler = {"type": "command", "command": command}
+        if matcher:
+            handler = {"matcher": matcher, "hooks": [handler]}
+        elif kind == "codex":
+            handler = {"hooks": [handler]}
+        root[event] = entries + [handler]
+        changed = True
+if root:
+    data[key] = root
+else:
+    data.pop(key, None)
+if op == "print":
+    print(json.dumps(data, indent=2))
+elif changed and not data:
+    os.remove(path)
+elif changed:
+    real = os.path.realpath(path)
+    tmp = "%s.%d" % (real, os.getpid())
+    with open(tmp, "w") as f:
+        f.write(json.dumps(data, indent=2) + "\n")
+    if os.path.exists(real):
+        os.chmod(tmp, os.stat(real).st_mode & 0o7777)
+    os.replace(tmp, real)' "$@"
+}
+
+has_postbox() { awk '$1 == "postbox" { found = 1 } END { exit !found }'; }
+
+# connect, disconnect and settings: <kind> and its one option, into akind,
+# chome and pdir, with the plugin's place in link and its source in plugin.
+agent_args() {
+  [ $# -ge 1 ] && is_kind "$1" || usage
+  akind=$1 chome='' profile=''
+  shift
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case "$akind $1" in
+      'codex --home') chome=$2 ;;
+      'hermes --profile') profile=$2 ;;
+      *) usage ;;
+    esac
+    shift 2
+  done
+  [ -x "$P" ] && url=$("$P" url) || exit 3
+  case $akind in
+    codex) chome=${chome:-${CODEX_HOME:-$HOME/.codex}} ;;
+    agy) chome=$HOME/.gemini/config ;;
+    hermes)
+      case $profile in ''|.*|*[!A-Za-z0-9._-]*) usage ;; esac
+      pdir=$HOME/.hermes
+      [ "$profile" = default ] || pdir=$pdir/profiles/$profile
+      link=$pdir/plugins/postbox-wake
+      plugin=$HOME/.local/share/postbox-agent/hermes/postbox-wake ;;
+  esac
+}
+
+our_link() { [ -L "$link" ] && [ "$(readlink "$link")" = "$plugin" ]; }
+
+mcp_lines() { printf 'mcp_servers:\n  postbox:\n    url: %s\n' "$url"; }
+
+# <home>/.postbox-agent-added-mcp says the MCP entry is ours to remove.
+cmd_connect() {
+  agent_args "$@"
+  case $akind in
+    hermes)
+      [ -d "$pdir" ] || { warn "no Hermes profile at $pdir"; exit 1; }
+      [ -d "$plugin" ] || { warn "the plugin is not deployed at $plugin"; exit 1; }
+      command -v hermes >/dev/null 2>&1 || { warn 'no hermes on PATH'; exit 1; }
+      if ! our_link; then
+        [ ! -e "$link" ] && [ ! -L "$link" ] || { warn "$link is something else; left as it is"; exit 1; }
+        mkdir -p "$pdir/plugins" && ln -s "$plugin" "$link" || exit 1
+      fi
+      # The plugin replaces no built-in tool; without the flag hermes asks.
+      hermes -p "$profile" plugins enable --no-allow-tool-override postbox-wake || exit 1
+      hermes -p "$profile" mcp list 2>/dev/null | has_postbox ||
+        { printf 'postbox-agent: add to %s/config.yaml:\n' "$pdir"; mcp_lines; }
+      return ;;
+    codex) [ -d "$chome" ] || { warn "no Codex home at $chome"; exit 1; } ;;
+  esac
+  command -v "$akind" >/dev/null 2>&1 || { warn "no $akind on PATH"; exit 1; }
+  mkdir -p "$chome" || exit 1
+  edit_hooks add "$akind" "$chome/hooks.json" ||
+    { warn "$chome/hooks.json is not a JSON object of hooks; left as it is"; exit 1; }
+  if [ "$akind" = codex ]; then
+    if ! CODEX_HOME=$chome codex mcp list 2>/dev/null | has_postbox; then
+      CODEX_HOME=$chome codex mcp add postbox --url "$url" || exit 1
+      : > "$chome/.postbox-agent-added-mcp"
+    fi
+    printf 'postbox-agent: trust the hooks once with /hooks in a Codex session of %s. They load in every Codex run of that home and do nothing outside an agent pane.\n' "$chome"
+  else
+    if ! agy mcp list 2>/dev/null | has_postbox; then
+      agy mcp add postbox "$url" || exit 1
+      : > "$chome/.postbox-agent-added-mcp"
+    fi
+    printf 'postbox-agent: agy connected in %s\n' "$chome"
+  fi
+}
+
+cmd_disconnect() {
+  agent_args "$@"
+  if [ "$akind" = hermes ]; then
+    our_link || return 0
+    hermes -p "$profile" plugins disable postbox-wake && rm "$link" || exit 1
+    return
+  fi
+  [ -d "$chome" ] || return 0
+  edit_hooks remove "$akind" "$chome/hooks.json" ||
+    { warn "$chome/hooks.json is not a JSON object of hooks; left as it is"; exit 1; }
+  [ -f "$chome/.postbox-agent-added-mcp" ] || return 0
+  if [ "$akind" = codex ]; then
+    CODEX_HOME=$chome codex mcp remove postbox || exit 1
+  else
+    agy mcp remove postbox || exit 1
+  fi
+  rm -f "$chome/.postbox-agent-added-mcp"
+}
+
+cmd_settings() {
+  agent_args "$@"
+  case $akind in
+    codex)
+      printf 'CODEX_HOME=%s codex mcp add postbox --url %s\n%s/hooks.json:\n' "$chome" "$url" "$chome"
+      edit_hooks print codex ;;
+    agy)
+      printf 'agy mcp add postbox %s\n%s/hooks.json:\n' "$url" "$chome"
+      edit_hooks print agy ;;
+    hermes)
+      printf 'ln -s %s %s\nhermes -p %s plugins enable --no-allow-tool-override postbox-wake\n%s/config.yaml:\n' \
+        "$plugin" "$link" "$profile" "$pdir"
+      mcp_lines ;;
+  esac
+}
+
 # --- dispatch ---------------------------------------------------------------
 
 cmd=${1:-status}
@@ -405,7 +748,10 @@ case $cmd in
   notice)  cmd_notice "$@" ;;
   mailed)  cmd_mailed "$@" ;;
   status)  cmd_status "$@" ;;
-  hook|connect|disconnect|settings) warn "$cmd: not built yet"; exit 2 ;;
+  hook)    cmd_hook "$@" ;;
+  connect) cmd_connect "$@" ;;
+  disconnect) cmd_disconnect "$@" ;;
+  settings) cmd_settings "$@" ;;
   -h|--help|help) usage ;;
   *) warn "unknown command '$cmd' (try: postbox-agent --help)"; exit 2 ;;
 esac

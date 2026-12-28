@@ -13,8 +13,7 @@ been told about, and may it be told or woken. `bin/postbox` knows nothing of
 agents; this script calls it (`$POSTBOX_AGENT_POSTBOX`, else `~/bin/postbox`)
 and keeps its state in `$(postbox dir)/agents`. Every verb runs once and
 exits: no loop, no signal handler, no background process. `--help` lists the
-verbs. `hook`, `connect`, `disconnect` and `settings` print `not built yet`
-and exit 2.
+verbs.
 
 **One name per repository and kind** (`hermes`, `agy`, `codex`), whatever
 worktree the pane runs in: `postbox name --key
@@ -59,6 +58,56 @@ named open pane, or every open pane with no names: a Hermes pane gets
 record's wake method. The only method there is a way to run is `notice`: a
 desktop notice, a `notice (no way into an idle <kind>)` line, and the mail
 marked told.
+
+**Hooks** (`hook codex|agy <event>`, the payload on stdin, always exit 0).
+The pane is `$POSTBOX_AGENT_NAME` when set, else the open record whose `dir` is
+the payload's `cwd`; either way the record's kind must be the hook's. With no
+pane, codex prints nothing and agy prints `{}`, and with no record file at all
+no `python3` starts: the hooks load in every run of that agent. "The line"
+below is `due --peek`'s: `unread` on 0, `exposed` on 4, nothing on any other
+exit, then `told`. A turn is continued only when the gated `due` exits 0, with
+the `wake` text, counted as a wake; a decline never continues one.
+
+| Event | codex | agy |
+| --- | --- | --- |
+| `start` | records the session; prints the note and the line | the same, as one `injectSteps` `systemMessage`; logs `agentapi env present` or `absent` (whether `ANTIGRAVITY_LS_ADDRESS` is set, never its value) |
+| `prompt` / `invocation` | UserPromptSubmit: busy, the line | PreInvocation, `invocationNum` 0 only (agy omits a zero field): busy, the line; with no session recorded, what `start` does, since a continued conversation may never run SessionStart |
+| `stop` | idle, or `{"decision":"block","reason":…}`; never with `stop_hook_active` | idle and `{}`, or `{"decision":"continue","reason":…}`; never with `continuationActive` or a `terminationReason` other than `NO_TOOL_CALL` |
+| `sent` / `tool` | PostToolUse on the two sending tools: the payload to `postbox courier` | PostToolUse on every tool: only a payload naming `send_message` or `reply_message` goes on |
+
+Codex's added context is plain text on stdout, a documented form for both
+SessionStart and UserPromptSubmit. agy parses stdout strictly, so each of its
+branches prints exactly one object.
+
+**The directory a send names.** The courier passes over a Claude session whose
+directory is the payload's `cwd`, and an agent's payload can name any
+directory, the main checkout among them, so `sent` and `tool` set `cwd` to the
+record's `dir`, the pane's own worktree; only a record with no `dir` keeps the
+payload's (`sent, no directory of its own`). The courier gets
+`POSTBOX_SENDER=<Name>`. agy gives the hook no tool result, so `tool` builds
+the courier's shape from the call's arguments; when they hold no `to`, `cc` or
+`bcc` it logs `sent, recipients not in the call`, the courier calls `mailed`
+with no names, and an idle Claude recipient waits for its next prompt.
+
+**`connect`** writes into the agent's own configuration and `disconnect` takes
+out only that; `settings` prints it for a person.
+
+- `codex [--home <dir>]` (else `$CODEX_HOME`, else `~/.codex`; it must
+  exist): `codex mcp add postbox --url …` when `mcp list` does not name it, and
+  four handlers merged into `<home>/hooks.json`. The operator trusts them once
+  with `/hooks`.
+- `agy`: `agy mcp add postbox …` and the named hook `postbox` in
+  `~/.gemini/config/hooks.json`.
+- `hermes --profile <name>` (`default` is `~/.hermes`): links the plugin into
+  that profile and enables it with `--no-allow-tool-override`, which keeps
+  `hermes` from asking; the `mcp_servers` line is printed, not written.
+
+A `hooks.json` that is not a JSON object of hooks is refused and left. An MCP
+entry that was there before is left on `disconnect`: `connect` marks the one it
+added with `<config dir>/.postbox-agent-added-mcp`. **The command strings are
+frozen** (`[ -x ~/bin/postbox-agent ] && exec ~/bin/postbox-agent hook <kind>
+<event> || …`): Codex trusts a hook by a hash of its definition, so a changed
+string silently loses that trust.
 
 **Every text put into an agent is fixed wording** plus vocabulary names, the
 project key and the pane's own paths, never a subject or a body; a sender that
