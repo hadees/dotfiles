@@ -50,6 +50,19 @@
 #   postbox name [--source] [dir]
 #                             this directory's agent name (pin, else hash);
 #                             --source adds a tab and pin | hash | pin-invalid
+#   postbox name [--source] --key <key>
+#                             the name for any key string, by the same rule
+#   postbox project           the project key every agent registers under
+#   postbox url               the MCP endpoint the profiles connect to
+#   postbox unread <Name>     count<TAB>newest<TAB>senders<TAB>depth, never a
+#                             subject; exit 1 no unread mail, 3 no answer
+#   postbox register <Name> <program> [task]
+#                             register an agent that cannot do it itself;
+#                             exit 1 failed, 3 daemon not answering
+#   postbox notify <title> <message>
+#                             the operator's desktop notice
+#   postbox exposure          whether a tailnet daemon lets the port in
+#                             (tailnet exposure's line and exit status)
 #   postbox names [root...]   every repo's name under the roots (default:
 #                             routes.root, else ~/code), flagging pins,
 #                             bad pins and two repos sharing a name
@@ -231,6 +244,11 @@ resolve_name() {
   d=${1:-.}
   [ -d "$d" ] || die "no such directory: $d"
   key=$(key_of "$d") || die "cannot resolve $d"
+  resolve_key "$key"
+}
+# The same for a key given outright.
+resolve_key() {
+  key=$1
   src=hash
   pin=$(git config --get "postbox.$key.name" 2>/dev/null)
   if [ -n "$pin" ]; then
@@ -248,7 +266,12 @@ name_of() { resolve_name "$1" | cut -f1; }
 cmd_name() {
   show=0
   [ "${1-}" = --source ] && { show=1; shift; }
-  r=$(resolve_name "${1:-.}") || exit 1
+  if [ "${1-}" = --key ]; then
+    [ -n "${2-}" ] || die 'name --key needs a key'
+    r=$(resolve_key "$2") || exit 1
+  else
+    r=$(resolve_name "${1:-.}") || exit 1
+  fi
   if [ "$show" = 1 ]; then printf '%s\n' "$r"; else printf '%s\n' "${r%%	*}"; fi
 }
 
@@ -633,8 +656,8 @@ inbox_json() { # name
 
 # Newest unread id and count, from check-inbox's JSON. Tolerant of shape:
 # looks for a list of messages with ids, else a count.
-inbox_summary() { # name -> "count newest-id subjects..."
-  j=$(inbox_json "$1") || return 1
+inbox_summary() { # name [senders] -> count, newest id, then subject lines or senders
+  j=$(inbox_json "$1") || return 3
   [ -n "$j" ] || return 1
   printf '%s' "$j" | python3 -c '
 import json, sys
@@ -662,8 +685,52 @@ for m in msgs[:5]:
     frm = m.get("from") or m.get("sender") or m.get("sender_name") or "?"
     subs.append("%s: %s" % (frm, m.get("subject", "(no subject)")))
 print(count); print(newest)
+if sys.argv[1:] == ["senders"]:
+    # Newest first: the first sender is who sent the latest message. No
+    # subject leaves in this mode.
+    msgs.sort(key=lambda m: int(m["id"]) if str(m.get("id", "")).isdigit() else 0, reverse=True)
+    subs = dict.fromkeys(" ".join(str(m.get("from") or m.get("sender") or m.get("sender_name") or "?").split()) for m in msgs)
 for s in subs: print(s)
-' 2>/dev/null
+' "${2-}" 2>/dev/null || return 3
+}
+
+# `unread`, the public face of inbox_summary, for a caller that may name the
+# senders to an agent: each is a vocabulary name or `?`. depth is always `-`,
+# as check-inbox gives no thread id (.claude/rules/postbox.md).
+cmd_unread() {
+  [ -n "${1-}" ] || usage
+  command -v python3 >/dev/null 2>&1 || exit 3
+  # check-inbox exits 0 and prints nothing for an empty inbox and for a daemon
+  # that is not there alike, so the daemon is asked first.
+  [ -x "$AM" ] && daemon_up || exit 3
+  s=$(inbox_summary "$1" senders) || exit $?
+  count=$(printf '%s\n' "$s" | sed -n 1p); newest=$(printf '%s\n' "$s" | sed -n 2p)
+  [ "${count:-0}" -gt 0 ] 2>/dev/null || exit 1
+  senders=$(printf '%s\n' "$s" | sed '1,2d' | while IFS= read -r f; do valid_name "$f" || printf '?\n'; done \
+    | awk '!seen[$0]++' | sed -n '1,5p' | paste -sd, -)
+  printf '%s\t%s\t%s\t-\n' "$count" "$newest" "$senders"
+}
+
+# For an agent whose client cannot call register_agent for itself. `am` sends
+# this through the daemon at HTTP_PORT; with none there it writes the store on
+# its own, hence the probe first. STORAGE_ROOT is where it keeps the token.
+# Its output carries that token, so only stderr is read.
+cmd_register() {
+  [ -n "${1-}" ] && [ -n "${2-}" ] || usage
+  [ -x "$AM" ] && daemon_up || exit 3
+  err=$(HTTP_HOST=$HOST HTTP_PORT=$(port) STORAGE_ROOT=$STATE/archive \
+    "$AM" agents register --project "$(project)" --program "$2" --model pane --name "$1" \
+    ${3:+--task "$3"} --json 2>&1 >/dev/null </dev/null) \
+    || die "register $1 failed: $(printf '%s' "$err" | tr '\n' ' ' | cut -c1-300)"
+}
+
+# Whether another device can reach the port: a userspace tailscaled hands its
+# connections to loopback. `tailnet exposure` is the one reader of that
+# (.claude/rules/tailnet.md); its line and status are passed on.
+cmd_exposure() {
+  t=${POSTBOX_TAILNET:-$HOME/bin/tailnet}
+  [ -x "$t" ] || { printf 'closed (no tailnet daemons)\n'; return 0; }
+  "$t" exposure --port "$(port)"
 }
 
 seen_dir() { printf '%s\n' "$STATE/seen"; }
@@ -1321,14 +1388,15 @@ cmd_courier() {
   need_python
   PAYLOAD=$(cat)
   courier_enabled || exit 0
-  command -v claude >/dev/null 2>&1 || exit 0
   tool=$(json_field tool_name)
   case $tool in
     "mcp__${SERVER}__send_message"|"mcp__${SERVER}__reply_message") ;;
     *) exit 0 ;;
   esac
   cwd=$(json_field cwd); [ -n "$cwd" ] && [ -d "$cwd" ] || cwd=$PWD
-  sender=$(name_of "$cwd" 2>/dev/null) || exit 0
+  # An agent pane's hooks name the sender themselves: its registered name is
+  # not the one its directory hashes to.
+  sender=$(valid_name "${POSTBOX_SENDER:-}") || sender=$(name_of "$cwd" 2>/dev/null) || exit 0
   # Recipients as actually delivered (the tool's response), else
   # as asked (a reply's `to` defaults to the original sender server-side).
   info=$(printf '%s' "$PAYLOAD" | python3 -c '
@@ -1363,7 +1431,19 @@ for p in src:
             n = str(n).strip()
             if n and n not in names: names.append(n)
 print("\n".join(names))' 2>/dev/null)
+  # The agent panes among the recipients are postbox-agent's. It is told before
+  # the two exits below: it needs no claude and no live session. An agent whose
+  # recipients did not parse gets it called with none, which means every pane.
+  agent=${POSTBOX_AGENT_CMD:-$HOME/bin/postbox-agent}
+  if [ -x "$agent" ] && [ -n "$info${POSTBOX_SENDER:-}" ]; then
+    ( IFS='
+'
+      set -f
+      nohup "$agent" mailed $info &
+    ) </dev/null >/dev/null 2>&1
+  fi
   [ -n "$info" ] || exit 0
+  command -v claude >/dev/null 2>&1 || exit 0
   sessions=$(all_sessions)
   [ -n "$sessions" ] || exit 0
   printf '%s\n' "$info" | while IFS= read -r to; do
@@ -1630,6 +1710,9 @@ cmd_status() {
       fi
       ;;
   esac
+  printf 'exposure: %s\n' "$(cmd_exposure 2>&1 | head -n 1)"
+  agent=${POSTBOX_AGENT_CMD:-$HOME/bin/postbox-agent}
+  [ -x "$agent" ] && printf 'agents: %s\n' "$("$agent" status --line 2>&1 | head -n 1)"
   if daemon_up; then printf 'http:    %s answering\n' "$(url)"; else printf 'http:    %s NOT answering\n' "$(url)"; fi
   printf 'project: %s\n' "$(project)"
   printf 'store:   %s\n' "$STATE/archive"
@@ -1690,6 +1773,12 @@ cmd=${1:-status}
 case $cmd in
   name)        cmd_name "$@" ;;
   names)       cmd_names "$@" ;;
+  project)     project ;;
+  url)         url ;;
+  unread)      cmd_unread "$@" ;;
+  register)    cmd_register "$@" ;;
+  notify)      [ $# -eq 2 ] || usage; tell_operator "$1" "$2" ;;
+  exposure)    cmd_exposure ;;
   install)     cmd_install "$@" ;;
   uninstall)   cmd_uninstall "$@" ;;
   start)       cmd_start ;;
