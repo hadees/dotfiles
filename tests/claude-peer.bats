@@ -2748,6 +2748,175 @@ STUB
   [[ "$output" == *"interactive"* ]]
 }
 
+# --- agy and Codex -----------------------------------------------------------------
+
+# what an agent pane's shell sees of I5 and the wait flag
+AGENT_ENV='echo "agent=${CLAUDE_PEER_AGENT-unset} wait=${CLAUDE_PEER_AGENT_WAIT-unset}"'
+
+@test "agy, codex: an interactive shell that runs its _peer function; --wait asks it to wait, unless claude-peer.start is auto" {
+  unset CLAUDE_PEER_AGENT CLAUDE_PEER_AGENT_WAIT
+  export FAKE_SHELL_DO=$AGENT_ENV
+  for k in agy codex; do
+    run sh "$BIN" "$k"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'args=-i -c if typeset -f '"$k"'_peer '*"$k"'_peer "$@"'*'exec "${SHELL:-/bin/sh}" -i claude-peer'* ]]
+    [[ "$output" == *"agent=$k wait=unset"* ]]
+    [[ "$output" == *"peer=unset"* ]]
+    run sh "$BIN" "$k" --wait
+    [[ "$output" == *"agent=$k wait=1"* ]]
+    git config claude-peer.start auto
+    run sh "$BIN" "$k" --wait
+    [[ "$output" == *"agent=$k wait=unset"* ]]
+    git config --unset claude-peer.start
+    run sh "$BIN" "$k" --foo
+    [ "$status" -eq 2 ]
+  done
+  [ ! -e "$REPO/.claude" ]
+}
+
+@test "hermes: the pane's environment names the agent, with and without --wait" {
+  unset CLAUDE_PEER_AGENT
+  export FAKE_SHELL_DO=$AGENT_ENV
+  run sh "$BIN" hermes
+  [[ "$output" == *"agent=hermes "* ]]
+  run sh "$BIN" hermes --wait
+  [[ "$output" == *"agent=hermes "* ]]
+}
+
+@test "codex: the snippet says so when the function is not defined" {
+  real_sh=$(command -v sh)
+  cat >"$BATS_TEST_TMPDIR/bin/fakeshell" <<STUB
+#!/bin/sh
+[ "\${2-}" = -c ] || { echo interactive; exit 0; }
+snippet=\$3; shift 3
+exec $real_sh -c "\$snippet" "\$@"
+STUB
+  run sh "$BIN" codex
+  [[ "$output" == *"codex_peer is not defined in this shell; plain shell (chezmoi apply)"* ]]
+  [[ "$output" == *"interactive"* ]]
+}
+
+# holder <kind>: the two lines of the holder file
+holder() { cat "$REPO/.git/claude-peer.agent/$1"; }
+
+@test "agent-tree: a detached worktree at origin/HEAD, only its path on stdout, a holder and no claim" {
+  git clone -q --bare "$REPO" "$BATS_TEST_TMPDIR/remote.git"
+  git remote add origin "$BATS_TEST_TMPDIR/remote.git"
+  git fetch -q origin
+  git remote set-head origin main
+  git commit -q --allow-empty -m 'local only'
+  run --separate-stderr sh "$BIN" agent-tree codex --fresh --pid $$
+  [ "$status" -eq 0 ]
+  [ "$output" = "$REPO/.claude/worktrees/codex" ]
+  [ -z "$stderr" ]
+  [ "$(git -C "$output" rev-parse HEAD)" = "$(git rev-parse origin/HEAD)" ]
+  no git -C "$output" symbolic-ref -q HEAD
+  [ "$(grep -cxF '**/.claude/worktrees/' "$REPO/.git/info/exclude")" -eq 1 ]
+  [ "$(holder codex)" = "$$"$'\n'"$REPO" ]
+  [ -z "$(find "$REPO/.git" -name claude-peer.claim)" ]
+  [ ! -e "$REPO/.git/claude-peer.lock" ]
+  run sh "$BIN" slots
+  [ -z "$output" ]
+  run sh "$BIN" peers
+  [ -z "$output" ]
+}
+
+@test "agent-tree: reused as left, from a linked worktree and a given directory" {
+  run sh "$BIN" agent-tree agy --pid $$
+  [ "$status" -eq 0 ]
+  echo work >"$output/new.txt"
+  git -C "$output" switch -q -c topic
+  git worktree add -q -b side "$BATS_TEST_TMPDIR/linked"
+  cd "$BATS_TEST_TMPDIR"
+  run sh "$BIN" agent-tree agy --fresh --pid $$ "$BATS_TEST_TMPDIR/linked"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$REPO/.claude/worktrees/agy" ]
+  [ -f "$output/new.txt" ]
+  [ "$(git -C "$output" symbolic-ref --short HEAD)" = topic ]
+  [ "$(holder agy | sed -n 2p)" = "$(cd "$BATS_TEST_TMPDIR/linked" && pwd -P)" ]
+}
+
+@test "agent-tree: a live holder is refused, a dead one taken over, and a release removes only its own" {
+  sleep 60 &
+  local live=$!
+  PANES="$live"
+  sh "$BIN" agent-tree codex --pid "$live" >/dev/null
+  run --separate-stderr sh "$BIN" agent-tree codex --pid $$
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  [ "$stderr" = "claude-peer: codex is already open for $REPO (pid $live)" ]
+  [ "$(holder codex | sed -n 1p)" = "$live" ]
+  # the other kind has its own holder
+  run sh "$BIN" agent-tree agy --pid $$
+  [ "$status" -eq 0 ]
+  run sh "$BIN" agent-tree codex --release --pid $$
+  [ "$status" -eq 0 ]
+  [ "$(holder codex | sed -n 1p)" = "$live" ]
+  kill "$live"
+  wait "$live" 2>/dev/null || true
+  run sh "$BIN" agent-tree codex --pid $$
+  [ "$status" -eq 0 ]
+  [ "$(holder codex | sed -n 1p)" = "$$" ]
+  run sh "$BIN" agent-tree codex --release --pid $$
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$REPO/.git/claude-peer.agent/codex" ]
+}
+
+@test "agent-tree: outside a repository and a failed git are 1 with one line; a release there is 0" {
+  mkdir -p "$REPO/.claude/worktrees/codex" "$BATS_TEST_TMPDIR/norepo"
+  run --separate-stderr sh "$BIN" agent-tree codex --pid $$
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ "$stderr" = "claude-peer: codex: $REPO/.claude/worktrees/codex exists but is not a git worktree" ]
+  [ ! -e "$REPO/.git/claude-peer.agent/codex" ]
+  [ ! -e "$REPO/.git/claude-peer.lock" ]
+  cd "$BATS_TEST_TMPDIR/norepo"
+  run --separate-stderr sh "$BIN" agent-tree codex --pid $$
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "claude-peer: not inside a non-bare git repository" ]
+  run sh "$BIN" agent-tree codex --release --pid $$
+  [ "$status" -eq 0 ]
+  run sh "$BIN" agent-tree codex
+  [ "$status" -eq 2 ]
+  run sh "$BIN" agent-tree hermes --pid $$
+  [ "$status" -eq 2 ]
+}
+
+@test "agent-tree --fresh: moves a clean detached tree behind origin/HEAD, and no other" {
+  git clone -q --bare "$REPO" "$BATS_TEST_TMPDIR/remote.git"
+  git remote add origin "$BATS_TEST_TMPDIR/remote.git"
+  git fetch -q origin
+  git remote set-head origin main
+  wt=$(sh "$BIN" agent-tree codex --pid $$)
+  old=$(git rev-parse HEAD)
+  git commit -q --allow-empty -m next
+  git push -q origin main
+  new=$(git rev-parse HEAD)
+  sh "$BIN" agent-tree codex --pid $$ >/dev/null
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$old" ]
+  echo dirt >"$wt/dirt"
+  sh "$BIN" agent-tree codex --fresh --pid $$ >/dev/null
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$old" ]
+  rm "$wt/dirt"
+  sh "$BIN" agent-tree codex --fresh --pid $$ >/dev/null
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$new" ]
+  git -C "$wt" commit -q --allow-empty -m mine
+  mine=$(git -C "$wt" rev-parse HEAD)
+  sh "$BIN" agent-tree codex --fresh --pid $$ >/dev/null
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$mine" ]
+}
+
+@test "art --agent --pick: 3 and silent with no terminal; another kind or no --pick is usage" {
+  run sh "$BIN" art --agent codex --pick </dev/null
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  run sh "$BIN" art --agent hermes --pick
+  [ "$status" -eq 2 ]
+  run sh "$BIN" art --agent codex
+  [ "$status" -eq 2 ]
+}
+
 @test "agents: the removed pane says so in one line and leaves a plain shell, with or without a repository" {
   run sh "$BIN" agents
   [ "$status" -eq 0 ]
@@ -4896,8 +5065,8 @@ stopmark() { echo "$(git -C "$REPO/.claude/worktrees/alpha" rev-parse --absolute
   [ "$status" -eq 1 ]
 }
 
-@test "name: lead, claude and hermes are not slots, for run, start or a branch called lead" {
-  for w in lead claude hermes; do
+@test "name: lead, claude, hermes, agy and codex are not slots, for run, start or a branch called lead" {
+  for w in lead claude hermes agy codex; do
     run sh "$BIN" run --as "$w"
     [ "$status" -eq 1 ]
     [[ "$output" == *"'$w' is not a slot name"* ]]

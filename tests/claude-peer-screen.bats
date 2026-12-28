@@ -1163,6 +1163,32 @@ hermes_open() {
   [ "$(count_lines '^           Hermes ▸')" -eq 1 ] || { screen_show; false; }
 }
 
+# --- the agy and Codex panes' picker ------------------------------------------------
+
+@test "agent picker: three rows under the agent and repository; fresh, continue, shell and Esc answer 0, 4, 1 and 6" {
+  need tmux
+  need fzf
+  screen_run 80 24 sh -c "for k in codex codex agy agy; do sh '$BIN' art --agent \$k --pick; echo got=\$?; done; sleep 30"
+  screen_wait 'shell +Drop to a shell'
+  [ "$(count_lines 'Codex ▸')" -eq 1 ] && [ "$(count_lines 'Codex · proj')" -eq 1 ] &&
+    [ "$(count_lines '↵ start · esc hide')" -eq 1 ] && [ "$(count_lines 'fresh +A new session')" -eq 1 ] &&
+    [ "$(count_lines 'continue +Pick up the last conversation')" -eq 1 ] && [ "$(count_lines 'resume')" -eq 0 ] ||
+    { screen_show; false; }
+  screen_keys Enter
+  screen_wait '^got=0'
+  screen_wait 'shell +Drop to a shell'
+  screen_keys Down; screen_keys Enter
+  screen_wait '^got=4'
+  screen_wait 'agy ▸'
+  screen_wait 'shell +Drop to a shell'
+  [ "$(count_lines 'agy · proj')" -eq 1 ] || { screen_show; false; }
+  screen_keys Down; screen_keys Down; screen_keys Enter
+  screen_wait '^got=1'
+  screen_wait 'shell +Drop to a shell'
+  screen_keys Escape
+  screen_wait '^got=6'
+}
+
 # --- the Ideas pane: the wait screen ---------------------------------------------------------
 # The pane of slot ideas lists the repository's ideas where the others list contexts. Its
 # fixtures are the queue and the idea files tests/claude-peer.bats writes, written here by hand.
