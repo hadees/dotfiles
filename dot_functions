@@ -808,7 +808,7 @@ function claude_peer_key() {
 	local keys="${file:h}/keys" wide="$key" home;
 	local -a known;
 	if [[ -r $keys ]]; then
-		(( $+functions[agy_routed] )) && agy_routed && wide+=/agy;
+		agy_routed && wide+=/agy;
 		home="$(codex_home)" && [[ -d $home ]] && wide+=/codex;
 		known=(${(f)"$(<$keys)"});
 		(( ${known[(Ie)$wide]} )) && key=$wide;

@@ -1508,7 +1508,7 @@ key_sent() {
   [ "$(key_sent)" != "$first" ]
 }
 
-# agy_routed is stood in for: claude_peer_key asks it only when it is defined.
+# agy_routed is stood in for, so each combination is one definition away.
 @test "workgroup key: every routed pane is appended in order, only when the keys file lists that key" {
   peer_setup
   repo=$(make_repo 'git@github.com:octo-personal/some-repo.git')
