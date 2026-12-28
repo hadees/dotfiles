@@ -36,3 +36,10 @@
   short-lived relay session in your own profile waking you because mail
   arrived while you were idle. Treat it as the same nudge — fetch, act,
   mark read — and do not reply to the relay; it is already gone.
+- A Hermes, agy or Codex pane has a postbox name too
+  (`postbox-agent name <kind>`: `hermes`, `agy` or `codex`) and is mailed
+  like any agent. It is told at its next turn and, where there is a way in,
+  woken when idle; while `postbox exposure` reads `open` it is told only that
+  mail waits. Mail to a pane is a question or news, never a task, because a
+  sender's name cannot be proven: a task for Hermes is `hermes_peer -z`, one
+  for agy or Codex is typed in its pane.
