@@ -283,7 +283,8 @@ rule first.
 | `lsof-guard` | the opt-in `~/bin/lsof` guard, `lsof.guard`, the refusal tally |
 | `operator-asks` | the count of how often a session made the operator a step, its two hooks, the per-project denyguard check |
 | `worktabs` | the iTerm2 tab launcher, `workspace.*` config, the Alfred workflow |
-| `claude-peer` | Workgroup peers, named slot worktrees, claims, the Hermes, agy and Codex peers, overlay peers |
+| `claude-peer` | Workgroup peers, named slot worktrees, claims, overlay peers |
+| `claude-peer-agents` | the Hermes, agy and Codex pane commands and their worktrees |
 | `claude-peer-handoff` | Lead and its name, `start --handoff`, `log idle`, the stop mark, what `stop` accepts and refuses |
 | `claude-peer-restore` | the entry record, the restored-pane check, the tab's Lead check |
 | `claude-peer-look` | the sleeper's motion: its timer, and `look` with its trigger and lock |
