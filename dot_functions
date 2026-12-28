@@ -831,6 +831,19 @@ function codex_home() {
 	print -r -- "${dir/#\~/$HOME}";
 }
 
+# Whether the Claude Peers agy pane exists here. agy keeps one sign-in per
+# macOS user, so this picks no account and there is no agy() wrapper: the
+# per-repo pin `agy.peer` (only `true` opens it), else whether the cwd's account
+# is `agy.account`, which unset means nowhere.
+function agy_routed() {
+	emulate -L zsh;
+	local pin acct want;
+	pin="$(command git config --get agy.peer 2>/dev/null)";
+	[[ -n $pin ]] && { [[ $pin == true ]]; return; };
+	want="$(command git config --get agy.account 2>/dev/null)";
+	[[ -n $want ]] && acct="$(gh_account_for_cwd)" && [[ $acct == "$want" ]];
+}
+
 # Each Codex home holds its own login and sessions, so codex_home picks the
 # account. No argument is read and no flag added; with no home to say,
 # plain `codex`.
@@ -856,25 +869,27 @@ function codex() {
 # or with the daemon down, it runs with no mail.
 function agent_peer_run() {
 	emulate -L zsh;
-	local kind=$1 mode=$2 tree home;
-	local -a fresh args;
-	if [[ $mode == continue ]]; then
-		args=(resume --last);
-	else
+	local kind=$1 mode=$2 tree;
+	local -a fresh args home;
+	if [[ $mode != continue ]]; then
 		fresh=(--fresh);
+	elif [[ $kind == agy ]]; then
+		args=(--continue);
+	else
+		args=(resume --last);
 	fi;
 	tree="$(claude-peer agent-tree $kind $fresh --pid $$)" || {
 		local rc=$?;
 		[[ -n $tree ]] && print -ru2 -- "$tree";
 		return $rc;
 	};
-	home="$(codex_home)";
+	[[ $kind == codex ]] && home=(--home "$(codex_home)");
 	# a subshell, so neither the cd nor the variables reach the pane's shell
 	(
 		local out name='';
 		{
 			cd -q -- "$tree" && {
-				if (( $+commands[postbox-agent] )) && out="$(postbox-agent open $kind --dir "$tree" --pid $$ --home "$home" "$tree")" && [[ $out == name$'\t'* ]]; then
+				if (( $+commands[postbox-agent] )) && out="$(postbox-agent open $kind --dir "$tree" --pid $$ "${home[@]}" "$tree")" && [[ $out == name$'\t'* ]]; then
 					name=${${out#name$'\t'}%%$'\n'*};
 					export POSTBOX_AGENT_NAME=$name POSTBOX_AGENT_KIND=$kind;
 				fi;
@@ -890,37 +905,55 @@ function agent_peer_run() {
 	);
 }
 
+# The sessions of an agent pane, past its gate: `agent_peer_loop <kind>
+# <label>`. One fresh session; with CLAUDE_PEER_AGENT_WAIT=1 (`--wait`) it asks
+# before each one, in claude-peer's picker on a terminal, else in words.
+function agent_peer_loop() {
+	emulate -L zsh;
+	local kind=$1 label=$2 ans pk;
+	[[ ${CLAUDE_PEER_AGENT_WAIT-} == 1 ]] || { agent_peer_run $kind fresh; return; };
+	while true; do
+		pk=3;
+		if [[ -t 0 && -t 1 ]] && (( $+commands[claude-peer] )); then
+			claude-peer art --agent $kind --pick;
+			pk=$?;
+		fi;
+		case $pk in
+			0) agent_peer_run $kind fresh; continue;;
+			4) agent_peer_run $kind continue; continue;;
+			1) return 0;;
+		esac;
+		print -r -- "$label: Return starts $kind here, c continues the last conversation, q leaves a shell";
+		read -r ans || return 0;
+		case $ans in
+			q) return 0;;
+			c) agent_peer_run $kind continue;;
+			'') agent_peer_run $kind fresh;;
+		esac;
+	done;
+}
+
 # What the Claude Peers workgroup's Codex session runs (`claude-peer codex`),
 # gated here as hermes_peer is: only where codex_home names a directory that
-# exists, else a plain shell. With CLAUDE_PEER_AGENT_WAIT=1 (`--wait`) it asks
-# before each session: in claude-peer's picker on a terminal, else in words.
+# exists, else a plain shell.
 function codex_peer() {
 	emulate -L zsh;
-	local home ans pk;
+	local home;
 	home="$(codex_home)" && [[ -d $home ]] || {
 		print -r -- "claude-peer: no Codex home for this account; plain shell (codex-doctor explains)";
 		return 0;
 	};
-	[[ ${CLAUDE_PEER_AGENT_WAIT-} == 1 ]] || { agent_peer_run codex fresh; return; };
-	while true; do
-		pk=3;
-		if [[ -t 0 && -t 1 ]] && (( $+commands[claude-peer] )); then
-			claude-peer art --agent codex --pick;
-			pk=$?;
-		fi;
-		case $pk in
-			0) agent_peer_run codex fresh; continue;;
-			4) agent_peer_run codex continue; continue;;
-			1) return 0;;
-		esac;
-		print -r -- "Codex: Return starts codex here, c continues the last conversation, q leaves a shell";
-		read -r ans || return 0;
-		case $ans in
-			q) return 0;;
-			c) agent_peer_run codex continue;;
-			'') agent_peer_run codex fresh;;
-		esac;
-	done;
+	agent_peer_loop codex Codex;
+}
+
+# The same for the agy session (`claude-peer agy`), only where agy_routed.
+function agy_peer() {
+	emulate -L zsh;
+	agy_routed || {
+		print -r -- "claude-peer: agy is not for this account; plain shell (agy-doctor explains)";
+		return 0;
+	};
+	agent_peer_loop agy agy;
 }
 
 # Diagnose what `codex` would do right here: the home the cwd routes to,
@@ -929,7 +962,7 @@ function codex_peer() {
 function codex-doctor() {
 	local pin acct mapped dir bin name;
 	print -r -- "wrapper: $(whence -w codex)";
-	print -r -- "defined: $(defined_trace codex_home codex_peer agent_peer_run gh_account_for_cwd git_origin_slug bin_trace)";
+	print -r -- "defined: $(defined_trace codex_home codex_peer agent_peer_loop agent_peer_run gh_account_for_cwd git_origin_slug bin_trace)";
 	print -r -- "binary:  $(bin="$(whence -p codex)" && bin_trace "$bin" || print -r -- 'NOT FOUND on PATH')";
 	print -r -- "cwd:     $PWD";
 	pin="$(command git config --get codex.home 2>/dev/null)";
@@ -960,6 +993,32 @@ function codex-doctor() {
 		print -r -- "postbox: $name";
 	else
 		print -r -- "postbox: no name here (postbox-agent name codex failed)";
+	fi;
+}
+
+# Diagnose whether the Claude Peers agy pane exists here, why, and its postbox
+# name. agy itself is never run. Report-only.
+function agy-doctor() {
+	local pin acct want bin name;
+	print -r -- "wrapper: <none — agy is not wrapped>";
+	print -r -- "defined: $(defined_trace agy_routed agy_peer agent_peer_loop agent_peer_run codex_home gh_account_for_cwd git_origin_slug bin_trace)";
+	print -r -- "binary:  $(bin="$(whence -p agy)" && bin_trace "$bin" || print -r -- 'NOT FOUND on PATH')";
+	acct="$(gh_account_for_cwd)" || acct='';
+	print -r -- "account: ${acct:-<no pin matched>}";
+	want="$(command git config --get agy.account 2>/dev/null)";
+	print -r -- "agy.account: ${want:-<not set — only a repo with agy.peer true gets the pane>}";
+	pin="$(command git config --get agy.peer 2>/dev/null)";
+	if agy_routed; then
+		print -r -- "peer:    agy (what the Claude Peers agy peer runs here${pin:+; agy.peer=$pin})";
+	else
+		print -r -- "peer:    plain shell (${${pin:+agy.peer=$pin}:-agy is not for this account})";
+	fi;
+	if (( ! $+commands[postbox-agent] )); then
+		print -r -- "postbox: postbox-agent not deployed";
+	elif name="$(postbox-agent name agy 2>/dev/null)"; then
+		print -r -- "postbox: $name";
+	else
+		print -r -- "postbox: no name here (postbox-agent name agy failed)";
 	fi;
 }
 
@@ -1242,7 +1301,7 @@ function claude-as() {
 function claude-doctor() {
 	local origin acct map dir cred email slug pin;
 	print -r -- "wrapper: $(whence -w claude)";
-	print -r -- "defined: $(defined_trace claude_profile_dir claude_proxy_probe claude_proxy_decide claude_proxy_session claude_proxy_external claude_proxy_notice claude_sessions_here claude_memory_leaks tabstatus_wiring iterm2_cookie_state iterm2_cookie_auto claude_tab_panel_ensure iterm2_allows_all_apps iterm2_skill_drift iterm2_app_path claude_peer_key codex_home hermes_profile claude_browser_alias claude_browser_can_open gh_account_for_cwd git_origin_slug bin_trace)";
+	print -r -- "defined: $(defined_trace claude_profile_dir claude_proxy_probe claude_proxy_decide claude_proxy_session claude_proxy_external claude_proxy_notice claude_sessions_here claude_memory_leaks tabstatus_wiring iterm2_cookie_state iterm2_cookie_auto claude_tab_panel_ensure iterm2_allows_all_apps iterm2_skill_drift iterm2_app_path claude_peer_key agy_routed codex_home hermes_profile claude_browser_alias claude_browser_can_open gh_account_for_cwd git_origin_slug bin_trace)";
 	print -r -- "binary:  $(bin="$(whence -p claude)" && bin_trace "$bin" || print -r -- 'NOT FOUND on PATH')";
 	print -r -- "cwd:     $PWD";
 	origin="$(command git config --get remote.origin.url 2>/dev/null)";
@@ -4831,7 +4890,7 @@ function doctor() {
 	local d;
 	print -r -- "shell:   $(shell_trace)";
 	print -r -- "";
-	for d in git gh claude wrangler hermes codex tailnet worktabs postbox remote-mcp workboard workset onepassword iterm2; do
+	for d in git gh claude wrangler hermes codex agy tailnet worktabs postbox remote-mcp workboard workset onepassword iterm2; do
 		print -r -- "== $d-doctor";
 		"$d-doctor";
 		print -r -- "";
