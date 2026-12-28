@@ -677,8 +677,8 @@ walk(d)
 # The server files a "Contact approved" notice on first contact between two
 # agents (its default contact policy). That is bookkeeping, not mail: it is
 # left out of the count and the list, so a session is never held for it.
-newest = max((int(m["id"]) for m in msgs if str(m.get("id", "")).isdigit()), default=0)
 msgs = [m for m in msgs if not str(m.get("subject", "")).startswith("Contact approved:")]
+newest = max((int(m["id"]) for m in msgs if str(m.get("id", "")).isdigit()), default=0)
 count = len(msgs)
 subs = []
 for m in msgs[:5]:

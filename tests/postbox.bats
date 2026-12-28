@@ -1278,7 +1278,7 @@ SEND='{"tool_name":"mcp__postbox__send_message","tool_input":{"to":["GreenCastle
   export FAKE_INBOX='{"messages":[{"id":3,"subject":"planted one","from":"RedStone"},{"id":8,"subject":"planted two","from":"BlueLake"},{"id":5,"subject":"planted three","from":"RedStone"},{"id":9,"subject":"Contact approved: x","from":"GreenCastle"}]}'
   run "$PB" unread QuietFox
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf '3\t9\tBlueLake,RedStone\t-')" ]
+  [ "$output" = "$(printf '3\t8\tBlueLake,RedStone\t-')" ]
   grep -q -- "check-inbox --agent QuietFox --project $HOME/code --host 127.0.0.1 --port 8765 --json" "$AM_LOG"
 }
 
