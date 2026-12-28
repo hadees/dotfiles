@@ -81,7 +81,10 @@ model call and hand a send to the courier.
 - **The switch.** `git config postbox.agent.hermes-inject false`, read once at
   the start, leaves the pane the notice.
 - **One gated ask per newest id.** A decline is remembered, so it counts a mail
-  and not a tick; a failed peek drops the memory.
+  and not a tick; a failed peek drops the memory. Notice mode asks the same
+  gated `due` before `notice`, and holds it back while `_agent_running` is
+  `True`. `notice` marks the mail told, so the plugin keeps that line for the
+  next model call.
 - **A send's answer** comes inside Hermes' `{"result": …}` envelope, with or
   without `structuredContent`; the plugin takes the mail server's object out of
   it for the courier. A send Hermes reports as failed is not handed on.
@@ -108,7 +111,7 @@ the `wake` text, counted as a wake; a decline never continues one.
 | `start` | records the session; prints the note and the line | the same, as one `injectSteps` `systemMessage`; logs `agentapi env present` or `absent` (whether `ANTIGRAVITY_LS_ADDRESS` is set, never its value) |
 | `prompt` / `invocation` | UserPromptSubmit: busy, the line | PreInvocation, `invocationNum` 0 only (agy omits a zero field): busy, the line; with no session recorded, what `start` does, since a continued conversation may never run SessionStart |
 | `stop` | idle, or `{"decision":"block","reason":…}`; never with `stop_hook_active` | idle and `{}`, or `{"decision":"continue","reason":…}`; never with `continuationActive` or a `terminationReason` other than `NO_TOOL_CALL` |
-| `sent` / `tool` | PostToolUse on the two sending tools: the payload to `postbox courier` | PostToolUse on every tool: only a payload naming `send_message` or `reply_message` goes on |
+| `sent` / `tool` | PostToolUse on the two sending tools: the payload to `postbox courier` | PostToolUse on every tool: only a call named `send_message` or `reply_message`, directly or as the `ToolName` of postbox's `call_mcp_tool`, goes on under that name |
 
 Codex's added context is plain text on stdout, a documented form for both
 SessionStart and UserPromptSubmit. agy parses stdout strictly, so each of its
@@ -126,7 +129,7 @@ no failed send; the courier reads one shape.
 
 | | codex | agy |
 | --- | --- | --- |
-| recipients | `tool_response` is the MCP result `{content, structuredContent?, isError?}`: `structuredContent` when it holds `deliveries` or `to`, else `content`; any other form as it comes | no tool result, so the shape is built from the call's arguments; a `call_mcp_tool` call (args `ServerName`, `ToolName`, `Arguments`) gives `Arguments` under `ToolName`, and only postbox's two sending tools go on |
+| recipients | `tool_response` is the MCP result `{content, structuredContent?, isError?}`: `structuredContent` when it holds `deliveries` or `to`, else `content`; any other form as it comes | no tool result, so the shape is built from the call's arguments; a `call_mcp_tool` call (args `ServerName`, `ToolName`, `Arguments`) must name the server `postbox` and gives `Arguments` under `ToolName`; the call's own name, or that `ToolName`, must be one of the two sending tools |
 | failed | `isError` | a top-level `error` |
 
 Both envelopes are **read, not driven**: agy's from the 1.6.4 binary's
@@ -151,10 +154,14 @@ out only that; `settings` prints it for a person.
 
 A `hooks.json` that is not a JSON object of hooks is refused and left. An MCP
 entry that was there before is left on `disconnect`: `connect` marks the one it
-added with `<config dir>/.postbox-agent-added-mcp`. **The command strings are
-frozen** (`[ -x ~/bin/postbox-agent ] && exec ~/bin/postbox-agent hook <kind>
-<event> || …`): Codex trusts a hook by a hash of its definition, so a changed
-string silently loses that trust.
+added with `<config dir>/.postbox-agent-added-mcp`. `disconnect` needs no
+postbox; `connect` and `settings` exit 3 without it. For codex and agy all three
+need `python3`. `disconnect` exits 1 where it needs the agent's CLI and that is
+gone, leaving the MCP entry (codex and agy, whose hooks are already out) or the
+plugin link (hermes). **The command strings are frozen** (`[ -x
+~/bin/postbox-agent ] && exec ~/bin/postbox-agent hook <kind> <event> || …`):
+Codex trusts a hook by a hash of its definition, so a changed string silently
+loses that trust.
 
 **Every text put into an agent is fixed wording** plus vocabulary names, the
 project key and the pane's own paths, never a subject or a body; a sender that
@@ -193,7 +200,8 @@ allowlist would be decoration. While postbox is exposed (unless
 `postbox.agent.exposed-ok` is `true`) a pane is neither woken nor told to read,
 only that mail waits. With exposure closed to the tailnet,
 local processes can still write, and the note is then the only thing between a
-forged mail and the agent. A woken agent may do what its pane may already do:
+forged mail and the agent. `exposure` reads only the daemons `tailnet`
+installed; another userspace tailscaled is not seen. A woken agent may do what its pane may already do:
 no approval flag is added.
 
 **Not built:** no headless agent on mail, no typing into a pane, no watcher

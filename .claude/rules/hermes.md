@@ -117,5 +117,6 @@ thus any work done should be in that repo".
 **The pane's postbox name and wake are the `postbox-wake` plugin's.**
 `postbox-agent connect hermes --profile <name>` enables it per Hermes profile,
 so a pane routed to a profile nobody connected is never woken. The repository
-note stays `HERMES_ENVIRONMENT_HINT`'s, above. `hermes_peer -z` opens no record
-and is never woken.
+note stays `HERMES_ENVIRONMENT_HINT`'s, above. `hermes_peer` empties
+`CLAUDE_PEER_AGENT` for `-z`, so the plugin is inert there: a one-shot opens no
+record and is never woken.

@@ -271,14 +271,17 @@ tailscaled hands tailnet connections to loopback, so the port is as private as
 those daemons. `postbox exposure` asks `tailnet exposure --port <port>`
 (`$POSTBOX_TAILNET`), the one reader (`.claude/rules/tailnet.md`), and passes
 its line and exit status on: 0 closed, anything else is not known to be closed.
-With no `tailnet` script it says `closed (no tailnet daemons)`. `status` prints
-that line, and `agents:` when `postbox-agent` is installed.
+With no `tailnet` script it says `closed (no daemons installed by tailnet)`.
+Only the daemons `tailnet` installed are read; another userspace tailscaled is
+not seen. `status` prints that line, and `agents:` when `postbox-agent` is
+installed.
 
 **The verbs an agent pane needs.** `name --key <key>` names any key string by
 the directory rule, pins included; `project` and `url` print what a client
 connects with; `notify` is `tell_operator`. `unread <Name>` prints
 `count<TAB>newest<TAB>senders<TAB>depth`, at most five senders, newest first,
-each a vocabulary name or `?`, never a subject; exit 1 none, 3 no answer.
+each a vocabulary name or `?`, never a subject; `newest` is the newest id of
+the counted mail; exit 1 none, 3 no answer.
 `register <Name> <program> [task]` exits 0 (repeating it is safe), 1 with one
 line, 3 daemon not answering. Measured on `am` 0.3.36 against a second daemon
 in a scratch store:
