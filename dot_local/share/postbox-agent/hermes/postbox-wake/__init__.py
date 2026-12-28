@@ -182,10 +182,7 @@ class Pane:
         peek = self.run("due", self.name, "--peek")
         if peek.returncode not in (0, 4):
             with self.lock:
-                # `notice` marked that mail told: its line still waits for a
-                # model call.
-                if self.pending and self.pending[0] != self.noticed:
-                    self.pending = None
+                self.pending = None
             self.declined = None  # `due` also exits 3 when the daemon is down
             return
         newest, senders = peek.stdout.strip().split("\t")[1:3]

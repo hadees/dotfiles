@@ -148,18 +148,49 @@ passes()
 assert calls("open")[0].endswith("--wake notice")
 assert calls("notice") == ["notice QuietFox 7 BoldOwl"]
 assert not ctx.injected and calls().count("due QuietFox") == 1
-# `notice` marked it told, and its line still waits for the model
+# `notice` left the mail untold: its line waits for the model, and the model
+# call marks it told
 context = ctx.hooks["pre_llm_call"]()["context"]
 assert context.endswith("stub unread for QuietFox from BoldOwl"), context
+until(lambda: calls("told"))
+assert calls("told") == ["told QuietFox 7"]
+passes()
+assert len(calls("notice")) == 1 and calls().count("due QuietFox") == 1
 PY
   git config --file "$GIT_CONFIG_GLOBAL" postbox.agent.hermes-inject false
-  rm "$STUB/postbox-agent.calls" "$STUB/told.QuietFox"
+  rm -f "$STUB/postbox-agent.calls" "$STUB/told.QuietFox" "$STUB/noticed.QuietFox"
   drive <<'PY'
 ctx = start(Cli())
 until(lambda: calls("notice"))
 passes()
 assert calls("open")[0].endswith("--wake notice")
 assert not ctx.injected
+PY
+}
+
+@test "a noticed mail that is read before any model call leaves no line" {
+  mail 7 BoldOwl
+  drive <<'PY'
+ctx = start(None)
+until(lambda: calls("notice"))
+os.remove(stub + "/due.QuietFox")
+passes()
+context = ctx.hooks["pre_llm_call"]()["context"]
+assert context == "stub note for QuietFox", context
+PY
+}
+
+@test "a CLI reference that comes after a notice still wakes for that mail" {
+  mail 7 BoldOwl
+  drive <<'PY'
+ctx = start(None)
+until(lambda: calls("notice"))
+ctx._manager._cli_ref = Cli()
+until(lambda: ctx.injected)
+passes()
+assert ctx.injected == ["stub wake for QuietFox from BoldOwl"]
+assert calls("told") == ["told QuietFox 7 --wake BoldOwl"]
+assert len(calls("notice")) == 1
 PY
 }
 
