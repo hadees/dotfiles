@@ -334,7 +334,8 @@ dead_pid() { sleep 0 & echo "$!"; wait; }
   [ -z "$output" ]
   grep -qx 'notify some-project · Codex mail from BoldOwl is waiting' "$STUB/postbox.calls"
   grep -q 'agent: QuietFox (codex): notice (no way into an idle codex)$' "$LOG"
-  [ "$(cat "$AGENTS/QuietFox.told")" = 5 ]
+  [ "$(cat "$AGENTS/QuietFox.noticed")" = 5 ]
+  [ ! -f "$AGENTS/QuietFox.told" ]
   [ ! -f "$AGENTS/QuietFox.wakes" ]
   "$PA" mailed QuietFox
   [ "$(notices)" -eq 1 ]
@@ -362,6 +363,7 @@ dead_pid() { sleep 0 & echo "$!"; wait; }
   "$PA" mailed
   [ "$(notices)" -eq 0 ]
   [ ! -f "$AGENTS/QuietFox.told" ]
+  [ ! -f "$AGENTS/QuietFox.noticed" ]
 }
 
 @test "mailed: a Hermes pane only gets its nudge file touched" {
@@ -433,11 +435,20 @@ dead_pid() { sleep 0 & echo "$!"; wait; }
   [[ "$output" != *"peer in the Claude Peers tab"* ]]
 }
 
-@test "notice: tells the operator and marks the mail told" {
+@test "notice: tells the operator once per newest id and leaves the mail untold" {
   open_pane hermes
   "$PA" notice QuietFox 9 BoldOwl
   grep -qx 'notify some-project · Hermes mail from BoldOwl is waiting' "$STUB/postbox.calls"
-  [ "$(cat "$AGENTS/QuietFox.told")" = 9 ]
+  [ "$(cat "$AGENTS/QuietFox.noticed")" = 9 ]
+  [ ! -f "$AGENTS/QuietFox.told" ]
+  run "$PA" notice QuietFox 9 BoldOwl
+  [ "$status" -eq 1 ]
+  run "$PA" notice QuietFox 8 BoldOwl
+  [ "$status" -eq 1 ]
+  [ "$(notices)" -eq 1 ]
+  "$PA" notice QuietFox 10 BoldOwl
+  [ "$(notices)" -eq 2 ]
+  [ "$(cat "$AGENTS/QuietFox.noticed")" = 10 ]
 }
 
 # --- status -----------------------------------------------------------------
@@ -508,6 +519,40 @@ no_python() {
 unread() { "$PA" text QuietFox unread BoldOwl; }
 exposed_line() { "$PA" text QuietFox exposed; }
 wake_line() { "$PA" text QuietFox wake BoldOwl; }
+
+# An idle pane of <kind> that has had the notice for a mail: it is still new to
+# the pane, and may still wake it.
+noticed_pane() {
+  agent_pane "$1"
+  mail 5 BoldOwl
+  "$PA" mailed QuietFox
+  [ "$(cat "$AGENTS/QuietFox.noticed")" = 5 ]
+  [ ! -f "$AGENTS/QuietFox.told" ]
+  "$PA" due QuietFox --peek
+  "$PA" due QuietFox
+  [ "$(unread_field)" = unread ]
+}
+
+unread_field() { "$PA" status | head -n 1 | cut -f7; }
+
+@test "hook codex prompt: a mail that was noticed is still told at the pane's next turn" {
+  noticed_pane codex
+  run hook codex prompt "$(codex_in)"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(unread)" ]
+  [ "$(cat "$AGENTS/QuietFox.told")" = 5 ]
+  [ "$(unread_field)" = - ]
+}
+
+@test "hook agy invocation: a mail that was noticed is still told at the pane's next turn" {
+  noticed_pane agy
+  run hook agy invocation "$(agy_in)"
+  [ "$status" -eq 0 ]
+  [[ "$(injected)" == *"
+$(unread)" ]]
+  [ "$(cat "$AGENTS/QuietFox.told")" = 5 ]
+  [ "$(unread_field)" = - ]
+}
 
 @test "hook codex start: the session is recorded, the note and the line are printed, once" {
   agent_pane codex

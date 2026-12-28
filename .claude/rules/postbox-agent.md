@@ -36,7 +36,9 @@ does not carry over. Without postbox or its daemon it exits 3 and writes nothing
 told: 1 nothing new, 0 with `count<TAB>newest<TAB>senders`, 4 with `-` for the
 senders when there is mail and postbox is exposed. `due <Name>` asks whether
 it may be woken and, for new mail, runs four gates in this order, each a
-decline (exit 3). "New" is a newest id above `<Name>.told`.
+decline (exit 3). "New" is a newest id above `<Name>.told`. Only a line put in
+front of the agent moves it (`told`): a hook's line, a continued turn, the
+plugin's model call or inject.
 
 | Reason | Declines when |
 | --- | --- |
@@ -51,15 +53,18 @@ stays there. **Every decline is counted**: a `courier.log` line
 `<Name>.declined`, kept 24 hours; `status` and `status --line` count them. The
 first `deep` or `capped` decline of an hour also reaches the operator. A wake
 is a line in `<Name>.wakes` (`told --wake <sender>`); a desktop notice is not
-one.
+one. A notice tells the agent nothing either: it has `<Name>.noticed`, its own
+newest id, so that one mail raises one notice and still reads as new to `due`.
 
 **`mailed`** is the courier's call: it prints nothing and exits 0. For each
 named open pane, or every open pane with no names: a Hermes pane gets
 `<Name>.nudge` touched (its plugin looks), a pane whose `<Name>.turn` says
 `busy` is skipped (its Stop hook delivers), else the gated `due` and, on 0, the
-record's wake method. The only method there is a way to run is `notice`: a
-desktop notice, a `notice (no way into an idle <kind>)` line, and the mail
-marked told.
+record's wake method. The only method there is a way to run is `notice`, run
+for mail above `<Name>.noticed`: a desktop notice, a `notice (no way into an
+idle <kind>)` line, and that id written to `<Name>.noticed`. The mail stays
+untold, so the pane's next prompt gets the `unread` line and `status` reads
+`unread` until then.
 
 **The Hermes plugin** (`dot_local/share/postbox-agent/hermes/postbox-wake/`)
 runs inside Hermes, because nothing outside can reach a running session. It is
@@ -83,8 +88,9 @@ model call and hand a send to the courier.
 - **One gated ask per newest id.** A decline is remembered, so it counts a mail
   and not a tick; a failed peek drops the memory. Notice mode asks the same
   gated `due` before `notice`, and holds it back while `_agent_running` is
-  `True`. `notice` marks the mail told, so the plugin keeps that line for the
-  next model call.
+  `True`. `notice` leaves the mail untold, so `due --peek` keeps answering and
+  the line waits for the next model call; the verb exits 1 for an id it has
+  already noticed, which keeps a restarted Hermes from a second notice.
 - **A send's answer** comes inside Hermes' `{"result": …}` envelope, with or
   without `structuredContent`; the plugin takes the mail server's object out of
   it for the courier. A send Hermes reports as failed is not handed on.

@@ -26,6 +26,7 @@
 #   postbox-agent text <Name> wake|unread|exposed [senders]
 #   postbox-agent note <Name>
 #   postbox-agent notice <Name> <newest> <senders>
+#                             desktop notice, once per newest id; still untold
 #   postbox-agent mailed [Name...]
 #                             what the courier calls
 #   postbox-agent status [--line]
@@ -218,11 +219,19 @@ cmd_due() {
 
 mark_told() { printf '%s\n' "$1" > "$agents/$name.told"; }
 
-# The desktop notice. It is not a wake: nothing is added to <name>.wakes.
+# No desktop notice has been asked for an id this high.
+unnoticed() { # newest
+  noticed=$(cat "$agents/$name.noticed" 2>/dev/null)
+  is_number "$noticed" || noticed=0
+  [ "$1" -gt "$noticed" ]
+}
+
+# The desktop notice. It is neither a wake nor a telling: nothing is added to
+# <name>.wakes and <name>.told stays, so the pane's next turn still gets its line.
 send_notice() { # newest senders
   "$P" notify "${repo##*/} · $(label)" "mail from $(clean_senders "$2") is waiting" >/dev/null 2>&1
   log "notice (no way into an idle $kind)"
-  mark_told "$1"
+  printf '%s\n' "$1" > "$agents/$name.noticed"
 }
 
 cmd_name() {
@@ -343,6 +352,7 @@ cmd_notice() {
   [ $# -eq 3 ] && is_number "$2" || usage
   state_init || exit 3
   load "$1" || exit 1
+  unnoticed "$2" || exit 1
   send_notice "$2" "$3"
 }
 
@@ -363,8 +373,10 @@ cmd_mailed() {
     # A busy pane's Stop hook delivers.
     case $(cat "$agents/$name.turn" 2>/dev/null) in busy\ *) continue ;; esac
     line=$(cmd_due "$name") || continue
+    newest=$(printf '%s\n' "$line" | cut -f2)
+    unnoticed "$newest" || continue
     # `notice` is the only wake method there is a way to run.
-    send_notice "$(printf '%s\n' "$line" | cut -f2)" "$(printf '%s\n' "$line" | cut -f3)"
+    send_notice "$newest" "$(printf '%s\n' "$line" | cut -f3)"
   done
   exit 0
 }
