@@ -2146,6 +2146,8 @@ function hermes_peer() {
 		(( ${argv[(I)(-z*|--oneshot*)]} )) && return 1;
 		return 0;
 	};
+	# A one-shot is never woken: the postbox-wake plugin is inert without this.
+	(( ${argv[(I)(-z*|--oneshot*)]} )) && local -x CLAUDE_PEER_AGENT=;
 	# Tell the agent whose repository it is in: Lead leads this repository, so
 	# the peer's work lands here. HERMES_ENVIRONMENT_HINT is the variable Hermes
 	# keeps for a host that wraps it: it goes into the system prompt of every
