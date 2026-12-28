@@ -1710,7 +1710,7 @@ cmd_status() {
       fi
       ;;
   esac
-  printf 'exposure: %s\n' "$(cmd_exposure 2>&1 | head -n 1)"
+  printf 'exposure: %s\n' "$(cmd_exposure 2>&1 | tail -n 1)"
   agent=${POSTBOX_AGENT_CMD:-$HOME/bin/postbox-agent}
   [ -x "$agent" ] && printf 'agents: %s\n' "$("$agent" status --line 2>&1 | head -n 1)"
   if daemon_up; then printf 'http:    %s answering\n' "$(url)"; else printf 'http:    %s NOT answering\n' "$(url)"; fi

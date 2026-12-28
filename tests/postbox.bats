@@ -1381,6 +1381,10 @@ fake_tailnet() { # line exit-status
   [ "$status" -eq 0 ]
   [[ "$output" == *"exposure: open (1 tailnet daemon(s) admit port 8765)"* ]]
   [[ "$output" != *"agents:"* ]]
+  # a diagnostic ahead of the summary does not take its place
+  printf '#!/bin/sh\necho "tailnet: a daemon: debug prefs failed, read as open" >&2\necho "open (1 tailnet daemon(s) admit port 8765)"\nexit 1\n' >"$POSTBOX_TAILNET"
+  run "$PB" status
+  [[ "$output" == *"exposure: open (1 tailnet daemon(s) admit port 8765)"* ]]
   export POSTBOX_AGENT_CMD="$BATS_TEST_TMPDIR/postbox-agent"
   printf '#!/bin/sh\n[ "$*" = "status --line" ] && echo "1 open, 0 wakes and 0 declines in the last hour"\n' > "$POSTBOX_AGENT_CMD"
   chmod +x "$POSTBOX_AGENT_CMD"
