@@ -131,10 +131,10 @@ no failed send; the courier reads one shape.
 
 Both envelopes are **read, not driven**: agy's from the 1.6.4 binary's
 argument names (its hooks page shows only `run_command`), Codex's from the
-0.180.0 source. The live probes of the agent-peers plan are where they are
-checked. When agy's arguments hold no `to`, `cc` or `bcc` the hook logs `sent,
-recipients not in the call`, the courier calls `mailed` with no names, and an
-idle Claude recipient waits for its next prompt.
+0.180.0 source. Neither has been checked against a live run. When agy's
+arguments hold no `to`, `cc` or `bcc` the hook logs `sent, recipients not in
+the call`, the courier calls `mailed` with no names, and an idle Claude
+recipient waits for its next prompt.
 
 **`connect`** writes into the agent's own configuration and `disconnect` takes
 out only that; `settings` prints it for a person.
@@ -189,8 +189,9 @@ only the second part: its repository note comes from `hermes_peer`.
 **Security.** Mail is conversation, not orders, and a sender's name proves
 nothing: nothing in the server authenticates a sender on loopback, so anything
 that can reach the port can write as Lead. A contact policy or a sender
-allowlist would be decoration. While postbox is exposed a pane is neither woken
-nor told to read, only that mail waits. With exposure closed to the tailnet,
+allowlist would be decoration. While postbox is exposed (unless
+`postbox.agent.exposed-ok` is `true`) a pane is neither woken nor told to read,
+only that mail waits. With exposure closed to the tailnet,
 local processes can still write, and the note is then the only thing between a
 forged mail and the agent. A woken agent may do what its pane may already do:
 no approval flag is added.

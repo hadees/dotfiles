@@ -27,9 +27,9 @@ eight in all. The kinds, in bar order, are `hermes` (letter `h`, label `Hermes`)
 set (`claudePeer.h`, `claudePeer.ac`), its name `Claude Peers` plus ` + <label>` per member,
 its sessions the four moved under the id, then `<id>.<kind>` per member with command
 `claude-peer <kind> --wait`; its key is `base` plus `/<kind>` per member. `with_agents` builds
-them; `Claude Peers + Hermes` itself is still `with_hermes`, which the overlay pair uses, and a
-test holds the two equal. `status` says `workgroup:` and `hermes:` for the first two and counts
-the other six on one `agents:` line.
+them; `Claude Peers + Hermes` itself is still `with_hermes` (the retired overlay code builds
+from that twin), and a test holds the two equal. `status` says `workgroup:` and `hermes:` for
+the first two and counts the other six on one `agents:` line.
 The definitions double with each agent kind, so a fourth kind is the point to build only the
 sets a machine's configuration can route.
 

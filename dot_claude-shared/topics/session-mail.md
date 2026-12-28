@@ -40,6 +40,7 @@
   (`postbox-agent name <kind>`: `hermes`, `agy` or `codex`) and is mailed
   like any agent. It is told at its next turn and, where there is a way in,
   woken when idle; while `postbox exposure` reads `open` it is told only that
-  mail waits. Mail to a pane is a question or news, never a task, because a
-  sender's name cannot be proven: a task for Hermes is `hermes_peer -z`, one
-  for agy or Codex is typed in its pane.
+  mail waits (unless `postbox.agent.exposed-ok` is `true`). Mail to a pane is a
+  question or news, never a task, because a sender's name cannot be proven: a
+  task for Hermes is `hermes_peer -z`, one for agy or Codex is typed in its
+  pane.
