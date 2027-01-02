@@ -1268,7 +1268,7 @@
 			<key>Option Key Sends</key>
 			<integer>0</integer>
 			<key>Prompt Before Closing 2</key>
-			<false/>
+			<integer>1</integer>
 			<key>Prompt Path Click Opens Navigator</key>
 			<true/>
 			<key>Right Option Key Sends</key>

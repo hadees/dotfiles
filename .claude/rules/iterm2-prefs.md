@@ -205,7 +205,8 @@ and runs even with `--dry-run`.
 `dot_config/iterm2/prefs.d/10-base.plist` holds theme, fonts, key bindings,
 the Default profile and the settings the public tools rely on (session
 restoration running jobs in servers and restoring window contents, Session
-Status kept per peer, the slow-trigger offer declined; startup windows are
+Status kept per peer, the slow-trigger offer declined, closing a tab always asked
+about (`Prompt Before Closing 2` 1, which dynamic profiles inherit); startup windows are
 left to each machine), extracted with an explicit include list through `capture
 --from domain --file`, never by copying the domain. It must pass `iterm2-prefs
 lint --public` (no data value, no path or host list, no address); a key outside
