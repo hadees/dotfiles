@@ -205,10 +205,10 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   repository's Ideas session; other repositories' never count, operator 2026-12-23: "it
   should allow one per repo") are counted across the registry of every `profile_dirs`
   directory (`pane_idea_sessions`: name, pid and `cwd`, the pid passing `session_same` and the `cwd` being in this repository by `repo_id`).
-  A slot with a live claim counts by the claim instead, whatever the session is called, unless it
+  A slot with a claim a pane wrote counts by the claim instead, whatever the session is called, unless it
   is a hand-off. The cap is `claude-peer.pane-max` (default 1; 0 never warns; not a number is 1)
   times the repository's Leads: the leader repository's live interactive sessions in no claimed
-  slot and not named `*-ideas` (`lead_sessions`, at least 1). The pane does not ask about a second
+  slot and not named `<rname>-ideas` (`lead_sessions`, at least 1). The pane does not ask about a second
   Lead's first Ideas session because `claude()` asked about the second Lead, unless that check is off.
   With that many or more open,
   the pane prints `claude-peer: <names> is already open in this repository;` and

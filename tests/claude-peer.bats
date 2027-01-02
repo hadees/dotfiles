@@ -6536,6 +6536,49 @@ lead_recs() {
   no grep -q "claude-peer proj-gamma" "$FAKE_SHELL_LOG"
 }
 
+# ideas_claim <line 8, or nothing>: a live claim on slot ideas, and the record of its session
+ideas_claim() {
+  git -C "$REPO" worktree add -q --detach "$REPO/.claude/worktrees/ideas"
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '%s\n%s\nIdeas\n' "$!" "$REPO" >"$(claim_of "$REPO/.claude/worktrees/ideas")"
+  [ -z "${1-}" ] || printf 'pane\n-\n-\n1\n%s\n-\n-\n' "$1" >>"$(claim_of "$REPO/.claude/worktrees/ideas")"
+  printf '{"pid":%s,"name":"proj-ideas","kind":"interactive","cwd":"%s"}\n' "$!" "$REPO/.claude/worktrees/ideas" >"$CLAUDE_CONFIG_DIR/sessions/$!.json"
+}
+
+@test "ideas seat: a pane's ideas session with a claim and a record is counted once" {
+  lead_recs proj-lead proj-next-ideas
+  ideas_claim -
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-alpha.out"
+}
+
+@test "ideas seat: a hand-off in slot ideas does not fill the cap" {
+  lead_recs proj-lead
+  ideas_claim handoff
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-alpha.out"
+}
+
+@test "ideas seat: a session run by hand in slot ideas fills the cap, a Lead listed by two spellings of one profile is one, and 01 is 1" {
+  lead_recs proj-lead
+  git -C "$REPO" config claude.profile.again "$CLAUDE_CONFIG_DIR/"
+  git -C "$REPO" config claude-peer.pane-max 01
+  ideas_claim
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok 'grep -q "claude-peer: proj-ideas is already open in this repository" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  [ "$(shell_runs)" -eq 0 ]
+  git -C "$REPO" config claude-peer.pane-max 08
+  FAKE_SHELL_SLEEP=1 pane beta
+  press beta ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+}
+
 @test "ideas seat: a Lead in a linked worktree, reached by a symlink, counts as a second Lead" {
   git -C "$REPO" worktree add -q --detach "$BATS_TEST_TMPDIR/linked"
   ln -s "$BATS_TEST_TMPDIR/linked" "$BATS_TEST_TMPDIR/by-link"
