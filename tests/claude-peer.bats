@@ -6625,6 +6625,23 @@ ideas_claim() {
   [ "$(shell_runs)" -eq 2 ]
 }
 
+@test "ideas seat: a start at the cap is refused where it was typed, at once, and a hand-off is not" {
+  lead_recs proj-lead
+  FAKE_SHELL_SLEEP=30 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  FAKE_SHELL_SLEEP=30 pane beta
+  CLAUDE_PEER_START_WAIT=10 run --separate-stderr sh "$BIN" start beta a task
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  [ "$stderr" = "claude-peer: proj-alpha is already open in this repository; its pane asks once and then opens another" ]
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-beta.out"
+  [ "$(shell_runs)" -eq 1 ]
+  CLAUDE_PID=4242 CLAUDE_CODE_SESSION_ID=aaaa-bbbb run sh "$BIN" start beta --handoff a step
+  [ "$status" -eq 0 ]
+  until_ok 'grep -q "claude-peer proj-beta" "$FAKE_SHELL_LOG"'
+}
+
 @test "ideas seat: an Ideas session running in this repository's slot worktree counts" {
   git -C "$REPO" worktree add -q --detach "$REPO/.claude/worktrees/ideas"
   mkdir -p "$BATS_TEST_TMPDIR/cfg/sessions"

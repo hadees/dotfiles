@@ -215,7 +215,9 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   `pick again to open another` (the Ideas list) or `Return again opens another`, and waits. A second start within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
   stamp is the pane's own `pn_cap_t`, so another pane's Return does not count as the
   second one. The cap sits before the slot because a refusal after it would leave a
-  claim. The registry layout (`sessions/<pid>.json`, its `name` and `cwd`) is observed, not an
+  claim. A `claude-peer start` that is not a hand-off asks the same question (`pane_capped`)
+  before it wakes the pane, and at the cap prints the names and exits 3: the pane can only
+  refuse on its own screen, where the caller would wait out `CLAUDE_PEER_START_WAIT`. The registry layout (`sessions/<pid>.json`, its `name` and `cwd`) is observed, not an
   interface.
 - **The arguments** follow `--permission-mode` and come before `--agent`: `--disallowedTools
   <deny list>`, then the seat note joins the system prompt. The deny list is **one** argument,

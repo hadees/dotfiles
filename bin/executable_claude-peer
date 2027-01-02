@@ -99,7 +99,8 @@
 #                            reach Lead (2 without a prompt or context, from a
 #                            peer, or without CLAUDE_PID; 4 for an older pane)
 #                            -> slot<TAB>worktree<TAB>started<TAB>session name;
-#                            exit 3 already running or no slot free, 4 no pane
+#                            exit 3 already running, no slot free or, unless a
+#                            hand-off, the Ideas cap reached, 4 no pane
 #                            waiting, 1 not started in CLAUDE_PEER_START_WAIT s
 #   stop <slot> [--force]    TERM the claude of a running slot when its registry
 #                            record says idle (or shell, after its done) and
@@ -937,6 +938,15 @@ pane_idea_sessions() {
   return 0
 }
 
+# 0 when as many Ideas sessions are open as the cap allows: cap_n of them, cap_who their names
+pane_capped() {
+  cap_max=$(( $(pane_num pane-max 1) * $(lead_sessions) ))   # pane-max for each Lead tab
+  cap_who=$(pane_idea_sessions)
+  cap_n=$(printf '%s' "$cap_who" | grep -c .)
+  cap_who=$(printf '%s\n' "$cap_who" | sort -u | paste -sd, - | sed 's/,/, /g')
+  [ "$cap_max" -gt 0 ] && [ "$cap_n" -ge "$cap_max" ]
+}
+
 # shellcheck disable=SC2016
 ideas_note() { # context path, or nothing
   # a start from a context (an audit, a question) edits nothing, whatever its text says
@@ -1066,17 +1076,14 @@ pane_go() {
   [ "$pg_ho" != 1 ] || pg_ideas=
   if [ -n "$pg_ideas" ]; then
     # the cap comes before the slot: a refusal after it would leave a claim behind
-    pg_max=$(( $(pane_num pane-max 1) * $(lead_sessions) ))   # pane-max for each Lead tab
-    pg_open=$(pane_idea_sessions)
-    pg_n=$(printf '%s' "$pg_open" | grep -c .)
-    if [ "$pg_max" -gt 0 ] && [ "$pg_n" -ge "$pg_max" ]; then
+    if pane_capped; then
       pg_now=$(date +%s)
       if [ $((pg_now - ${pn_cap_t:-0})) -gt 60 ]; then
         pn_cap_t=$pg_now
-        echo "claude-peer: $(printf '%s\n' "$pg_open" | sort -u | paste -sd, - | sed 's/,/, /g') is already open in this repository; $([ -n "${pn_ideas-}" ] && echo 'pick again to open another' || echo 'Return again opens another')"
+        echo "claude-peer: $cap_who is already open in this repository; $([ -n "${pn_ideas-}" ] && echo 'pick again to open another' || echo 'Return again opens another')"
         return 0
       fi
-      pn_cap_t=0 pg_over=$((pg_n + 1))
+      pn_cap_t=0 pg_over=$((cap_n + 1))
     fi
   fi
   if [ "$pg_req" != - ]; then
@@ -2651,6 +2658,12 @@ cmd_start() {
       claim_live "$(slot_wt "$repo" "$s")" || st_free=1
     done
     [ "$st_free" = 1 ] || { warn "all $st_n slots are in use in $repo"; exit 3; }
+  fi
+  # the cap is asked here first: the pane can only say so on its own screen, and a caller
+  # would wait out CLAUDE_PEER_START_WAIT for a claim that is not coming
+  if [ "$st_ho" = 0 ] && st_cap=$(LEADER=$(printf '%s' "$st_pick" | cut -f3); pane_capped && printf '%s\n' "$cap_who"); then
+    warn "$st_cap is already open in this repository; its pane asks once and then opens another"
+    exit 3
   fi
   st_file=$st_dir/$st_own.$st_pid.start
   st_meta=$st_dir/$st_own.$st_pid.meta
