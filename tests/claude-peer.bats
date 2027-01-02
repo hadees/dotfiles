@@ -6595,14 +6595,24 @@ clock_sleeps() { ps -Ao args= | grep -c "[s]leep $CLAUDE_PEER_TICK"; }
   [ ! -s "$REPO/.git/claude-peer.queue" ]
 }
 
-@test "pane clock: the session's id is written once, not at every tick" {
+@test "pane clock: the session's id is replaced whole at a tick, never emptied in place, and a new id reaches the end line" {
   clock_env
-  # an old date on the file is still there some ticks later
-  REG_STATUS=busy REG_AGE=0 FAKE_SHELL_DO="$CLOCK_DO; $CLOCK_SEEN; s=\$(git rev-parse --absolute-git-dir)/claude-peer.stop.sid; touch -t 200001010000 \"\$s\"; sleep 2; find \"\$s\" -newer '$BATS_TEST_TMPDIR/reg.sh' >'$BATS_TEST_TMPDIR/rewritten'" pane alpha
+  # another inode proves a later tick ran and did not write into the file a kill could catch empty
+  cat >"$BATS_TEST_TMPDIR/ids.sh" <<'IDS'
+s=$(git rev-parse --absolute-git-dir)/claude-peer.stop.sid
+try() { i=0; until eval "$1"; do [ $i -lt 300 ] || return 1; sleep 0.1; i=$((i+1)); done; }
+ino() { ls -i "$s" 2>/dev/null | awk '{ print $1 }'; }
+try '[ -s "$s" ]' && was=$(ino) && try 'now=$(ino); [ -n "$now" ] && [ "$now" != "$was" ]' && echo replaced >>"$IDS_OUT"
+REG_SID=sess-2; . "$IDS_REG"
+try 'grep -qx sess-2 "$s"' && echo changed >>"$IDS_OUT"
+IDS
+  export IDS_OUT=$BATS_TEST_TMPDIR/ids.out IDS_REG=$BATS_TEST_TMPDIR/reg.sh
+  REG_STATUS=busy REG_AGE=0 REG_SID=sess-1 FAKE_SHELL_DO="$CLOCK_DO; . '$BATS_TEST_TMPDIR/ids.sh'" pane alpha
   press alpha ''
   until_ok 'grep -q "Alpha ended after" "$REPO/.git/claude-peer.log"'
-  [ -f "$BATS_TEST_TMPDIR/rewritten" ]
-  [ ! -s "$BATS_TEST_TMPDIR/rewritten" ]
+  [ "$(cat "$IDS_OUT")" = "$(printf 'replaced\nchanged')" ]
+  grep -Eq "Alpha${T}end${T}.*${T}session=sess-2\$" "$REPO/.git/claude-peer.log"
+  [ -z "$(ls "$REPO"/.git/worktrees/alpha/claude-peer.stop* 2>/dev/null)" ]
 }
 
 @test "pane clock: a terminal typed at within the limit keeps an idle session, one not typed at for the limit does not" {
