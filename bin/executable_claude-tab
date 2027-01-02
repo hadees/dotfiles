@@ -670,8 +670,8 @@ heal_names() {
     hn_next=''
     while IFS=$TAB read -r hn_p hn_s hn_c; do
       [ -n "$hn_p" ] || continue
-      hn_pid=$(printf '%s\n' "$hn_live" | P=$hn_p S=$hn_s C=$hn_c awk -F'\t' \
-        '$2 == ENVIRON["P"] && ($3 == ENVIRON["S"] || $5 == ENVIRON["C"]) { print $1; exit }')
+      hn_pid=$(printf '%s\n' "$hn_live" | P=$hn_p S=$hn_s awk -F'\t' \
+        '$2 == ENVIRON["P"] && $3 == ENVIRON["S"] { print $1; exit }')
       hn_guid=-
       [ -z "$hn_pid" ] || hn_guid=$(guid_of "$hn_pid")
       if [ "$hn_guid" = - ]; then hn_next="$hn_next$hn_p$TAB$hn_s$TAB$hn_c$NL"; continue; fi
@@ -976,15 +976,20 @@ EOF_EMPTY
 # stands for ONE row of its profile and directory, so a second session saved there
 # is still resumed.
 live_row_numbers() {
-  printf '%s\n' "$live" | awk -F'\t' '
+  printf '%s\n' "$live" | LC_ALL=C awk -F'\t' '
     NR == FNR { n++; lp[n] = $2; ls[n] = $3; lc[n] = $5; id[$2, $3] = 1; next }
     $1 == "" || $1 ~ /^#/ { next }
-    { r++; p[r] = $1; s[r] = $2; c[r] = $3; saved[$1, $2] = 1 }
+    { r++; p[r] = $1; s[r] = $2; c[r] = $3 }
+    # an id that cannot be resumed is no id, and its row stands for nothing
+    $2 == "" || $2 == "-" || $2 ~ /[^A-Za-z0-9_-]/ { bad[r] = 1; next }
+    { saved[$1, $2] = 1 }
     END {
       for (i = 1; i <= n; i++) if (!((lp[i], ls[i]) in saved)) spare[lp[i], lc[i]]++
-      for (i = 1; i <= r; i++)
+      for (i = 1; i <= r; i++) {
+        if (i in bad) continue
         if ((p[i], s[i]) in id) print i
         else if (spare[p[i], c[i]] > 0) { spare[p[i], c[i]]--; print i }
+      }
     }' - "$1"
 }
 

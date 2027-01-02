@@ -674,6 +674,37 @@ skip:live beta-one
 fill beta-two" ]
 }
 
+@test "restore: two live sessions with new ids stand for two of three rows, and a row with no usable id for none" {
+  restore_world
+  a=$(make_repo alpha)
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$a" n idle new-1
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$a" n idle new-2
+  saved_row "$HOME/.claude-personal" "bad id" "$a" bad
+  saved_row "$HOME/.claude-personal" - "$a" none
+  for n in 1 2 3; do saved_row "$HOME/.claude-personal" sid-$n "$a" row-$n; done
+  tab_at ttys002 "$a"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(col 1,3 | tr '\t' ' ' | grep -v '^leave')" = "skip:bad-id bad
+skip:bad-id none
+skip:live row-1
+skip:live row-2
+fill row-3" ]
+}
+
+@test "restore --prompt-for: the live session is told and the second one saved in its directory is resumed" {
+  restore_world
+  a=$(make_repo alpha)
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$a" n busy sid-a1; tty_of "$LIVE" ttys020
+  saved_row "$HOME/.claude-personal" sid-a1 "$a" alpha-one busy
+  saved_row "$HOME/.claude-personal" sid-a2 "$a" alpha-two busy
+  tab_at ttys002 "$a"
+  run sh "$CT" restore --dry-run --prompt-for sid-a1 "hello" "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(col 1,2,3 | tr '\t' ' ' | grep -v '^leave')" = "tell /dev/ttys020 alpha-one
+fill /dev/ttys002 alpha-two" ]
+}
+
 @test "the typed command survives a cwd with a space and a quote" {
   restore_world
   r=$(make_repo "it's here")
@@ -868,6 +899,10 @@ STUB
   chmod +x "$BIN/sleep"
   # Only now: a sleeper started from the old stub dies when a shell that reads its
   # script as it runs (bash as sh) finds the file rewritten under it.
+  # Another session is live in the same directory: its name is not this one's to set.
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$a" n idle sid-other
+  echo "claude ITERM_SESSION_ID=w0t0p0:GUID-OTHER" > "$PS_ENV_DIR/$LIVE"
+  saved_row "$HOME/.claude-personal" sid-other "$a" other
   live_pid
   export HEAL_PID=$LIVE HEAL_CWD=$a
   run --separate-stderr sh "$CT" restore "$SAVED"
