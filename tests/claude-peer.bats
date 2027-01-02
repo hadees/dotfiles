@@ -6414,7 +6414,8 @@ fake_ideas_sessions() {
   until_ok 'grep -q "^A:look around" "$raw"'
   grep -qxF 'A:Edit,NotebookEdit,Agent(work-sonnet),Agent(unstick-fable)' "$raw"
   grep -qF 'You do not edit the repository, commit, merge, deploy or dispatch work-sonnet. Ask a question once' "$raw"
-  no grep -qF 'A small job this idea turns up' "$raw"
+  no grep -qiF 'small job' "$raw"
+  no grep -qF 'pull request' "$raw"
 }
 
 @test "ideas seat: pane-deny none drops the deny pair and keeps the rest; a value that could be a flag is said once" {
@@ -7812,7 +7813,7 @@ qdisc() {
   [[ "$rest" == *"$old For a line that starts"* ]]
   [[ "$rest" == *"Ideas seat. The operator opened this pane"*"Shape the idea with the operator in chat"*"On yes, add what is new here under Open"* ]]
   # small jobs are finished here; merges and deploys are not
-  [[ "$note" == *"A small job this idea turns up is yours to finish once the operator says go"*"You do not merge, deploy or dispatch work-sonnet."* ]]
+  [[ "$note" == *"A small job this idea turns up is yours to finish once the operator says go"*"Where the repository is public, so are the branch name"*"You do not merge, deploy or dispatch work-sonnet."* ]]
   [[ "$note" != *"You do not edit the repository"* ]]
   ! printf '%s' "$note" | grep -Eiw 'he|his|him|she|her'
 }
