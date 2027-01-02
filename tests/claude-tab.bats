@@ -694,6 +694,37 @@ skip:live row-2
 fill row-3" ]
 }
 
+@test "restore: a hand-edited row with a leading or a doubled tab is numbered as it is read" {
+  restore_world
+  a=$(make_repo alpha); b=$(make_repo beta)
+  P="$HOME/.claude-personal"
+  # the live session's row carries the stray tab; its dead sibling in the same directory is the one to resume
+  live_pid; make_session "$P" "$LIVE" "$a" n idle sid-a1
+  printf '\t%s\tsid-a1\t%s\talpha-one\tname\t/dev/ttys099\titerm2\t7\n' "$P" "$a" >> "$SAVED"
+  saved_row "$P" sid-a2 "$a" alpha-two
+  live_pid; make_session "$P" "$LIVE" "$b" n idle sid-b1
+  printf '%s\t\tsid-b1\t%s\tbeta-one\tname\t/dev/ttys099\titerm2\t7\n' "$P" "$b" >> "$SAVED"
+  saved_row "$P" sid-b2 "$b" beta-two
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(col 1,3 | tr '\t' ' ' | grep -v '^leave')" = "skip:live alpha-one
+new alpha-two
+skip:live beta-one
+new beta-two" ]
+}
+
+@test "restore: a row with a leading tab still has its profile's registry read" {
+  restore_world
+  a=$(make_repo alpha)
+  # a profile no pin names, and this its only row: live there is still live
+  U="$BATS_TEST_TMPDIR/unpinned-profile"
+  live_pid; make_session "$U" "$LIVE" "$a" n idle sid-a1
+  printf '\t%s\tsid-a1\t%s\talpha\tname\t/dev/ttys099\titerm2\t7\n' "$U" "$a" >> "$SAVED"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(col 1,3 | tr '\t' ' ' | grep -v '^leave')" = "skip:live alpha" ]
+}
+
 @test "restore --prompt-for: the live session is told and the second one saved in its directory is resumed" {
   restore_world
   a=$(make_repo alpha)

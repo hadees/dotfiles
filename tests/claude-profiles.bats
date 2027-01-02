@@ -29,7 +29,7 @@ setup() {
   # The wrapper's own exports are the same trap: a session launched through
   # the wrapper hands them to these tests, and the defaults under test would
   # be inherited rather than applied.
-  unset CLAUDE_PROFILE CLAUDE_CONFIG_DIR BROWSER OPEN_AS_ALIAS SSH_CONNECTION \
+  unset CLAUDE_PROFILE CLAUDE_CONFIG_DIR CLAUDE_SECOND_SESSION BROWSER OPEN_AS_ALIAS SSH_CONNECTION \
     CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL \
     CLAUDE_CODE_PROMPT_CACHE_TTL PONYTAIL_SUBAGENT_MATCHER \
     CLAUDE_CODE_DISABLE_TERMINAL_TITLE CLAUDE_CODEX_PROXY CLAUDE_CODEX_ROUTE \
@@ -1189,13 +1189,14 @@ make_session() {
 
 # Run `claude "$@"` in $PTY_DIR on a pseudo-terminal — the question is only
 # asked of a launch somebody is sitting at — and answer it with $PTY_ANSWER,
-# typed ahead so a launch that asks nothing simply leaves it unread. A
+# typed ahead so a launch that asks nothing simply leaves it unread.
+# $PTY_PREFIX, when set, is the variable assignments typed before `claude`. A
 # hand-rolled fork-and-read rather than the obvious tools: zsh's zpty returns
 # short reads on macOS, and pty.spawn before Python 3.10 never returns there
 # once the child exits.
 pty_claude() {
   [ -n "$REAL_PYTHON3" ] || skip "python3 not installed"
-  printf "source '%s'; cd '%s'; claude %s; print rc=\$?\n" "$DOTFUNCTIONS" "$PTY_DIR" "$*" \
+  printf "source '%s'; cd '%s'; %sclaude %s; print rc=\$?\n" "$DOTFUNCTIONS" "$PTY_DIR" "${PTY_PREFIX:+$PTY_PREFIX }" "$*" \
     > "$BATS_TEST_TMPDIR/pty-inner.zsh"
   run python3 -c '
 import os, pty, sys
@@ -1300,6 +1301,20 @@ os.waitpid(pid, 0)
   export CLAUDE_SECOND_SESSION=no
   PTY_DIR=$repo PTY_ANSWER=n pty_claude
   [[ "$output" == *"already running"* ]]
+  [[ "$output" == *"rc=1"* ]]
+  [[ "$output" != *"CLAUDE_CONFIG_DIR="* ]]
+}
+
+@test "claude: the one-command form claude-tab restore types is not asked, and the next launch in that shell is" {
+  repo=$(make_repo 'git@github.com:octo-personal/some-repo.git')
+  make_session "$HOME/.claude-personal" "$$" "$repo"
+  printf '#!/bin/sh\necho "launched $* again=${CLAUDE_SECOND_SESSION-unset}"\n' > "$BATS_TEST_TMPDIR/bin/claude"
+  # the prefix is on the first launch only, which leaves the typed-ahead answers
+  # unread; two of them, so a first launch that did ask fails here and does not hang
+  PTY_PREFIX="CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE='$HOME/.claude-personal'" PTY_DIR=$repo PTY_ANSWER=nn \
+    pty_claude '--resume sid-1; print first=$?; claude'
+  [[ "$output" == *"launched --resume sid-1 again=unset"*"first=0"*"claude: already running in $repo:"*"rc=1"* ]]
+  [ "$(printf '%s\n' "$output" | grep -c 'launched ')" -eq 1 ]
 }
 
 @test "claude: claude.second-session-check false turns the question off, and the doctor says so" {

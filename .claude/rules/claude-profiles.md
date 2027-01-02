@@ -133,17 +133,15 @@ a subcommand (`claude mcp …` — by shape, one bare lowercase word, because a
 list of the CLI's subcommands would go stale; the price is that a one-word
 prompt, `claude fix`, is not asked either) passes untouched, so hooks, the
 postbox courier and anything piped never block on a question nobody can
-answer. It fails open, and it matches the directory exactly: a session started
-in a subdirectory of the same checkout is not seen. Running several sessions
-in one checkout on purpose is a workflow, not a mistake, so `git config
-claude.second-session-check false` turns the question off — policy in
-machine-local git config, like the push gates. `claude-doctor`'s `running:`
-line lists the sessions the wrapper would find here — not whether a given
-launch would be asked, which also depends on how it is invoked — and says
-when the check is off. Testing the prompt
-needs a pseudo-terminal, and the two obvious tools both fail on macOS — zsh's
-`zpty` returns short reads, and `pty.spawn` before Python 3.10 never returns
-once the child exits — so `tests/claude-profiles.bats` forks one by hand.
+answer. `CLAUDE_SECOND_SESSION=yes` answers it for one launch, and the session
+does not inherit it (`claude-tab.md`). It fails open, and it matches the
+directory exactly: a session started in a subdirectory of the same checkout is
+not seen. Running several sessions in one checkout on purpose is a workflow,
+not a mistake, so `git config claude.second-session-check false` turns the
+question off — policy in machine-local git config, like the push gates.
+`claude-doctor`'s `running:` line lists the sessions the wrapper would find
+here — not whether a given launch would be asked, which also depends on how it
+is invoked — and says when the check is off.
 
 **The wrapper also chooses the iTerm2 Workgroup a tab enters.** After the
 second-session question is passed, and only on a launch that question applies
