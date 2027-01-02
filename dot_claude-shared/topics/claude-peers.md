@@ -1,7 +1,8 @@
 ## Claude Peers (several projects in one repo)
 
 - A peer I start at its pane is my Ideas session: it shapes one idea with
-  me, researches it, queues one card and ends. A peer Lead starts with a
+  me, researches it, opens a pull request itself for a small job I say go
+  to, gives one verdict and ends. A peer Lead starts with a
   hand-off note does that one step. Unless you are Lead, start or stop one
   (`claude-peer start|stop <slot>`) only when I ask.
 - When `claude-peer slots` lists anyone else in this repo, announce your task

@@ -5374,6 +5374,7 @@ obg() {
   overlay_stub
   OV1=$(overlay_repo ov1)
   overlay_cfg fake1.toml "$OV1"
+  git -C "$OV1" config claude-peer.pane-max 0
   mkdir "$REPO/sub"
   FAKE_SHELL_SLEEP=4 opane fake1 "$OV1" "$REPO" a
   press a ''
@@ -6349,7 +6350,7 @@ fake_ideas_sessions() {
   press alpha ''
   seat_n "$raw" 4
   [ "$(seat_args "$raw" | sed -n 1p)" = "A:--disallowedTools" ]
-  [ "$(seat_args "$raw" | sed -n 2p)" = "A:Edit,NotebookEdit,Agent(work-sonnet),Agent(unstick-fable)" ]
+  [ "$(seat_args "$raw" | sed -n 2p)" = "A:Agent(work-sonnet),Agent(unstick-fable)" ]
   [ "$(seat_args "$raw" | sed -n 3p)" = "A:--append-system-prompt" ]
   no grep -q -e '--settings' -e crossSessionInbound "$raw"
   note=$(seat_args "$raw" | sed -n 4p)
@@ -6403,6 +6404,20 @@ fake_ideas_sessions() {
   no grep -q -e 'disallowedTools' -e 'settings' -e 'Ideas seat' "$raw"
 }
 
+@test "ideas seat: a start from a context keeps the edit tools away, and its note offers no small job" {
+  ctxfix
+  printf 'title: Look (read-only)\nsystem: change nothing\n\nlook around\n' >"$CLAUDE_PEER_CONTEXTS/35-look.ctx"
+  raw=$BATS_TEST_TMPDIR/raw
+  FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane alpha
+  run sh "$BIN" start alpha --context look
+  [ "$status" -eq 0 ]
+  until_ok 'grep -q "^A:look around" "$raw"'
+  grep -qxF 'A:Edit,NotebookEdit,Agent(work-sonnet),Agent(unstick-fable)' "$raw"
+  grep -qF 'You do not edit the repository, commit, merge, deploy or dispatch work-sonnet. Ask a question once' "$raw"
+  no grep -qiF 'small job' "$raw"
+  no grep -qF 'pull request' "$raw"
+}
+
 @test "ideas seat: pane-deny none drops the deny pair and keeps the rest; a value that could be a flag is said once" {
   raw=$BATS_TEST_TMPDIR/raw
   git -C "$REPO" config claude-peer.pane-deny none
@@ -6417,7 +6432,7 @@ fake_ideas_sessions() {
   press alpha ''
   until_ok '[ "$(grep -c "^A:--disallowedTools\$" "$raw")" -eq 1 ]'
   [ "$(grep -c "claude-peer.pane-deny '-x' could read as a flag; ignored" "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 1 ]
-  grep -q '^A:Edit,NotebookEdit,Agent(work-sonnet)' "$raw"
+  grep -q '^A:Agent(work-sonnet)' "$raw"
 }
 
 @test "ideas seat: a context with system: gets one --append-system-prompt holding both, its text first" {
@@ -6478,6 +6493,153 @@ fake_ideas_sessions() {
   until_ok '[ "$(shell_runs)" -eq 1 ]'
   grep -q "$(printf '\tAlpha\tnote\tpane over cap: 2')" "$REPO/.git/claude-peer.log"
   [ "$(grep -c 'already open in this repository' "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 1 ]
+}
+
+# lead_recs <name>...: a live interactive session in the leader directory for each name
+lead_recs() {
+  mkdir -p "$BATS_TEST_TMPDIR/cfg/sessions"
+  for n in "$@"; do
+    sleep 300 3>&- &
+    PANES="$PANES $!"
+    printf '{"pid":%s,"name":"%s","kind":"interactive","status":"idle","cwd":"%s"}\n' "$!" "$n" "$(cd "$REPO" && pwd -P)" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
+  done
+  export CLAUDE_CONFIG_DIR=$BATS_TEST_TMPDIR/cfg
+}
+
+@test "ideas seat: with one Lead, a pane's session in a pool slot makes the next pane say so" {
+  lead_recs proj-lead
+  FAKE_SHELL_SLEEP=30 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  FAKE_SHELL_SLEEP=1 pane beta
+  press beta ''
+  until_ok 'grep -q "proj-alpha is already open in this repository" "$BATS_TEST_TMPDIR/pane-beta.out"'
+  [ "$(shell_runs)" -eq 1 ]
+}
+
+@test "ideas seat: an Ideas session in no claimed slot is not counted as a Lead as well" {
+  lead_recs proj-lead
+  fake_ideas_sessions proj
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok 'grep -q "claude-peer: proj-ideas is already open in this repository" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  [ "$(shell_runs)" -eq 0 ]
+}
+
+@test "ideas seat: a headless session does not raise the cap and a hand-off does not fill it" {
+  lead_recs proj-lead
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '{"pid":%s,"name":"proj-9","kind":"headless","cwd":"%s"}\n' "$!" "$REPO" >"$CLAUDE_CONFIG_DIR/sessions/$!.json"
+  FAKE_SHELL_SLEEP=30 pane alpha
+  CLAUDE_PID=4242 CLAUDE_CODE_SESSION_ID=aaaa-bbbb run sh "$BIN" start alpha --handoff a step
+  [ "$status" -eq 0 ]
+  until_ok 'grep -q "claude-peer proj-alpha" "$FAKE_SHELL_LOG"'
+  FAKE_SHELL_SLEEP=30 pane beta
+  press beta ''
+  until_ok 'grep -q "claude-peer proj-beta" "$FAKE_SHELL_LOG"'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-beta.out"
+  FAKE_SHELL_SLEEP=1 pane gamma
+  press gamma ''
+  until_ok 'grep -q "proj-beta is already open in this repository" "$BATS_TEST_TMPDIR/pane-gamma.out"'
+  no grep -q "claude-peer proj-gamma" "$FAKE_SHELL_LOG"
+}
+
+# ideas_claim <line 8, or nothing>: a live claim on slot ideas, and the record of its session
+ideas_claim() {
+  git -C "$REPO" worktree add -q --detach "$REPO/.claude/worktrees/ideas"
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '%s\n%s\nIdeas\n' "$!" "$REPO" >"$(claim_of "$REPO/.claude/worktrees/ideas")"
+  [ -z "${1-}" ] || printf 'pane\n-\n-\n1\n%s\n-\n-\n' "$1" >>"$(claim_of "$REPO/.claude/worktrees/ideas")"
+  printf '{"pid":%s,"name":"proj-ideas","kind":"interactive","cwd":"%s"}\n' "$!" "$REPO/.claude/worktrees/ideas" >"$CLAUDE_CONFIG_DIR/sessions/$!.json"
+}
+
+@test "ideas seat: a pane's ideas session with a claim and a record is counted once" {
+  lead_recs proj-lead proj-next-ideas
+  ideas_claim -
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-alpha.out"
+}
+
+@test "ideas seat: a hand-off in slot ideas does not fill the cap" {
+  lead_recs proj-lead
+  ideas_claim handoff
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-alpha.out"
+}
+
+@test "ideas seat: a session run by hand in slot ideas fills the cap, a Lead or a session listed by two spellings of one profile is one, and 01 is 1" {
+  lead_recs proj-lead
+  git -C "$REPO" config claude.profile.again "$CLAUDE_CONFIG_DIR/"
+  git -C "$REPO" config claude-peer.pane-max 01
+  ideas_claim
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok 'grep -q "claude-peer: proj-ideas is already open in this repository" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  [ "$(shell_runs)" -eq 0 ]
+  # one Lead and a cap of 2: the session counted twice would fill it
+  git -C "$REPO" config claude-peer.pane-max 02
+  FAKE_SHELL_SLEEP=1 pane beta
+  press beta ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-beta.out"
+  git -C "$REPO" config claude-peer.pane-max 08
+  FAKE_SHELL_SLEEP=1 pane gamma
+  press gamma ''
+  until_ok '[ "$(shell_runs)" -eq 2 ]'
+}
+
+@test "ideas seat: a Lead in a linked worktree, reached by a symlink, counts as a second Lead" {
+  git -C "$REPO" worktree add -q --detach "$BATS_TEST_TMPDIR/linked"
+  ln -s "$BATS_TEST_TMPDIR/linked" "$BATS_TEST_TMPDIR/by-link"
+  lead_recs proj-lead
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '{"pid":%s,"name":"proj-linked-lead","kind":"interactive","cwd":"%s"}\n' "$!" "$BATS_TEST_TMPDIR/by-link" >"$CLAUDE_CONFIG_DIR/sessions/$!.json"
+  FAKE_SHELL_SLEEP=30 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  FAKE_SHELL_SLEEP=1 pane beta
+  press beta ''
+  until_ok '[ "$(shell_runs)" -eq 2 ]'
+}
+
+@test "ideas seat: a second session in the leader directory allows a second Ideas session, not a third" {
+  lead_recs proj-lead proj-20
+  FAKE_SHELL_SLEEP=30 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  FAKE_SHELL_SLEEP=30 pane beta
+  press beta ''
+  until_ok '[ "$(shell_runs)" -eq 2 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-beta.out"
+  no grep -q 'pane over cap' "$REPO/.git/claude-peer.log"
+  FAKE_SHELL_SLEEP=1 pane gamma
+  press gamma ''
+  until_ok 'grep -q "proj-alpha, proj-beta is already open in this repository" "$BATS_TEST_TMPDIR/pane-gamma.out"'
+  [ "$(shell_runs)" -eq 2 ]
+}
+
+@test "ideas seat: a start at the cap is refused where it was typed, at once, and a hand-off is not" {
+  lead_recs proj-lead
+  FAKE_SHELL_SLEEP=30 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  FAKE_SHELL_SLEEP=30 pane beta
+  CLAUDE_PEER_START_WAIT=10 run --separate-stderr sh "$BIN" start beta a task
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  [ "$stderr" = "claude-peer: proj-alpha is already open in this repository; its pane asks once and then opens another" ]
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-beta.out"
+  [ "$(shell_runs)" -eq 1 ]
+  CLAUDE_PID=4242 CLAUDE_CODE_SESSION_ID=aaaa-bbbb run sh "$BIN" start beta --handoff a step
+  [ "$status" -eq 0 ]
+  until_ok 'grep -q "claude-peer proj-beta" "$FAKE_SHELL_LOG"'
 }
 
 @test "ideas seat: an Ideas session running in this repository's slot worktree counts" {
@@ -6580,6 +6742,7 @@ clock_sleeps() { ps -Ao args= | grep -c "[s]leep $CLAUDE_PEER_TICK"; }
 
 @test "pane clock: a session with a fresh status, a busy one and one whose subagent just wrote are left alone" {
   clock_env
+  git -C "$REPO" config claude-peer.pane-max 0
   mkdir -p "$CLAUDE_CONFIG_DIR/projects/x/sess-3/subagents"
   REG_STATUS=idle REG_AGE=0 REG_SID=sess-1 FAKE_SHELL_DO="$CLOCK_DO; $CLOCK_SEEN" pane alpha
   REG_STATUS=busy REG_AGE=120 REG_SID=sess-2 FAKE_SHELL_DO="$CLOCK_DO; $CLOCK_SEEN" pane beta
@@ -7761,6 +7924,9 @@ qdisc() {
   rest=${note/"$new"/"and it prints the idea's card id and any earlier idea that reads like this one."}
   [[ "$rest" == *"$old For a line that starts"* ]]
   [[ "$rest" == *"Ideas seat. The operator opened this pane"*"Shape the idea with the operator in chat"*"On yes, add what is new here under Open"* ]]
+  # small jobs are finished here; merges and deploys are not
+  [[ "$note" == *"A small job this idea turns up is yours to finish once the operator says go"*"Where the repository is public, so are the branch name"*"You do not merge, deploy or dispatch work-sonnet."* ]]
+  [[ "$note" != *"You do not edit the repository"* ]]
   ! printf '%s' "$note" | grep -Eiw 'he|his|him|she|her'
 }
 

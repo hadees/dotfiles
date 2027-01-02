@@ -192,7 +192,7 @@ seconds back, whole hours plus ten minutes; a postbox stub records its calls.
 
 Every session a pane starts that is not a hand-off (`pg_ho` is not 1: Return, a picker
 row, a typed task, `c`, a plain `claude-peer start`) is the operator's Ideas seat: one
-idea per session, researched and shaped in chat, ended with one card in the queue. A
+idea per session, researched and shaped in chat, ended with one verdict (a card, a park or a drop). A
 `start --handoff` is untouched, so the hand-off path (Lead's hand-offs, and the trial's
 control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas start.
 
@@ -205,35 +205,44 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   repository's Ideas session; other repositories' never count, operator 2026-12-23: "it
   should allow one per repo") are counted across the registry of every `profile_dirs`
   directory (`pane_idea_sessions`: name, pid and `cwd`, the pid passing `session_same` and the `cwd` being in this repository by `repo_id`).
-  With `claude-peer.pane-max` (default 1; 0 never warns; not a number is 1) or more open,
-  the pane prints `claude-peer: <rname>-ideas is already open in this repository;` and
-  `pick again to open another` (the Ideas list) or `Return again opens another`, and waits
-  (a second Ideas tab takes a pool slot, never counted, so a `pane-max` over 1 rarely
-  warns). A second start within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
+  A slot with a claim a pane wrote counts by the claim instead, whatever the session is called, unless it
+  is a hand-off. The cap is `claude-peer.pane-max` (default 1; 0 never warns; not a number is 1)
+  times the repository's Leads: the leader repository's live interactive sessions in no claimed
+  slot and not named `<rname>-ideas` (`lead_sessions`, at least 1). The pane does not ask about a second
+  Lead's first Ideas session, whether or not `claude()` asked about that Lead.
+  With that many or more open,
+  the pane prints `claude-peer: <names> is already open in this repository;` and
+  `pick again to open another` (the Ideas list) or `Return again opens another`, and waits. A second press at that pane within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
   stamp is the pane's own `pn_cap_t`, so another pane's Return does not count as the
   second one. The cap sits before the slot because a refusal after it would leave a
-  claim. The registry layout (`sessions/<pid>.json`, its `name` and `cwd`) is observed, not an
+  claim. A `claude-peer start` that is not a hand-off asks the same question (`pane_capped`)
+  before it wakes the pane, and at the cap prints the names and exits 3: the pane can only
+  refuse on its own screen, where the caller would wait out `CLAUDE_PEER_START_WAIT`. The registry layout (`sessions/<pid>.json`, its `name` and `cwd`) is observed, not an
   interface.
 - **The arguments** follow `--permission-mode` and come before `--agent`: `--disallowedTools
   <deny list>`, then the seat note joins the system prompt. The deny list is **one** argument,
   because `--disallowedTools` is variadic and would take the prompt for a tool name;
   the next flag ends it. `git config claude-peer.pane-deny` replaces it (default
-  `Edit,NotebookEdit,Agent(work-sonnet),Agent(unstick-fable)`;
+  `Agent(work-sonnet),Agent(unstick-fable)`, after `Edit,NotebookEdit` for a start from a context;
   `none` passes no deny pair; a value that starts with `-` is said once and the default
   used). A context's `system:` text and the note are one `--append-system-prompt`, the
   text first, an empty line, then the note.
 - **The seat note** (`ideas_note`) is the text the operator signed, worded in the
   third person as "the operator", "they", "their" and "the operator's"; the operator
-  approved that wording (2026-11-25); its messaging sentence and two removals: their word, 2026-12-01. "The library" is left out of its research sources,
+  approved that wording (2026-11-25); its messaging sentence and two removals: their word, 2026-12-01; the small-job lane and asking a question once were added on their go, 2027-01-01. "The library" is left out of its research sources,
   a tool only some machines have. Only `<rname>`, the session-name prefix, is replaced. It tells the
   session to keep one idea file under `${XDG_STATE_HOME:-$HOME/.local/state}/claude-reports/<rname>/`,
   to run `claude-peer queue shape` once the file has its Goal (which also posts it as a private
   Discussion, and `queue publish` makes it public only on the operator's yes; the sentences are
   in `claude-peer-ideas.md`),
   to finish with one `claude-peer queue add` (or `park` or `drop`), to write a `once`
-  row to the approvals ledger for a go, and not to edit, commit, merge, dispatch
-  `work-sonnet` or write `claude-peer log` lines; it may message Lead and other
-  repositories' sessions, and Lead may message it. Edit and dispatch tools are removed at launch; the note is the part no tool enforces.
+  row to the approvals ledger for a go, and not to merge, deploy or dispatch
+  `work-sonnet`; it may message Lead and other
+  repositories' sessions, and Lead may message it. On the operator's go it finishes a small
+  job itself (docs, a skill, a small script, a configuration change): claimed in the log, built
+  in a worktree of its own, never the slot (so drift stays a signal), ended as a pull request
+  whose `log done` line reaches Lead. A start from a context gets a note that it edits nothing instead;
+  its session resumed later (`c`, the list) has no context any more and gets the ordinary note and tools. Dispatch tools are removed at launch; the note is the part no tool enforces.
 - **Drift.** When the session returns and before the `end` line, a worktree with a
   branch it did not have at start, a `HEAD` other than `pg_h0`, or a non-empty `git
   status --porcelain` writes a `note` `pane drift: <branch <name>|commits|dirty> in

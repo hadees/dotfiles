@@ -205,7 +205,7 @@ card>`; from then on `queue shape` edits the public text, so a published idea's 
 nothing about spend or payment, a home network, a person's identity, an account or an
 organisation, or the insides of a private repository, and no path under a home directory, and
 the session tells the operator before it shapes again when the idea cannot go on without one.
-Every other sentence of the note is as signed. The test compares the note with those sentences
+Every other sentence was as signed until 2027-01-01 (`claude-peer-bar.md` has what changed). The test compares the note with those sentences
 taken out.
 
 Tests: `tests/claude-peer.bats` ("queue shape: ...", "queue publish: ...", "queue post: ...", "ideas: ...", "ideas similar: ...", "ideas sync: ...",

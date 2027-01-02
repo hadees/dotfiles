@@ -7,7 +7,7 @@
   store: its prompt cache is gone within the hour, so its next turn re-reads
   the whole conversation at full price, and Claude Code may compact a long
   idle conversation by itself. What a peer knows is kept in files.
-- **A peer, before it logs `done`**: write the report file with these
+- **A peer Lead handed a step, before it logs `done`**: write the report file with these
   headings. `Asked`: the task and who gave it. `State`: branch, last commit,
   pull request, anything uncommitted or unpushed. `Decided`: each decision
   and why, my words quoted. `Learned`: what was tried and failed, what
@@ -16,12 +16,14 @@
   Then `claude-peer log done "<STATUS>: <one line>; <commit or PR>; <report
   path>"`. A decision I give you mid-task is a `claude-peer log note` at
   once: a pane can end without warning.
-- **Lead, when a `done` reaches it**: read the report, check `State` against
-  the worktree and the branch, take over what `Open` lists, then
-  `claude-peer stop <slot>` in the same turn. The pane waits and costs
-  nothing. The next task for that slot is a fresh `start --handoff` whose
-  brief names the reports it needs; a different task is never a message to a
-  finished peer.
+- **Lead, when the `done` of a peer it handed a step reaches it**: read the
+  report, check `State` against the worktree and the branch, take over what
+  `Open` lists, then `claude-peer stop <slot>` in the same turn. The pane
+  waits and costs nothing. The next task for that slot is a fresh
+  `start --handoff` whose brief names the reports it needs; a different task
+  is never a message to a finished peer. A `done` from my Ideas session
+  names a pull request instead (a branch, where it could not push): review
+  and merge it, and leave that session running.
 - **Keep** a peer running only while its own task still moves: checks or a
   review it must answer, or a follow-up Lead sends now. Lead says so,
   `claude-peer log note "keeping <Label>: <why>"`, and stops it when that

@@ -226,7 +226,8 @@ by label. `stop <slot> [--force]` is described in `claude-peer-handoff.md`; the
 worktree and transcript are never touched.
 `slots [<dir>]` prints `slot<TAB>running|waiting<TAB>worktree<TAB>pid<TAB>
 leader<TAB>session name` for the repository. Exit codes: 0 done; 1 failed; 2
-usage; 3 already in the requested state (running, not running, no slot free);
+usage; 3 already in the requested state (running, not running, no slot free, the Ideas
+cap reached);
 4 nothing to act on (no pane waiting); 5 refused by `stop`.
 
 **Lead**, the one session that may start, stop and re-task its peers unasked, is in `claude-peer-handoff.md`.

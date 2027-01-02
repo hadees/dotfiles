@@ -778,6 +778,7 @@ END {
   for (i = seen + 1; i <= NR; i++) {
     split(ln[i], f, "\t"); w = f[2]; k = f[3]; t = f[4]
     if (k !~ /^(claim|note|done|end|idle|gone)$/ || w == "Lead" || w == base || f[1] < cut) continue
+    if (k == "note" && t ~ /^pane (over cap|drift): /) continue   # counted in the log, told to nobody
     if (k in wk) hit = 1
     if (k == "claim") m = w " claimed: " t
     else if (k == "note") m = w " noted: " t

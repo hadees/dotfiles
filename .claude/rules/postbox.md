@@ -123,7 +123,7 @@ directory and prints each line not yet delivered: `<who> claimed: <task>`,
 `<who> noted: <text>`, `<who> done: <text>` (or `<who> done.`), and an `end`,
 `idle` or `gone` line as its own text, each after `postbox: Claude Peers: `.
 Lead's own lines and the leader directory's are not echoed back; other kinds
-(`start`, `stop`) are not relayed. At most five, then `<n> more in claude-peer
+(`start`, `stop`) are not relayed, nor are a pane's own notes `pane over cap: …` and `pane drift: …`. At most five, then `<n> more in claude-peer
 log show --all`; a line older than 24 hours (by `POSTBOX_NOW` in tests) is
 counted as delivered and never printed, so a first sighting does not replay
 the history. The counter is per leader directory, not per session,
