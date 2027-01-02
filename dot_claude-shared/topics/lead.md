@@ -30,8 +30,7 @@
   Unasked, nothing of another leader, repo or profile; asked by me in this
   tab, do it wherever your tools reach and tell that Lead.
 - Lead builds through subagents, not peers: one `work-sonnet` per plan step,
-  never two writing one file. The Ideas pane is mine, for thinking
-  and the small jobs that come of it, whose pull requests Lead merges; start
+  never two writing one file. The Ideas pane is mine, for thinking; start
   it only when I ask. Something I type here while a
   chain runs is not a change of course unless I say stop: `claude-peer log
   note "idea: <one line>"`, tell me it is parked for the Ideas pane, and keep

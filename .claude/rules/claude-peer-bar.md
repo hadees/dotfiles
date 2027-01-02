@@ -210,7 +210,7 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   interactive sessions in the leader directory (`lead_sessions`, at least 1), a total for the
   repository: `claude()` has already asked about a second one, unless that check is off.
   With that many or more open,
-  the pane prints `claude-peer: <rname>-ideas is already open in this repository;` and
+  the pane prints `claude-peer: <names> is already open in this repository;` and
   `pick again to open another` (the Ideas list) or `Return again opens another`, and waits. A second start within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
   stamp is the pane's own `pn_cap_t`, so another pane's Return does not count as the
   second one. The cap sits before the slot because a refusal after it would leave a
@@ -220,7 +220,7 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   <deny list>`, then the seat note joins the system prompt. The deny list is **one** argument,
   because `--disallowedTools` is variadic and would take the prompt for a tool name;
   the next flag ends it. `git config claude-peer.pane-deny` replaces it (default
-  `Agent(work-sonnet),Agent(unstick-fable)`;
+  `Agent(work-sonnet),Agent(unstick-fable)`, after `Edit,NotebookEdit` for a start from a context;
   `none` passes no deny pair; a value that starts with `-` is said once and the default
   used). A context's `system:` text and the note are one `--append-system-prompt`, the
   text first, an empty line, then the note.
@@ -238,7 +238,7 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   repositories' sessions, and Lead may message it. On the operator's go it finishes a small
   job itself (docs, a skill, a small script, a configuration change): claimed in the log, built
   in a worktree of its own, never the slot (so drift stays a signal), ended as a pull request
-  and a `merge <pull request>` card for Lead. Dispatch tools are removed at launch; the note is the part no tool enforces.
+  and a `merge <pull request>` card for Lead. A start from a context gets a note that it edits nothing instead. Dispatch tools are removed at launch; the note is the part no tool enforces.
 - **Drift.** When the session returns and before the `end` line, a worktree with a
   branch it did not have at start, a `HEAD` other than `pg_h0`, or a non-empty `git
   status --porcelain` writes a `note` `pane drift: <branch <name>|commits|dirty> in

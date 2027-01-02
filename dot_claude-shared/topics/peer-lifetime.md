@@ -7,7 +7,7 @@
   store: its prompt cache is gone within the hour, so its next turn re-reads
   the whole conversation at full price, and Claude Code may compact a long
   idle conversation by itself. What a peer knows is kept in files.
-- **A peer, before it logs `done`**: write the report file with these
+- **A peer Lead handed a step, before it logs `done`**: write the report file with these
   headings. `Asked`: the task and who gave it. `State`: branch, last commit,
   pull request, anything uncommitted or unpushed. `Decided`: each decision
   and why, my words quoted. `Learned`: what was tried and failed, what

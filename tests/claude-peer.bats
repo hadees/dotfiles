@@ -6403,6 +6403,19 @@ fake_ideas_sessions() {
   no grep -q -e 'disallowedTools' -e 'settings' -e 'Ideas seat' "$raw"
 }
 
+@test "ideas seat: a start from a context keeps the edit tools away, and its note offers no small job" {
+  ctxfix
+  printf 'title: Look (read-only)\nsystem: change nothing\n\nlook around\n' >"$CLAUDE_PEER_CONTEXTS/35-look.ctx"
+  raw=$BATS_TEST_TMPDIR/raw
+  FAKE_SHELL_SEAT=1 FAKE_SHELL_RAW=$raw FAKE_SHELL_SLEEP=1 pane alpha
+  run sh "$BIN" start alpha --context look
+  [ "$status" -eq 0 ]
+  until_ok 'grep -q "^A:look around" "$raw"'
+  grep -qxF 'A:Edit,NotebookEdit,Agent(work-sonnet),Agent(unstick-fable)' "$raw"
+  grep -qF 'You do not edit the repository, commit, merge, deploy or dispatch work-sonnet. Ask a question once' "$raw"
+  no grep -qF 'A small job this idea turns up' "$raw"
+}
+
 @test "ideas seat: pane-deny none drops the deny pair and keeps the rest; a value that could be a flag is said once" {
   raw=$BATS_TEST_TMPDIR/raw
   git -C "$REPO" config claude-peer.pane-deny none
