@@ -192,7 +192,7 @@ seconds back, whole hours plus ten minutes; a postbox stub records its calls.
 
 Every session a pane starts that is not a hand-off (`pg_ho` is not 1: Return, a picker
 row, a typed task, `c`, a plain `claude-peer start`) is the operator's Ideas seat: one
-idea per session, researched and shaped in chat, ended with one card in the queue. A
+idea per session, researched and shaped in chat, ended with one verdict (a card, a park or a drop). A
 `start --handoff` is untouched, so the hand-off path (Lead's hand-offs, and the trial's
 control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas start.
 
@@ -209,7 +209,7 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   is a hand-off. The cap is `claude-peer.pane-max` (default 1; 0 never warns; not a number is 1)
   times the repository's Leads: the leader repository's live interactive sessions in no claimed
   slot and not named `<rname>-ideas` (`lead_sessions`, at least 1). The pane does not ask about a second
-  Lead's first Ideas session because `claude()` asked about the second Lead, unless that check is off.
+  Lead's first Ideas session, whether or not `claude()` asked about that Lead.
   With that many or more open,
   the pane prints `claude-peer: <names> is already open in this repository;` and
   `pick again to open another` (the Ideas list) or `Return again opens another`, and waits. A second start within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
