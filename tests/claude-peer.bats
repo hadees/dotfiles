@@ -5374,6 +5374,7 @@ obg() {
   overlay_stub
   OV1=$(overlay_repo ov1)
   overlay_cfg fake1.toml "$OV1"
+  git -C "$OV1" config claude-peer.pane-max 0
   mkdir "$REPO/sub"
   FAKE_SHELL_SLEEP=4 opane fake1 "$OV1" "$REPO" a
   press a ''
@@ -6515,6 +6516,40 @@ lead_recs() {
   [ "$(shell_runs)" -eq 1 ]
 }
 
+@test "ideas seat: a headless session does not raise the cap and a hand-off does not fill it" {
+  lead_recs proj-lead
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '{"pid":%s,"name":"proj-9","kind":"headless","cwd":"%s"}\n' "$!" "$REPO" >"$CLAUDE_CONFIG_DIR/sessions/$!.json"
+  FAKE_SHELL_SLEEP=30 pane alpha
+  CLAUDE_PID=4242 CLAUDE_CODE_SESSION_ID=aaaa-bbbb run sh "$BIN" start alpha --handoff a step
+  [ "$status" -eq 0 ]
+  until_ok 'grep -q "claude-peer proj-alpha" "$FAKE_SHELL_LOG"'
+  FAKE_SHELL_SLEEP=30 pane beta
+  press beta ''
+  until_ok 'grep -q "claude-peer proj-beta" "$FAKE_SHELL_LOG"'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-beta.out"
+  FAKE_SHELL_SLEEP=1 pane gamma
+  press gamma ''
+  until_ok 'grep -q "proj-beta is already open in this repository" "$BATS_TEST_TMPDIR/pane-gamma.out"'
+  no grep -q "claude-peer proj-gamma" "$FAKE_SHELL_LOG"
+}
+
+@test "ideas seat: a Lead in a linked worktree, reached by a symlink, counts as a second Lead" {
+  git -C "$REPO" worktree add -q --detach "$BATS_TEST_TMPDIR/linked"
+  ln -s "$BATS_TEST_TMPDIR/linked" "$BATS_TEST_TMPDIR/by-link"
+  lead_recs proj-lead
+  sleep 300 3>&- &
+  PANES="$PANES $!"
+  printf '{"pid":%s,"name":"proj-linked-lead","kind":"interactive","cwd":"%s"}\n' "$!" "$BATS_TEST_TMPDIR/by-link" >"$CLAUDE_CONFIG_DIR/sessions/$!.json"
+  FAKE_SHELL_SLEEP=30 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  FAKE_SHELL_SLEEP=1 pane beta
+  press beta ''
+  until_ok '[ "$(shell_runs)" -eq 2 ]'
+}
+
 @test "ideas seat: a second session in the leader directory allows a second Ideas session, not a third" {
   lead_recs proj-lead proj-20
   FAKE_SHELL_SLEEP=30 pane alpha
@@ -6631,6 +6666,7 @@ clock_sleeps() { ps -Ao args= | grep -c "[s]leep $CLAUDE_PEER_TICK"; }
 
 @test "pane clock: a session with a fresh status, a busy one and one whose subagent just wrote are left alone" {
   clock_env
+  git -C "$REPO" config claude-peer.pane-max 0
   mkdir -p "$CLAUDE_CONFIG_DIR/projects/x/sess-3/subagents"
   REG_STATUS=idle REG_AGE=0 REG_SID=sess-1 FAKE_SHELL_DO="$CLOCK_DO; $CLOCK_SEEN" pane alpha
   REG_STATUS=busy REG_AGE=120 REG_SID=sess-2 FAKE_SHELL_DO="$CLOCK_DO; $CLOCK_SEEN" pane beta

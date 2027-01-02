@@ -1576,6 +1576,17 @@ STOP='{"cwd":"'"$HOME/code/some-project"'","session_id":"s1","stop_hook_active":
   [ "$(counter)" = 1 ]
 }
 
+@test "lead-news: a pane's own over-cap and drift notes wake nobody" {
+  news_leader
+  lead_rec "$CLAUDE_CONFIG_DIR" "$WORK" proj-7 idle
+  logl 1799999500 Epsilon note "pane over cap: 2"
+  logl 1799999600 Ideas note "pane drift: dirty in ideas"
+  run "$PB" lead-news "$WORK"
+  [ "$status" -eq 0 ]
+  grep -q 'nothing pending' "$POSTBOX_STATE/logs/courier.log"
+  [ ! -e "$CLAUDE_LOG" ]
+}
+
 @test "lead-news: a busy Lead is left to its Stop hook, which blocks once with the line" {
   news_leader
   lead_rec "$CLAUDE_CONFIG_DIR" "$WORK" proj-7 busy
