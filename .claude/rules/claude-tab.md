@@ -19,8 +19,10 @@ sessions with no tty, a `kind` other than `interactive`, a cwd that is gone and
 an unusable session id, and counts each on stderr; with nothing to save it
 exits 1 and leaves the old file alone. `restore [--dry-run] [--window <id>]
 [--delay <s>] [file]` (macOS) resumes each row with `cd -- <cwd> &&
-CLAUDE_PROFILE=<profile dir> claude --resume <id>`, typed with `write text` so
-the login shell and the `claude` wrapper run it. The profile is explicit
+CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE=<profile dir> claude --resume <id>`,
+typed with `write text` so the login shell and the `claude` wrapper run it. The
+first variable answers the wrapper's second-session question for that launch: two
+sessions saved in one directory were both chosen already. The profile is explicit
 because history is partitioned per profile directory.
 
 It works in **one window**, the current one or `--window`, and never creates a

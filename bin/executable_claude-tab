@@ -978,10 +978,10 @@ EOF_EMPTY
 live_row_numbers() {
   printf '%s\n' "$live" | LC_ALL=C awk -F'\t' '
     NR == FNR { n++; lp[n] = $2; ls[n] = $3; lc[n] = $5; id[$2, $3] = 1; next }
-    $1 == "" || $1 ~ /^#/ { next }
+    /^\t*(#|$)/ { next }   # the rows `read` skips below, whose IFS drops leading tabs
     { r++; p[r] = $1; s[r] = $2; c[r] = $3 }
     # an id that cannot be resumed is no id, and its row stands for nothing
-    $2 == "" || $2 == "-" || $2 ~ /[^A-Za-z0-9_-]/ { bad[r] = 1; next }
+    $1 == "" || $2 == "" || $2 == "-" || $2 ~ /[^A-Za-z0-9_-]/ { bad[r] = 1; next }
     { saved[$1, $2] = 1 }
     END {
       for (i = 1; i <= n; i++) if (!((lp[i], ls[i]) in saved)) spare[lp[i], lc[i]]++
@@ -1087,7 +1087,7 @@ cmd_restore() {
     rowno=$((rowno + 1))
     classify_row
     if [ -z "$act" ]; then
-      cmd="cd -- $(sq "$cwd") && CLAUDE_PROFILE=$(sq "$profile") claude --resume $sid"
+      cmd="cd -- $(sq "$cwd") && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE=$(sq "$profile") claude --resume $sid"
       if [ -n "$pfor" ] && [ "$sid" = "$pfor" ]; then cmd="$cmd $(sq "$pfor_text")"
       elif [ -n "$ptext" ] && [ "${st-}" != idle ]; then cmd="$cmd $(sq "$ptext")"; fi
       resumed="$resumed$profile$TAB$sid$TAB$cwd$NL"

@@ -598,7 +598,7 @@ tab_at() {
   [ "$(col 1,2,3 | tr '\t' ' ')" = "fill /dev/ttys002 alpha
 fill /dev/ttys007 beta
 new - gamma" ]
-  [ "$(col 4 | head -1)" = "cd -- '$a' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
+  [ "$(col 4 | head -1)" = "cd -- '$a' && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
   # a dry run asks iTerm2 for its tabs once and nothing else
   [ "$(wc -l < "$OSA_LOG" | tr -d ' ')" -eq 1 ]
 }
@@ -682,10 +682,12 @@ fill beta-two" ]
   saved_row "$HOME/.claude-personal" "bad id" "$a" bad
   saved_row "$HOME/.claude-personal" - "$a" none
   for n in 1 2 3; do saved_row "$HOME/.claude-personal" sid-$n "$a" row-$n; done
+  # a hand-edited line with a leading tab counts as a row in both readings of the file
+  { printf '\tsid-0\t/nowhere\tx\n'; cat "$SAVED"; } > "$SAVED.new"; mv "$SAVED.new" "$SAVED"
   tab_at ttys002 "$a"
   run sh "$CT" restore --dry-run "$SAVED"
   [ "$status" -eq 0 ]
-  [ "$(col 1,3 | tr '\t' ' ' | grep -v '^leave')" = "skip:bad-id bad
+  [ "$(col 1,3 | tr '\t' ' ' | grep -v '^leave' | sed 1d)" = "skip:bad-id bad
 skip:bad-id none
 skip:live row-1
 skip:live row-2
@@ -731,7 +733,7 @@ fill /dev/ttys002 alpha-two" ]
   [ "$status" -eq 0 ]
   [ "$stderr" = "claude-tab: restored 2 into empty tabs, 2 in new tabs, 0 skipped; 1 empty tabs in other windows left alone; 0 empty tabs here matched no session (0 with no directory)" ]
   [ "$(grep -c 'write text' "$OSA_ALL")" -eq 4 ]
-  grep -qF "write text \"cd -- '$BATS_TEST_TMPDIR/r1' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-1\"" "$OSA_ALL"
+  grep -qF "write text \"cd -- '$BATS_TEST_TMPDIR/r1' && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-1\"" "$OSA_ALL"
   grep -qF "typeWhenReady(sid, \"cd -- '$BATS_TEST_TMPDIR/r\\\"4' &&" "$OSA_ALL"
   ! grep -q activate "$OSA_ALL" || { echo "iTerm2 was activated"; false; }
   grep -qF 'is "/dev/ttys002"' "$OSA_ALL"
@@ -786,8 +788,8 @@ STUB
   saved_row "$HOME/.claude-personal" sid-c "$c" gamma -
   run sh "$CT" restore --dry-run --prompt "carry on, it's fine" "$SAVED"
   [ "$status" -eq 0 ]
-  [ "$(col 4 | sed -n 1p)" = "cd -- '$a' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
-  [ "$(col 4 | sed -n 2p)" = "cd -- '$b' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-b 'carry on, it'\\''s fine'" ]
+  [ "$(col 4 | sed -n 1p)" = "cd -- '$a' && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
+  [ "$(col 4 | sed -n 2p)" = "cd -- '$b' && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-b 'carry on, it'\\''s fine'" ]
   [[ "$(col 4 | sed -n 3p)" == *"claude --resume sid-c 'carry on, it'\\''s fine'" ]]
 }
 
@@ -815,7 +817,7 @@ STUB
   run sh "$CT" restore --dry-run "$SAVED"
   [ "$status" -eq 0 ]
   [ "$(col 1,3 | tr '\t' ' ' | head -1)" = "fill alpha" ]
-  [ "$(col 4 | head -1)" = "cd -- '$a' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
+  [ "$(col 4 | head -1)" = "cd -- '$a' && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
 }
 
 @test "restore --prompt: an empty prompt or one holding a newline or tab is a usage error" {

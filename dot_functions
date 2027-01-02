@@ -413,7 +413,12 @@ function claude() {
 	# The session list is read once per attended launch: the question below
 	# and Lead's name further down both use it.
 	[[ -n $attended ]] && here="$(claude_sessions_here $dir 2>/dev/null)";
-	if [[ -n $attended ]] && [[ "$(command git config --get claude.second-session-check 2>/dev/null)" != false ]]; then
+	# CLAUDE_SECOND_SESSION=yes answers it for one launch: claude-tab restore
+	# sets it, because every session it reopens was chosen once already. The
+	# session itself does not inherit it.
+	local again=$CLAUDE_SECOND_SESSION;
+	local +x CLAUDE_SECOND_SESSION='';
+	if [[ -n $attended && $again != yes ]] && [[ "$(command git config --get claude.second-session-check 2>/dev/null)" != false ]]; then
 		if [[ -n $here ]]; then
 			print -ru2 -- "claude: already running in $PWD:";
 			for line in ${(f)here}; do

@@ -1289,6 +1289,19 @@ os.waitpid(pid, 0)
   [[ "$output" == *"rc=0"* ]]
 }
 
+@test "claude: CLAUDE_SECOND_SESSION=yes answers the question for one launch, and the session does not inherit it" {
+  repo=$(make_repo 'git@github.com:octo-personal/some-repo.git')
+  make_session "$HOME/.claude-personal" "$$" "$repo"
+  printf '#!/bin/sh\necho "CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR again=${CLAUDE_SECOND_SESSION-unset}"\n' > "$BATS_TEST_TMPDIR/bin/claude"
+  export CLAUDE_SECOND_SESSION=yes
+  PTY_DIR=$repo PTY_ANSWER=n pty_claude
+  [[ "$output" != *"already running"* ]]
+  [[ "$output" == *"CLAUDE_CONFIG_DIR=$HOME/.claude-personal again=unset"* ]]
+  export CLAUDE_SECOND_SESSION=no
+  PTY_DIR=$repo PTY_ANSWER=n pty_claude
+  [[ "$output" == *"already running"* ]]
+}
+
 @test "claude: claude.second-session-check false turns the question off, and the doctor says so" {
   repo=$(make_repo 'git@github.com:octo-personal/some-repo.git')
   make_session "$HOME/.claude-personal" "$$" "$repo"
