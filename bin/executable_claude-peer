@@ -834,7 +834,8 @@ pane_watch() {
     pw_p=${pw_sr%%"$pw_tab"*} pw_rec=${pw_sr#*"$pw_tab"}
     pw_sid=$(rec_get "$pw_rec" sessionId)
     case $pw_sid in ''|*[!A-Za-z0-9-]*) continue;; esac
-    printf '%s\n' "$pw_sid" >"$5.sid"
+    # replaced whole: a write in place empties it first, and the session's end kills this loop
+    printf '%s\n' "$pw_sid" >"$5.sid.tmp" && mv -f "$5.sid.tmp" "$5.sid"
     [ "$(rec_get "$pw_rec" status)" = idle ] || continue
     pw_lim=$3 pw_why="idle ${3}m"
     if [ "$4" -gt 0 ] && verdict_since "$1" "$2"; then pw_lim=$4 pw_why=finished; fi
@@ -1151,8 +1152,8 @@ $(handoff_note)"; fi
   # the clock: a session nobody ended is ended here (pane-end-minutes 0: never)
   pg_we=$(pane_num pane-end-minutes 60)
   pn_watch=
+  rm -f "$pg_sf.sid.tmp" "$pg_sf.sid"   # a killed pane's, which a start with no clock would read
   if [ -n "$pg_ideas" ] && [ "$pg_we" -gt 0 ]; then
-    rm -f "$pg_sf.sid"
     pg_tty=${CLAUDE_PEER_TTY:-$(pane_dev)}
     ( trap - EXIT; cd -- "$repo" && pane_watch "$pg_l" "$pg_t0" "$pg_we" "$(pane_num pane-done-minutes 5)" "$pg_sf" "$pg_tty" ) </dev/null >/dev/null 2>&1 &
     pn_watch=$!
@@ -1181,7 +1182,7 @@ $(handoff_note)"; fi
     [ ! -f "$pg_sf.sid" ] || pg_sid=$(sed -n 1p "$pg_sf.sid")
     pg_ex=$(printf '\tsession=%s' "${pg_sid:--}")
   fi
-  rm -f "$pg_sf.sid"
+  rm -f "$pg_sf.sid.tmp" "$pg_sf.sid"
   if [ -f "$pg_sf" ]; then
     pg_sw=$(sed -n 1p "$pg_sf"); rm -f "$pg_sf"
     ( cd -- "$repo" && log_add "$pg_l" end "$pg_txt (stopped by ${pg_sw:--})" "$pg_ex" ) 2>/dev/null
