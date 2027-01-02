@@ -882,8 +882,8 @@ pane_num() {
   printf '%s\n' "$pu_v"
 }
 
-# how many live sessions sit in the leader directory itself, at least 1: claude() asked
-# before each one after the first, so each is the operator's choice and gets its own Ideas
+# how many live sessions sit in the leader directory itself, at least 1. claude() asks before
+# a second one (unless claude.second-session-check is off), so the pane does not ask again
 lead_sessions() {
   ls_n=0
   for ls_d in $(profile_dirs); do
@@ -901,7 +901,7 @@ lead_sessions() {
   printf '%s\n' "$ls_n"
 }
 
-# the names of the live sessions called <rname>-ideas whose directory is in this
+# the names of the live Ideas sessions: those called <rname>-ideas whose directory is in this
 # repository (by repo_id: two clones with one name are two repositories), in every
 # profile's registry
 pane_idea_sessions() {
@@ -917,6 +917,13 @@ pane_idea_sessions() {
       case $pis_p in ''|*[!0-9]*) continue;; esac
       session_same "$pis_p" "$pis_r" && printf '%s\n' "$pis_n"
     done
+  done
+  # a second tab's Ideas session is in a pool slot and named for it: its claim has who
+  # started it (line 4) and no hand-off (line 8)
+  cmd_peers "$repo" | cut -f1 | while IFS= read -r pis_w; do
+    [ "${pis_w##*/}" != ideas ] || continue
+    pis_f=$(claim_file "$pis_w")
+    [ -n "$(sed -n 4p "$pis_f")" ] && [ "$(sed -n 8p "$pis_f")" = - ] && session_name "${pis_w##*/}"
   done
   return 0
 }

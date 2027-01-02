@@ -205,15 +205,13 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   repository's Ideas session; other repositories' never count, operator 2026-12-23: "it
   should allow one per repo") are counted across the registry of every `profile_dirs`
   directory (`pane_idea_sessions`: name, pid and `cwd`, the pid passing `session_same` and the `cwd` being in this repository by `repo_id`).
-  The cap is `claude-peer.pane-max` (default 1; 0 never warns; not a number is 1) for each
-  live interactive session in the leader directory (`lead_sessions`, at least 1): a second
-  one there was the operator's yes to `claude()`'s question, so its tab is not asked again.
+  A pool slot's claim counts too when a pane started it and it is no hand-off. The cap is
+  `claude-peer.pane-max` (default 1; 0 never warns; not a number is 1) times the live
+  interactive sessions in the leader directory (`lead_sessions`, at least 1), a total for the
+  repository: `claude()` has already asked about a second one, unless that check is off.
   With that many or more open,
   the pane prints `claude-peer: <rname>-ideas is already open in this repository;` and
-  `pick again to open another` (the Ideas list) or `Return again opens another`, and waits
-  (a second Ideas tab takes a pool slot, never counted, so a `pane-max` over 1 rarely
-  warns). A second start within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`
-  (`peer_news` in `bin/postbox` skips it and `pane drift`, so no session is told). The
+  `pick again to open another` (the Ideas list) or `Return again opens another`, and waits. A second start within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
   stamp is the pane's own `pn_cap_t`, so another pane's Return does not count as the
   second one. The cap sits before the slot because a refusal after it would leave a
   claim. The registry layout (`sessions/<pid>.json`, its `name` and `cwd`) is observed, not an

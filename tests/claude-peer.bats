@@ -6480,23 +6480,42 @@ fake_ideas_sessions() {
   [ "$(grep -c 'already open in this repository' "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 1 ]
 }
 
-@test "ideas seat: a second session in the leader directory allows a second Ideas session, not a third" {
-  fake_ideas_sessions proj
-  for n in proj-lead proj-20; do
+# lead_recs <name>...: a live interactive session in the leader directory for each name
+lead_recs() {
+  mkdir -p "$BATS_TEST_TMPDIR/cfg/sessions"
+  for n in "$@"; do
     sleep 300 3>&- &
     PANES="$PANES $!"
     printf '{"pid":%s,"name":"%s","kind":"interactive","status":"idle","cwd":"%s"}\n' "$!" "$n" "$(cd "$REPO" && pwd -P)" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
   done
-  FAKE_SHELL_SLEEP=1 pane alpha
+  export CLAUDE_CONFIG_DIR=$BATS_TEST_TMPDIR/cfg
+}
+
+@test "ideas seat: with one Lead, a pane's session in a pool slot makes the next pane say so" {
+  lead_recs proj-lead
+  FAKE_SHELL_SLEEP=30 pane alpha
   press alpha ''
   until_ok '[ "$(shell_runs)" -eq 1 ]'
-  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-alpha.out"
-  [ ! -e "$REPO/.git/claude-peer.log" ] || no grep -q 'pane over cap' "$REPO/.git/claude-peer.log"
-  fake_ideas_sessions proj
   FAKE_SHELL_SLEEP=1 pane beta
   press beta ''
-  until_ok 'grep -q "already open in this repository" "$BATS_TEST_TMPDIR/pane-beta.out"'
+  until_ok 'grep -q "proj-alpha is already open in this repository" "$BATS_TEST_TMPDIR/pane-beta.out"'
   [ "$(shell_runs)" -eq 1 ]
+}
+
+@test "ideas seat: a second session in the leader directory allows a second Ideas session, not a third" {
+  lead_recs proj-lead proj-20
+  FAKE_SHELL_SLEEP=30 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  FAKE_SHELL_SLEEP=30 pane beta
+  press beta ''
+  until_ok '[ "$(shell_runs)" -eq 2 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-beta.out"
+  no grep -q 'pane over cap' "$REPO/.git/claude-peer.log"
+  FAKE_SHELL_SLEEP=1 pane gamma
+  press gamma ''
+  until_ok 'grep -q "proj-alpha, proj-beta is already open in this repository" "$BATS_TEST_TMPDIR/pane-gamma.out"'
+  [ "$(shell_runs)" -eq 2 ]
 }
 
 @test "ideas seat: an Ideas session running in this repository's slot worktree counts" {
