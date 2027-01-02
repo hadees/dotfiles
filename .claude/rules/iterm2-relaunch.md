@@ -223,9 +223,9 @@ failed, restore <ok|skipped|failed>`. `free_screen` runs just before `done:`, so
 
 Quitting ends every session in iTerm2, the caller's included, unless jobs
 survive the quit (below). Back, by `claude-tab restore` (`claude-tab.md`): each
-saved Claude tab by `cd -- <cwd> && CLAUDE_PROFILE=<profile> claude --resume
-<id>` with the saved profile, plus a one-line prompt when its status was not
-`idle`; the session that started the relaunch gets its own prompt naming the log
+saved Claude tab by the command given there, with the saved
+profile, plus a one-line prompt when its status was not `idle`; the
+session that started the relaunch gets its own prompt naming the log
 (`--prompt-for`); slot peers that were running by `claude-peer start <slot>
 --continue -- <prompt>`. Overlay peers are not restarted (running anything inside
 an overlay is not this tool's business): their panes come back waiting and `c`
@@ -266,7 +266,7 @@ is the operator's choice.
   log has `<item>: <n> Claude sessions kept running through the upgrade and stay
   on <before> until each is restarted`.
 - No session is started twice: `claude-tab restore` skips a row whose session is
-  live in that profile, by id or by directory (`skip:live`, the registry's pid
+  live in that profile, see `claude-tab.md` (`skip:live`, the registry's pid
   test, which holds while windows are still reattaching), and `claude-peer
   start` refuses a slot with a live claim (exit 3, counted as already running).
   A surviving session gets no prompt, except the caller, which is told in its

@@ -19,8 +19,10 @@ sessions with no tty, a `kind` other than `interactive`, a cwd that is gone and
 an unusable session id, and counts each on stderr; with nothing to save it
 exits 1 and leaves the old file alone. `restore [--dry-run] [--window <id>]
 [--delay <s>] [file]` (macOS) resumes each row with `cd -- <cwd> &&
-CLAUDE_PROFILE=<profile dir> claude --resume <id>`, typed with `write text` so
-the login shell and the `claude` wrapper run it. The profile is explicit
+CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE=<profile dir> claude --resume <id>`,
+typed with `write text` so the login shell and the `claude` wrapper run it. The
+first variable answers the wrapper's second-session question for that launch: two
+sessions saved in one directory were both chosen already. The profile is explicit
 because history is partitioned per profile directory.
 
 It works in **one window**, the current one or `--window`, and never creates a
@@ -84,8 +86,10 @@ and the pane's own check refuses there (`claude-peer-restore.md`). `lsof` is not
 directory (`lsof-guard.md`).
 
 It does not use `worktabs`' script, which makes one window per group: the
-operator rejected that. A row whose session is already live in that profile (same
-id or same cwd) is skipped, so running it twice is safe; the live check reads the
+operator rejected that. A row whose session is already live in that profile (the
+same id, or a live session in its cwd whose id no row has, as after `/clear`; that
+one stands for the first such row only, so a second session saved there still comes
+back) is skipped, so running it twice is safe. The live check reads the
 registry of every directory in the saved file's first column as well as the
 pinned ones, because `iterm2-relaunch`'s runner has no `CLAUDE_CONFIG_DIR`. Restored tabs carry no
 worktabs mark, so a later `worktabs start` does not recognise them, and a
@@ -120,8 +124,8 @@ Nothing alive is started twice: a row whose session is live is `skip:live`.
 **Last, `restore` puts the names back** (`heal_names`). The workgroup's Enter
 trigger renames a leader to the root's name ("Lead") after the shim named it
 at SessionStart, and a restored session sits idle, so no Stop heals it
-(`cc-status-shim.md`, observed 2026-11-23). For each resumed row (matched in
-the registry by session id or cwd, like the live check; the session's guid is
+(`cc-status-shim.md`, observed 2026-11-23). For each resumed row (matched in the registry by session id alone,
+since `--resume` keeps it and a sibling may be live in the same cwd; the session's guid is
 `guid_of`) it asks the shim `explain after` on a SessionStart payload of the
 cwd for `name=`, reads `it2 session get-var name`, and when that does not
 contain the name runs `cc-status after` on the same payload with

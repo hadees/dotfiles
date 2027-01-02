@@ -598,7 +598,7 @@ tab_at() {
   [ "$(col 1,2,3 | tr '\t' ' ')" = "fill /dev/ttys002 alpha
 fill /dev/ttys007 beta
 new - gamma" ]
-  [ "$(col 4 | head -1)" = "cd -- '$a' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
+  [ "$(col 4 | head -1)" = "cd -- '$a' && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
   # a dry run asks iTerm2 for its tabs once and nothing else
   [ "$(wc -l < "$OSA_LOG" | tr -d ' ')" -eq 1 ]
 }
@@ -656,6 +656,88 @@ fill gamma
 leave -" ]
 }
 
+@test "restore: a second session saved in a live session's directory is resumed; a live one with a new id stands for one row" {
+  restore_world
+  a=$(make_repo alpha); b=$(make_repo beta)
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$a" n idle sid-a1
+  saved_row "$HOME/.claude-personal" sid-a2 "$a" alpha-two
+  saved_row "$HOME/.claude-personal" sid-a1 "$a" alpha-one
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$b" n idle after-clear
+  saved_row "$HOME/.claude-personal" sid-b1 "$b" beta-one
+  saved_row "$HOME/.claude-personal" sid-b2 "$b" beta-two
+  tab_at ttys002 "$a"; tab_at ttys007 "$b"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(col 1,3 | tr '\t' ' ')" = "fill alpha-two
+skip:live alpha-one
+skip:live beta-one
+fill beta-two" ]
+}
+
+@test "restore: two live sessions with new ids stand for two of three rows, and a row with no usable id for none" {
+  restore_world
+  a=$(make_repo alpha)
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$a" n idle new-1
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$a" n idle new-2
+  saved_row "$HOME/.claude-personal" "bad id" "$a" bad
+  saved_row "$HOME/.claude-personal" - "$a" none
+  for n in 1 2 3; do saved_row "$HOME/.claude-personal" sid-$n "$a" row-$n; done
+  # a hand-edited line with a leading tab counts as a row in both readings of the file
+  { printf '\tsid-0\t/nowhere\tx\n'; cat "$SAVED"; } > "$SAVED.new"; mv "$SAVED.new" "$SAVED"
+  tab_at ttys002 "$a"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(col 1,3 | tr '\t' ' ' | grep -v '^leave' | sed 1d)" = "skip:bad-id bad
+skip:bad-id none
+skip:live row-1
+skip:live row-2
+fill row-3" ]
+}
+
+@test "restore: a hand-edited row with a leading or a doubled tab is numbered as it is read" {
+  restore_world
+  a=$(make_repo alpha); b=$(make_repo beta)
+  P="$HOME/.claude-personal"
+  # the live session's row carries the stray tab; its dead sibling in the same directory is the one to resume
+  live_pid; make_session "$P" "$LIVE" "$a" n idle sid-a1
+  printf '\t%s\tsid-a1\t%s\talpha-one\tname\t/dev/ttys099\titerm2\t7\n' "$P" "$a" >> "$SAVED"
+  saved_row "$P" sid-a2 "$a" alpha-two
+  live_pid; make_session "$P" "$LIVE" "$b" n idle sid-b1
+  printf '%s\t\tsid-b1\t%s\tbeta-one\tname\t/dev/ttys099\titerm2\t7\n' "$P" "$b" >> "$SAVED"
+  saved_row "$P" sid-b2 "$b" beta-two
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(col 1,3 | tr '\t' ' ' | grep -v '^leave')" = "skip:live alpha-one
+new alpha-two
+skip:live beta-one
+new beta-two" ]
+}
+
+@test "restore: a row with a leading tab still has its profile's registry read" {
+  restore_world
+  a=$(make_repo alpha)
+  # a profile no pin names, and this its only row: live there is still live
+  U="$BATS_TEST_TMPDIR/unpinned-profile"
+  live_pid; make_session "$U" "$LIVE" "$a" n idle sid-a1
+  printf '\t%s\tsid-a1\t%s\talpha\tname\t/dev/ttys099\titerm2\t7\n' "$U" "$a" >> "$SAVED"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(col 1,3 | tr '\t' ' ' | grep -v '^leave')" = "skip:live alpha" ]
+}
+
+@test "restore --prompt-for: the live session is told and the second one saved in its directory is resumed" {
+  restore_world
+  a=$(make_repo alpha)
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$a" n busy sid-a1; tty_of "$LIVE" ttys020
+  saved_row "$HOME/.claude-personal" sid-a1 "$a" alpha-one busy
+  saved_row "$HOME/.claude-personal" sid-a2 "$a" alpha-two busy
+  tab_at ttys002 "$a"
+  run sh "$CT" restore --dry-run --prompt-for sid-a1 "hello" "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(col 1,2,3 | tr '\t' ' ' | grep -v '^leave')" = "tell /dev/ttys020 alpha-one
+fill /dev/ttys002 alpha-two" ]
+}
+
 @test "the typed command survives a cwd with a space and a quote" {
   restore_world
   r=$(make_repo "it's here")
@@ -682,7 +764,7 @@ leave -" ]
   [ "$status" -eq 0 ]
   [ "$stderr" = "claude-tab: restored 2 into empty tabs, 2 in new tabs, 0 skipped; 1 empty tabs in other windows left alone; 0 empty tabs here matched no session (0 with no directory)" ]
   [ "$(grep -c 'write text' "$OSA_ALL")" -eq 4 ]
-  grep -qF "write text \"cd -- '$BATS_TEST_TMPDIR/r1' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-1\"" "$OSA_ALL"
+  grep -qF "write text \"cd -- '$BATS_TEST_TMPDIR/r1' && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-1\"" "$OSA_ALL"
   grep -qF "typeWhenReady(sid, \"cd -- '$BATS_TEST_TMPDIR/r\\\"4' &&" "$OSA_ALL"
   ! grep -q activate "$OSA_ALL" || { echo "iTerm2 was activated"; false; }
   grep -qF 'is "/dev/ttys002"' "$OSA_ALL"
@@ -737,8 +819,8 @@ STUB
   saved_row "$HOME/.claude-personal" sid-c "$c" gamma -
   run sh "$CT" restore --dry-run --prompt "carry on, it's fine" "$SAVED"
   [ "$status" -eq 0 ]
-  [ "$(col 4 | sed -n 1p)" = "cd -- '$a' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
-  [ "$(col 4 | sed -n 2p)" = "cd -- '$b' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-b 'carry on, it'\\''s fine'" ]
+  [ "$(col 4 | sed -n 1p)" = "cd -- '$a' && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
+  [ "$(col 4 | sed -n 2p)" = "cd -- '$b' && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-b 'carry on, it'\\''s fine'" ]
   [[ "$(col 4 | sed -n 3p)" == *"claude --resume sid-c 'carry on, it'\\''s fine'" ]]
 }
 
@@ -766,7 +848,7 @@ STUB
   run sh "$CT" restore --dry-run "$SAVED"
   [ "$status" -eq 0 ]
   [ "$(col 1,3 | tr '\t' ' ' | head -1)" = "fill alpha" ]
-  [ "$(col 4 | head -1)" = "cd -- '$a' && CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
+  [ "$(col 4 | head -1)" = "cd -- '$a' && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE='$HOME/.claude-personal' claude --resume sid-a" ]
 }
 
 @test "restore --prompt: an empty prompt or one holding a newline or tab is a usage error" {
@@ -850,6 +932,10 @@ STUB
   chmod +x "$BIN/sleep"
   # Only now: a sleeper started from the old stub dies when a shell that reads its
   # script as it runs (bash as sh) finds the file rewritten under it.
+  # Another session is live in the same directory: its name is not this one's to set.
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$a" n idle sid-other
+  echo "claude ITERM_SESSION_ID=w0t0p0:GUID-OTHER" > "$PS_ENV_DIR/$LIVE"
+  saved_row "$HOME/.claude-personal" sid-other "$a" other
   live_pid
   export HEAL_PID=$LIVE HEAL_CWD=$a
   run --separate-stderr sh "$CT" restore "$SAVED"

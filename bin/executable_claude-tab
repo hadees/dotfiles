@@ -670,8 +670,8 @@ heal_names() {
     hn_next=''
     while IFS=$TAB read -r hn_p hn_s hn_c; do
       [ -n "$hn_p" ] || continue
-      hn_pid=$(printf '%s\n' "$hn_live" | P=$hn_p S=$hn_s C=$hn_c awk -F'\t' \
-        '$2 == ENVIRON["P"] && ($3 == ENVIRON["S"] || $5 == ENVIRON["C"]) { print $1; exit }')
+      hn_pid=$(printf '%s\n' "$hn_live" | P=$hn_p S=$hn_s awk -F'\t' \
+        '$2 == ENVIRON["P"] && $3 == ENVIRON["S"] { print $1; exit }')
       hn_guid=-
       [ -z "$hn_pid" ] || hn_guid=$(guid_of "$hn_pid")
       if [ "$hn_guid" = - ]; then hn_next="$hn_next$hn_p$TAB$hn_s$TAB$hn_c$NL"; continue; fi
@@ -971,12 +971,46 @@ EOF_EMPTY
   empty=$_rest
 }
 
+# restore: the rows of saved file $1 as cmd_restore reads them (profile, session
+# id, cwd), one a line in its order: the same `read`, whose IFS drops a leading
+# tab and joins repeated ones, and the same skip rule. Whatever else needs the
+# rows reads them here, never the file, so a hand-edited line is one row to all.
+saved_rows() {
+  while IFS=$TAB read -r profile sid cwd _; do
+    case $profile in ''|'#'*) continue;; esac
+    printf '%s\t%s\t%s\n' "$profile" "$sid" "$cwd"
+  done < "$1"
+}
+
+# restore: the numbers of the saved rows of file $1 that are live, one a line. By
+# session id; a live session whose id no row has (after /clear it has a new one)
+# stands for ONE row of its profile and directory, so a second session saved there
+# is still resumed.
+live_row_numbers() {
+  saved_rows "$1" | LIVE=$live LC_ALL=C awk -F'\t' '
+    BEGIN {
+      n = split(ENVIRON["LIVE"], l, "\n")
+      for (i = 1; i <= n; i++) { split(l[i], f, "\t"); lp[i] = f[2]; ls[i] = f[3]; lc[i] = f[5]; id[f[2], f[3]] = 1 }
+    }
+    { r++; p[r] = $1; s[r] = $2; c[r] = $3 }
+    # an id that cannot be resumed is no id, and its row stands for nothing
+    $2 == "" || $2 == "-" || $2 ~ /[^A-Za-z0-9_-]/ { bad[r] = 1; next }
+    { saved[$1, $2] = 1 }
+    END {
+      for (i = 1; i <= n; i++) if (!((lp[i], ls[i]) in saved)) spare[lp[i], lc[i]]++
+      for (i = 1; i <= r; i++) {
+        if (i in bad) continue
+        if ((p[i], s[i]) in id) print i
+        else if (spare[p[i], c[i]] > 0) { spare[p[i], c[i]]--; print i }
+      }
+    }'
+}
+
 # restore: sets act, tty, cmd for the saved row profile/sid/cwd. act stays empty
 # for a row to resume; tell is set only for the --prompt-for session.
 classify_row() {
   act='' cmd=- tty=-
-  if printf '%s\n' "$live" | P=$profile S=$sid C=$cwd awk -F'\t' \
-      '$2 == ENVIRON["P"] && ($3 == ENVIRON["S"] || $5 == ENVIRON["C"]) { f = 1 } END { exit !f }'; then
+  case "$NL$live_rows$NL" in *"$NL$rowno$NL"*)
     act=skip:live
     # The session that asked for the relaunch is still alive: nothing else would
     # wake it, so its text goes into its own tab. No other live row is touched.
@@ -988,7 +1022,9 @@ classify_row() {
         if [ -n "$ltty" ] && [ "$ltty" != - ]; then act=tell tty=$ltty cmd=$pfor_text; fi
       fi
     fi
-  elif [ ! -d "$cwd" ]; then act=skip:cwd-gone
+    return;;
+  esac
+  if [ ! -d "$cwd" ]; then act=skip:cwd-gone
   elif [ ! -d "$profile" ]; then act=skip:profile-gone
   else
     case $sid in ''|-|*[!A-Za-z0-9_-]*) act=skip:bad-id;; esac
@@ -1042,8 +1078,9 @@ cmd_restore() {
   [ "$listings" -eq 1 ] ||
     warn "$first_k empty tabs had no directory at first; listed $listings times, $nopath still have none"
 
-  SAVED_PROFILES=$(awk -F'\t' '$1 != "" && $1 !~ /^#/ { print $1 }' "$file")
+  SAVED_PROFILES=$(saved_rows "$file" | cut -f1)
   live=$(registry_full)
+  live_rows=$(live_row_numbers "$file")
   # Pass 1: a resumable row takes the first empty tab in exactly its directory;
   # pass 2 gives the rows left over a tab of their work tree. claimed holds
   # rowno<TAB>tty.
@@ -1063,7 +1100,7 @@ cmd_restore() {
     rowno=$((rowno + 1))
     classify_row
     if [ -z "$act" ]; then
-      cmd="cd -- $(sq "$cwd") && CLAUDE_PROFILE=$(sq "$profile") claude --resume $sid"
+      cmd="cd -- $(sq "$cwd") && CLAUDE_SECOND_SESSION=yes CLAUDE_PROFILE=$(sq "$profile") claude --resume $sid"
       if [ -n "$pfor" ] && [ "$sid" = "$pfor" ]; then cmd="$cmd $(sq "$pfor_text")"
       elif [ -n "$ptext" ] && [ "${st-}" != idle ]; then cmd="$cmd $(sq "$ptext")"; fi
       resumed="$resumed$profile$TAB$sid$TAB$cwd$NL"
