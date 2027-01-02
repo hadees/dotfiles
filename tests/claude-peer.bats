@@ -6602,9 +6602,10 @@ clock_sleeps() { ps -Ao args= | grep -c "[s]leep $CLAUDE_PEER_TICK"; }
 s=$(git rev-parse --absolute-git-dir)/claude-peer.stop.sid
 try() { i=0; until eval "$1"; do [ $i -lt 300 ] || return 1; sleep 0.1; i=$((i+1)); done; }
 ino() { ls -i "$s" 2>/dev/null | awk '{ print $1 }'; }
-try '[ -s "$s" ]' && was=$(ino) && try 'now=$(ino); [ -n "$now" ] && [ "$now" != "$was" ]' && echo replaced >>"$IDS_OUT"
+try '[ -s "$s" ]' && was=$(ino) && [ -n "$was" ] && try 'now=$(ino); [ -n "$now" ] && [ "$now" != "$was" ]' && echo replaced >>"$IDS_OUT"
 REG_SID=sess-2; . "$IDS_REG"
 try 'grep -qx sess-2 "$s"' && echo changed >>"$IDS_OUT"
+: >"$s.tmp"   # as a clock killed before its move leaves it
 IDS
   export IDS_OUT=$BATS_TEST_TMPDIR/ids.out IDS_REG=$BATS_TEST_TMPDIR/reg.sh
   REG_STATUS=busy REG_AGE=0 REG_SID=sess-1 FAKE_SHELL_DO="$CLOCK_DO; . '$BATS_TEST_TMPDIR/ids.sh'" pane alpha
@@ -6613,6 +6614,17 @@ IDS
   [ "$(cat "$IDS_OUT")" = "$(printf 'replaced\nchanged')" ]
   grep -Eq "Alpha${T}end${T}.*${T}session=sess-2\$" "$REPO/.git/claude-peer.log"
   [ -z "$(ls "$REPO"/.git/worktrees/alpha/claude-peer.stop* 2>/dev/null)" ]
+}
+
+@test "pane clock: a killed pane's leftover id is not the next session's, also with pane-end-minutes 0" {
+  clock_env
+  git -C "$REPO" config claude-peer.pane-end-minutes 0
+  git -C "$REPO" worktree add -q --detach "$REPO/.claude/worktrees/alpha"
+  echo sess-old >"$REPO/.git/worktrees/alpha/claude-peer.stop.sid"
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok 'grep -q "Alpha ended after" "$REPO/.git/claude-peer.log"'
+  grep -Eq "Alpha${T}end${T}.*${T}session=-\$" "$REPO/.git/claude-peer.log"
 }
 
 @test "pane clock: a terminal typed at within the limit keeps an idle session, one not typed at for the limit does not" {

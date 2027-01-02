@@ -1107,8 +1107,8 @@ $(handoff_note)"; fi
   # the clock: a session nobody ended is ended here (pane-end-minutes 0: never)
   pg_we=$(pane_num pane-end-minutes 60)
   pn_watch=
+  rm -f "$pg_sf.sid.tmp" "$pg_sf.sid"   # a killed pane's, which a start with no clock would read
   if [ -n "$pg_ideas" ] && [ "$pg_we" -gt 0 ]; then
-    rm -f "$pg_sf.sid" "$pg_sf.sid.tmp"
     pg_tty=${CLAUDE_PEER_TTY:-$(pane_dev)}
     ( trap - EXIT; cd -- "$repo" && pane_watch "$pg_l" "$pg_t0" "$pg_we" "$(pane_num pane-done-minutes 5)" "$pg_sf" "$pg_tty" ) </dev/null >/dev/null 2>&1 &
     pn_watch=$!
@@ -1137,7 +1137,7 @@ $(handoff_note)"; fi
     [ ! -f "$pg_sf.sid" ] || pg_sid=$(sed -n 1p "$pg_sf.sid")
     pg_ex=$(printf '\tsession=%s' "${pg_sid:--}")
   fi
-  rm -f "$pg_sf.sid" "$pg_sf.sid.tmp"
+  rm -f "$pg_sf.sid.tmp" "$pg_sf.sid"
   if [ -f "$pg_sf" ]; then
     pg_sw=$(sed -n 1p "$pg_sf"); rm -f "$pg_sf"
     ( cd -- "$repo" && log_add "$pg_l" end "$pg_txt (stopped by ${pg_sw:--})" "$pg_ex" ) 2>/dev/null
