@@ -5,8 +5,8 @@
   reading a path directly (`cat`, `head`, `tail`, `sed`, `tee`, redirection
   targets) — but not `grep -r`, not a script that opens files itself, and not
   any command it does not recognise. Treat the coverage as incidental: a
-  denied path is off limits by *every* route — Bash, a script you write to do
-  it for you, or a subagent.
+  denied path is off limits by *every* route — Bash, `git show`, a script you
+  write to do it for you, or a subagent.
 - When a read is refused, say so and stop. Do not reconstruct the answer from
   a neighbouring file, an index, a commit message, or from counts and matches
   that characterise the content without quoting it. The block exists because
