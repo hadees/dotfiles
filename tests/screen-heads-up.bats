@@ -206,6 +206,7 @@ start_bg() { # <what> <seconds>
   [ "$st" -eq 1 ]
   [ ! -e "$STATE/waiting" ]
   grep -qx -- '-remove screen-heads-up' "$TN_LOG"
+  cat "$STATE/log"   # bats shows it only when the next line fails, as it once did on a CI mac
   [ "$(events)" = "asked,ended:TERM" ]
 }
 
