@@ -656,6 +656,24 @@ fill gamma
 leave -" ]
 }
 
+@test "restore: a second session saved in a live session's directory is resumed; a live one with a new id stands for one row" {
+  restore_world
+  a=$(make_repo alpha); b=$(make_repo beta)
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$a" n idle sid-a1
+  saved_row "$HOME/.claude-personal" sid-a2 "$a" alpha-two
+  saved_row "$HOME/.claude-personal" sid-a1 "$a" alpha-one
+  live_pid; make_session "$HOME/.claude-personal" "$LIVE" "$b" n idle after-clear
+  saved_row "$HOME/.claude-personal" sid-b1 "$b" beta-one
+  saved_row "$HOME/.claude-personal" sid-b2 "$b" beta-two
+  tab_at ttys002 "$a"; tab_at ttys007 "$b"
+  run sh "$CT" restore --dry-run "$SAVED"
+  [ "$status" -eq 0 ]
+  [ "$(col 1,3 | tr '\t' ' ')" = "fill alpha-two
+skip:live alpha-one
+skip:live beta-one
+fill beta-two" ]
+}
+
 @test "the typed command survives a cwd with a space and a quote" {
   restore_world
   r=$(make_repo "it's here")

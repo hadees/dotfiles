@@ -84,8 +84,10 @@ and the pane's own check refuses there (`claude-peer-restore.md`). `lsof` is not
 directory (`lsof-guard.md`).
 
 It does not use `worktabs`' script, which makes one window per group: the
-operator rejected that. A row whose session is already live in that profile (same
-id or same cwd) is skipped, so running it twice is safe; the live check reads the
+operator rejected that. A row whose session is already live in that profile is
+skipped, so running it twice is safe: the same id, or a live session in its cwd
+whose id no row has (after `/clear` it has a new one), which stands for one row
+only, so a second session saved in that directory still comes back. The live check reads the
 registry of every directory in the saved file's first column as well as the
 pinned ones, because `iterm2-relaunch`'s runner has no `CLAUDE_CONFIG_DIR`. Restored tabs carry no
 worktabs mark, so a later `worktabs start` does not recognise them, and a

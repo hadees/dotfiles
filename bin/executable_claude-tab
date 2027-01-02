@@ -971,12 +971,28 @@ EOF_EMPTY
   empty=$_rest
 }
 
+# restore: the numbers of the saved rows of file $1 that are live, one a line. By
+# session id; a live session whose id no row has (after /clear it has a new one)
+# stands for ONE row of its profile and directory, so a second session saved there
+# is still resumed.
+live_row_numbers() {
+  printf '%s\n' "$live" | awk -F'\t' '
+    NR == FNR { n++; lp[n] = $2; ls[n] = $3; lc[n] = $5; id[$2, $3] = 1; next }
+    $1 == "" || $1 ~ /^#/ { next }
+    { r++; p[r] = $1; s[r] = $2; c[r] = $3; saved[$1, $2] = 1 }
+    END {
+      for (i = 1; i <= n; i++) if (!((lp[i], ls[i]) in saved)) spare[lp[i], lc[i]]++
+      for (i = 1; i <= r; i++)
+        if ((p[i], s[i]) in id) print i
+        else if (spare[p[i], c[i]] > 0) { spare[p[i], c[i]]--; print i }
+    }' - "$1"
+}
+
 # restore: sets act, tty, cmd for the saved row profile/sid/cwd. act stays empty
 # for a row to resume; tell is set only for the --prompt-for session.
 classify_row() {
   act='' cmd=- tty=-
-  if printf '%s\n' "$live" | P=$profile S=$sid C=$cwd awk -F'\t' \
-      '$2 == ENVIRON["P"] && ($3 == ENVIRON["S"] || $5 == ENVIRON["C"]) { f = 1 } END { exit !f }'; then
+  case "$NL$live_rows$NL" in *"$NL$rowno$NL"*)
     act=skip:live
     # The session that asked for the relaunch is still alive: nothing else would
     # wake it, so its text goes into its own tab. No other live row is touched.
@@ -988,7 +1004,9 @@ classify_row() {
         if [ -n "$ltty" ] && [ "$ltty" != - ]; then act=tell tty=$ltty cmd=$pfor_text; fi
       fi
     fi
-  elif [ ! -d "$cwd" ]; then act=skip:cwd-gone
+    return;;
+  esac
+  if [ ! -d "$cwd" ]; then act=skip:cwd-gone
   elif [ ! -d "$profile" ]; then act=skip:profile-gone
   else
     case $sid in ''|-|*[!A-Za-z0-9_-]*) act=skip:bad-id;; esac
@@ -1044,6 +1062,7 @@ cmd_restore() {
 
   SAVED_PROFILES=$(awk -F'\t' '$1 != "" && $1 !~ /^#/ { print $1 }' "$file")
   live=$(registry_full)
+  live_rows=$(live_row_numbers "$file")
   # Pass 1: a resumable row takes the first empty tab in exactly its directory;
   # pass 2 gives the rows left over a tab of their work tree. claimed holds
   # rowno<TAB>tty.
