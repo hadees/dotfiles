@@ -16,12 +16,14 @@
   Then `claude-peer log done "<STATUS>: <one line>; <commit or PR>; <report
   path>"`. A decision I give you mid-task is a `claude-peer log note` at
   once: a pane can end without warning.
-- **Lead, when a `done` reaches it**: read the report, check `State` against
-  the worktree and the branch, take over what `Open` lists, then
-  `claude-peer stop <slot>` in the same turn. The pane waits and costs
-  nothing. The next task for that slot is a fresh `start --handoff` whose
-  brief names the reports it needs; a different task is never a message to a
-  finished peer.
+- **Lead, when the `done` of a peer it handed a step reaches it**: read the
+  report, check `State` against the worktree and the branch, take over what
+  `Open` lists, then `claude-peer stop <slot>` in the same turn. The pane
+  waits and costs nothing. The next task for that slot is a fresh
+  `start --handoff` whose brief names the reports it needs; a different task
+  is never a message to a finished peer. A `done` from my Ideas session
+  names a pull request instead: review and merge it, and leave that session
+  running.
 - **Keep** a peer running only while its own task still moves: checks or a
   review it must answer, or a follow-up Lead sends now. Lead says so,
   `claude-peer log note "keeping <Label>: <why>"`, and stops it when that

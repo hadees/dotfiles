@@ -6517,6 +6517,15 @@ lead_recs() {
   [ "$(shell_runs)" -eq 1 ]
 }
 
+@test "ideas seat: an Ideas session in no claimed slot is not counted as a Lead as well" {
+  lead_recs proj-lead
+  fake_ideas_sessions proj
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok 'grep -q "claude-peer: proj-ideas is already open in this repository" "$BATS_TEST_TMPDIR/pane-alpha.out"'
+  [ "$(shell_runs)" -eq 0 ]
+}
+
 @test "ideas seat: a headless session does not raise the cap and a hand-off does not fill it" {
   lead_recs proj-lead
   sleep 300 3>&- &
@@ -6564,7 +6573,7 @@ ideas_claim() {
   no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-alpha.out"
 }
 
-@test "ideas seat: a session run by hand in slot ideas fills the cap, a Lead listed by two spellings of one profile is one, and 01 is 1" {
+@test "ideas seat: a session run by hand in slot ideas fills the cap, a Lead or a session listed by two spellings of one profile is one, and 01 is 1" {
   lead_recs proj-lead
   git -C "$REPO" config claude.profile.again "$CLAUDE_CONFIG_DIR/"
   git -C "$REPO" config claude-peer.pane-max 01
@@ -6573,10 +6582,16 @@ ideas_claim() {
   press alpha ''
   until_ok 'grep -q "claude-peer: proj-ideas is already open in this repository" "$BATS_TEST_TMPDIR/pane-alpha.out"'
   [ "$(shell_runs)" -eq 0 ]
-  git -C "$REPO" config claude-peer.pane-max 08
+  # one Lead and a cap of 2: the session counted twice would fill it
+  git -C "$REPO" config claude-peer.pane-max 02
   FAKE_SHELL_SLEEP=1 pane beta
   press beta ''
   until_ok '[ "$(shell_runs)" -eq 1 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-beta.out"
+  git -C "$REPO" config claude-peer.pane-max 08
+  FAKE_SHELL_SLEEP=1 pane gamma
+  press gamma ''
+  until_ok '[ "$(shell_runs)" -eq 2 ]'
 }
 
 @test "ideas seat: a Lead in a linked worktree, reached by a symlink, counts as a second Lead" {
