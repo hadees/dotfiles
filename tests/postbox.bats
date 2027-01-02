@@ -1002,6 +1002,17 @@ postbox: Claude Peers: Alpha ended after 3h (build T3)" ]
   [ -z "$output" ]
 }
 
+@test "hook prompt: a pane's over-cap and drift notes are told to nobody, a note beside them is" {
+  news_leader
+  logl 1799999000 Epsilon note "pane over cap: 2"
+  logl 1799999100 Ideas note "pane drift: dirty in ideas"
+  run payload '{"cwd":"'"$WORK"'","session_id":"s1"}' hook prompt
+  [ -z "$output" ]
+  logl 1799999200 Alpha note "halfway"
+  run payload '{"cwd":"'"$WORK"'","session_id":"s1"}' hook prompt
+  [ "$output" = "postbox: Claude Peers: Alpha noted: halfway" ]
+}
+
 @test "hook prompt: with no counter an hour-old line is relayed; a line two days old never is" {
   news_leader
   rm -rf "$POSTBOX_STATE/rollcall/log"
