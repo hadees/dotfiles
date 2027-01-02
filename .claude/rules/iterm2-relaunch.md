@@ -185,7 +185,8 @@ failed, restore <ok|skipped|failed>`. `free_screen` runs just before `done:`, so
   process instead, up to `<wait>` seconds, then kills the `osascript`, logs
   `aborted: iTerm2 still running after <wait>s; nothing done` and exits 3. The
   alert (`applicationShouldTerminate`, `iTermApplicationDelegate.m:1038-1177`)
-  appears only for a reason, with `PromptOnQuit` off that is closing more than
+  appears only for a reason, with `PromptOnQuit` off that is a live session that asks
+  before closing (the base's Default always does) or closing more than
   one session while "Confirm closing multiple sessions" is on; Cancel in it still
   calls everything off. Nothing skips it for one quit (`it2 app quit --force`
   skips only `it2`'s own question, a signal skips the save of the preferences),
