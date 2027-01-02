@@ -6349,7 +6349,7 @@ fake_ideas_sessions() {
   press alpha ''
   seat_n "$raw" 4
   [ "$(seat_args "$raw" | sed -n 1p)" = "A:--disallowedTools" ]
-  [ "$(seat_args "$raw" | sed -n 2p)" = "A:Edit,NotebookEdit,Agent(work-sonnet),Agent(unstick-fable)" ]
+  [ "$(seat_args "$raw" | sed -n 2p)" = "A:Agent(work-sonnet),Agent(unstick-fable)" ]
   [ "$(seat_args "$raw" | sed -n 3p)" = "A:--append-system-prompt" ]
   no grep -q -e '--settings' -e crossSessionInbound "$raw"
   note=$(seat_args "$raw" | sed -n 4p)
@@ -6417,7 +6417,7 @@ fake_ideas_sessions() {
   press alpha ''
   until_ok '[ "$(grep -c "^A:--disallowedTools\$" "$raw")" -eq 1 ]'
   [ "$(grep -c "claude-peer.pane-deny '-x' could read as a flag; ignored" "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 1 ]
-  grep -q '^A:Edit,NotebookEdit,Agent(work-sonnet)' "$raw"
+  grep -q '^A:Agent(work-sonnet)' "$raw"
 }
 
 @test "ideas seat: a context with system: gets one --append-system-prompt holding both, its text first" {
@@ -7762,6 +7762,9 @@ qdisc() {
   rest=${note/"$new"/"and it prints the idea's card id and any earlier idea that reads like this one."}
   [[ "$rest" == *"$old For a line that starts"* ]]
   [[ "$rest" == *"Ideas seat. The operator opened this pane"*"Shape the idea with the operator in chat"*"On yes, add what is new here under Open"* ]]
+  # small jobs are finished here; merges and deploys are not
+  [[ "$note" == *"A small job this idea turns up is yours to finish once the operator says go"*"You do not merge, deploy or dispatch work-sonnet."* ]]
+  [[ "$note" != *"You do not edit the repository"* ]]
   ! printf '%s' "$note" | grep -Eiw 'he|his|him|she|her'
 }
 
