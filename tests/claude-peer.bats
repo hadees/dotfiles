@@ -6480,6 +6480,25 @@ fake_ideas_sessions() {
   [ "$(grep -c 'already open in this repository' "$BATS_TEST_TMPDIR/pane-alpha.out")" -eq 1 ]
 }
 
+@test "ideas seat: a second session in the leader directory allows a second Ideas session, not a third" {
+  fake_ideas_sessions proj
+  for n in proj-lead proj-20; do
+    sleep 300 3>&- &
+    PANES="$PANES $!"
+    printf '{"pid":%s,"name":"%s","kind":"interactive","status":"idle","cwd":"%s"}\n' "$!" "$n" "$(cd "$REPO" && pwd -P)" >"$BATS_TEST_TMPDIR/cfg/sessions/$!.json"
+  done
+  FAKE_SHELL_SLEEP=1 pane alpha
+  press alpha ''
+  until_ok '[ "$(shell_runs)" -eq 1 ]'
+  no grep -q 'already open' "$BATS_TEST_TMPDIR/pane-alpha.out"
+  [ ! -e "$REPO/.git/claude-peer.log" ] || no grep -q 'pane over cap' "$REPO/.git/claude-peer.log"
+  fake_ideas_sessions proj
+  FAKE_SHELL_SLEEP=1 pane beta
+  press beta ''
+  until_ok 'grep -q "already open in this repository" "$BATS_TEST_TMPDIR/pane-beta.out"'
+  [ "$(shell_runs)" -eq 1 ]
+}
+
 @test "ideas seat: an Ideas session running in this repository's slot worktree counts" {
   git -C "$REPO" worktree add -q --detach "$REPO/.claude/worktrees/ideas"
   mkdir -p "$BATS_TEST_TMPDIR/cfg/sessions"
