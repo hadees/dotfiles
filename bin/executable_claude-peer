@@ -833,7 +833,8 @@ pane_watch() {
     pw_p=${pw_sr%%"$pw_tab"*} pw_rec=${pw_sr#*"$pw_tab"}
     pw_sid=$(rec_get "$pw_rec" sessionId)
     case $pw_sid in ''|*[!A-Za-z0-9-]*) continue;; esac
-    printf '%s\n' "$pw_sid" >"$5.sid"
+    # only when it changed: a write empties the file first, and the session's end kills this loop
+    [ "$(sed -n 1p "$5.sid" 2>/dev/null)" = "$pw_sid" ] || printf '%s\n' "$pw_sid" >"$5.sid"
     [ "$(rec_get "$pw_rec" status)" = idle ] || continue
     pw_lim=$3 pw_why="idle ${3}m"
     if [ "$4" -gt 0 ] && verdict_since "$1" "$2"; then pw_lim=$4 pw_why=finished; fi

@@ -6595,6 +6595,16 @@ clock_sleeps() { ps -Ao args= | grep -c "[s]leep $CLAUDE_PEER_TICK"; }
   [ ! -s "$REPO/.git/claude-peer.queue" ]
 }
 
+@test "pane clock: the session's id is written once, not at every tick" {
+  clock_env
+  # an old date on the file is still there some ticks later
+  REG_STATUS=busy REG_AGE=0 FAKE_SHELL_DO="$CLOCK_DO; $CLOCK_SEEN; s=\$(git rev-parse --absolute-git-dir)/claude-peer.stop.sid; touch -t 200001010000 \"\$s\"; sleep 2; find \"\$s\" -newer '$BATS_TEST_TMPDIR/reg.sh' >'$BATS_TEST_TMPDIR/rewritten'" pane alpha
+  press alpha ''
+  until_ok 'grep -q "Alpha ended after" "$REPO/.git/claude-peer.log"'
+  [ -f "$BATS_TEST_TMPDIR/rewritten" ]
+  [ ! -s "$BATS_TEST_TMPDIR/rewritten" ]
+}
+
 @test "pane clock: a terminal typed at within the limit keeps an idle session, one not typed at for the limit does not" {
   clock_env
   REG_STATUS=idle REG_AGE=120 FAKE_SHELL_DO="$CLOCK_DO; touch -a \"\$CLAUDE_PEER_TTY\"" FAKE_SHELL_SLEEP=3 pane alpha
