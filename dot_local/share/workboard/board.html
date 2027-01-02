@@ -75,7 +75,7 @@
   #drawer button:disabled { opacity: .4; cursor: default; }
 
   #dead { padding: 40px 20px; }
-  #dead div:last-child { font: 13px ui-monospace, "SF Mono", Menlo, monospace; margin-top: 6px; }
+  #dead div:last-of-type { font: 13px ui-monospace, "SF Mono", Menlo, monospace; margin-top: 6px; }
 
   @media (max-width: 719px) {
     #main { flex-direction: column; overflow-x: hidden; align-items: stretch; }
@@ -94,7 +94,7 @@
   <div id="main"></div>
   <aside id="drawer" hidden></aside>
 </div>
-<div id="dead" hidden><div id="deadwhen"></div><div>workboard start</div></div>
+<div id="dead" hidden><div id="deadwhen"></div><div>workboard start</div><a id="retry" href="/here" hidden>Retry</a></div>
 <script>
 "use strict";
 /* ponytail: the trial length is not in the board document; 7 is the board's default (workboard.trial-days) */
@@ -533,6 +533,13 @@ function nokey() {
   document.getElementById("dead").hidden = false;
   document.getElementById("deadwhen").textContent = "This page has no key.";
   document.getElementById("deadwhen").nextElementSibling.textContent = "Run workboard open.";
+  if (store.get("wb-pane") === "1") {
+    /* a Board pane goes back to its sleeper once; after that a visible Retry, so there is no loop */
+    if (!store.get("wb-pane-retry")) { store.set("wb-pane-retry", "1"); location.replace("/here"); return; }
+    const retry = document.getElementById("retry");
+    retry.hidden = false;
+    retry.addEventListener("click", function () { store.set("wb-pane-retry", ""); });
+  }
 }
 function poll() {
   const headers = { "Authorization": "Bearer " + TOKEN };
@@ -547,6 +554,7 @@ function poll() {
     })
     .then(function (d) {
       if (!d) return;
+      if (store.get("wb-pane-retry")) store.set("wb-pane-retry", "");
       lastAnswer = docAt = Date.now();
       if (build0 === null) build0 = d.build;
       else if (d.build !== build0) { location.reload(); return; }

@@ -53,6 +53,13 @@ READERS = {"model": "model", "poll": "github", "local": "local", "who": "who", "
 CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
        "connect-src 'self'")
 DEFAULT_PORT = 47601
+# A browser told a link is spent gets the sentence as a page; one that is a Board pane (its sleeper left
+# `wb-pane` in the tab's storage) goes back to the sleeper once, then shows a Retry, so there is no loop.
+GONE_PAGE = ("<!doctype html><meta charset=\"utf-8\"><title>Board</title><p>%s</p><a id=\"r\" href=\"/here\" hidden>Retry</a>"
+             "<script>try{if(sessionStorage.getItem('wb-pane')==='1'){"
+             "if(!sessionStorage.getItem('wb-pane-retry')){sessionStorage.setItem('wb-pane-retry','1');location.replace('/here');}"
+             "else{var a=document.getElementById('r');a.hidden=false;"
+             "a.addEventListener('click',function(){sessionStorage.setItem('wb-pane-retry','');});}}}catch(e){}</script>")
 EMPTY = {
     "github": {"v": 1, "accounts": {}, "repos": {}, "issues": [], "prs": []},
     "local": {"v": 1, "generated_at": 0.0, "skipped": 0, "repos": [], "worktrees": [], "links": [], "log": {}},
@@ -857,6 +864,8 @@ def make_handler(core, is_local):
             got = core.redeem(nonce)
             if got is None:
                 core.count("enter_rejects")
+                if "text/html" in (self.headers.get("Accept") or ""):
+                    return self.reply(403, GONE_PAGE % gone, "text/html; charset=utf-8", [("Content-Security-Policy", CSP)])
                 return self.say(403, gone)
             core.touch(page=True)
             tok = core.full_token() if got[0] is None else core.profile_token(got[0])
