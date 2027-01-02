@@ -152,7 +152,7 @@ cask 'androidtool' # Screen recording and app installs for connected Android/iOS
 cask 'anki'
 cask 'antigravity' # Google Antigravity — agent orchestration platform (desktop app)
 cask 'antigravity-cli' # Google Antigravity CLI — terminal interface for Antigravity agents, installs the agy command
-cask 'balenaetcher' # Flash OS images to SD cards and USB drives
+cask 'etcher' # Flash OS images to SD cards and USB drives
 cask 'bartender'
 cask 'caffeine'
 cask 'calibre'
