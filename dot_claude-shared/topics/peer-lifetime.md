@@ -22,8 +22,8 @@
   waits and costs nothing. The next task for that slot is a fresh
   `start --handoff` whose brief names the reports it needs; a different task
   is never a message to a finished peer. A `done` from my Ideas session
-  names a pull request instead: review and merge it, and leave that session
-  running.
+  names a pull request instead (a branch, where it could not push): review
+  and merge it, and leave that session running.
 - **Keep** a peer running only while its own task still moves: checks or a
   review it must answer, or a follow-up Lead sends now. Lead says so,
   `claude-peer log note "keeping <Label>: <why>"`, and stops it when that

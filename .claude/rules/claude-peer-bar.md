@@ -212,7 +212,7 @@ control arm) behaves as it did. `pane_go` sets `pg_ideas` to 1 for an Ideas star
   Lead's first Ideas session, whether or not `claude()` asked about that Lead.
   With that many or more open,
   the pane prints `claude-peer: <names> is already open in this repository;` and
-  `pick again to open another` (the Ideas list) or `Return again opens another`, and waits. A second start within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
+  `pick again to open another` (the Ideas list) or `Return again opens another`, and waits. A second press at that pane within 60 seconds goes ahead and logs a `note`, `pane over cap: <n+1>`. The
   stamp is the pane's own `pn_cap_t`, so another pane's Return does not count as the
   second one. The cap sits before the slot because a refusal after it would leave a
   claim. A `claude-peer start` that is not a hand-off asks the same question (`pane_capped`)
